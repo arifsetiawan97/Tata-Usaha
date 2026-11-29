@@ -22,6 +22,8 @@ import {
   isTaskInMonth,
   isTaskInYear,
   getTaskClassification,
+  isExternalOrOtherTask,
+  formatIndonesianDate,
   OFFICIAL_TUPOKSI_DEFINITIONS
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -835,22 +837,24 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
             <tbody>
               ${relevantTasks.length > 0 ? relevantTasks.map((t, idx) => {
                 const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+                const isExternal = isExternalOrOtherTask(t.category);
                 return `
                   <tr>
                     <td style="text-align: center;">${idx + 1}</td>
-                    <td style="text-align: center;">${t.date}</td>
+                    <td style="text-align: center;">${isExternal ? formatIndonesianDate(t.date) : t.date}</td>
                     <td style="text-align: center; font-weight: bold; color: ${isPokok ? '#1e40af' : '#b45309'};">
-                      ${isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                      ${isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                     </td>
                     <td>
                       <b>${t.title}</b>
-                      ${t.description ? `<br><small style="color: #475569;">${t.description}</small>` : ''}
+                      ${!isExternal && t.description ? `<br><small style="color: #475569;">${t.description}</small>` : ''}
+                      ${!isExternal && t.notes ? `<br><small style="color: #64748b; font-style: italic;">Ket: ${t.notes}</small>` : ''}
                     </td>
-                    <td>${t.location || 'Lingkungan Sekolah'}</td>
-                    <td style="text-align: center; font-family: monospace;">${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}</td>
-                    <td style="text-align: center;">${t.volumeUnit || '1 keg.'}</td>
-                    <td style="text-align: center; font-weight: bold; color: ${t.status === 'selesai' ? '#15803d' : '#b45309'};">
-                      ${t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana'}
+                    <td>${isExternal ? (t.location || '-') : (t.location || 'Lingkungan Sekolah')}</td>
+                    <td style="text-align: center; font-family: monospace;">${isExternal ? '-' : `${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`}</td>
+                    <td style="text-align: center;">${isExternal ? '-' : (t.volumeUnit || '1 keg.')}</td>
+                    <td style="text-align: center; font-weight: bold; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
+                      ${isExternal ? '-' : (t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana')}
                     </td>
                   </tr>
                 `;

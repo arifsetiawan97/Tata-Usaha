@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { RoleType, TaskCategory } from '../../types';
 import { 
@@ -36,6 +36,7 @@ import {
   checkIndonesianHoliday, 
   DayCalendarInfo 
 } from '../../utils/holidayHelper';
+import { isExternalOrOtherTask } from '../../utils/taskClassification';
 
 interface SecretAiGeneratorModalProps {
   isOpen: boolean;
@@ -44,12 +45,13 @@ interface SecretAiGeneratorModalProps {
   onOpenReport?: (month: number, year: number, role: RoleType) => void;
 }
 
-export type ScheduleMode = 'every_workday' | 'specific_days' | 'weekly_rotation';
+export type ScheduleMode = 'every_workday' | 'specific_days' | 'weekly_rotation' | 'specific_dates' | 'specific_weeks';
 
 export interface EditableTaskTemplate {
   id: string;
   enabled: boolean;
   title: string;
+  description?: string;
   taskType: 'pokok' | 'tambahan';
   category: TaskCategory;
   location: string;
@@ -59,10 +61,13 @@ export interface EditableTaskTemplate {
   baseTimeEnd: string;   // HH:MM
   isTimeRandomized: boolean; // acak otomatis
   jitterMinutes: number; // toleransi acak (+/- menit)
-  // Pengaturan Jadwal Hari Kerja Mingguan
+  // Pengaturan Jadwal Hari Kerja Mingguan / Tanggal / Minggu
   scheduleMode: ScheduleMode;
   specificDays?: number[]; // 1: Sen, 2: Sel, 3: Rab, 4: Kam, 5: Jum, 6: Sab
   weeklyRotation?: Record<number, number[]>; // weekNumber (1..5) -> array of dayOfWeek (1..6)
+  specificDates?: number[]; // tanggal spesifik dlm bulan (1..31), misal [25, 26]
+  specificWeeks?: number[]; // minggu ke- (1..5), misal [1, 2]
+  overrideDay?: boolean; // jika true, menggantikan tugas rutin di tanggal tersebut (mis. Dinas Luar seharian)
   notes?: string;
 }
 
@@ -435,6 +440,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 }) => {
   const { 
     currentRole, 
+    currentUser,
+    isAdminAuthenticated,
     effectiveSchoolConfig: schoolConfig, 
     tasks, 
     importTasks, 
@@ -444,13 +451,22 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     setActiveNavTab
   } = useApp();
 
+  // Jika akun layanan terdaftar login (mis. PENJAGA), hanya layanan tersebut yang tersedia
+  const restrictedRole: RoleType | null = useMemo(() => {
+    if (currentUser?.role) return currentUser.role;
+    if (!isAdminAuthenticated && currentRole) return currentRole;
+    return null;
+  }, [currentUser?.role, isAdminAuthenticated, currentRole]);
+
+  const initialEffectiveRole: RoleType = restrictedRole || defaultRole || currentRole || 'PENJAGA';
+
   // Authentication State
   const [passcodeInput, setPasscodeInput] = useState('');
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Configuration State
-  const [targetRole, setTargetRole] = useState<RoleType>(defaultRole || currentRole || 'PENJAGA');
+  const [targetRole, setTargetRole] = useState<RoleType>(initialEffectiveRole);
   const [selectedMonth, setSelectedMonth] = useState<number>(() => new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(() => new Date().getFullYear());
   const [workdayMode, setWorkdayMode] = useState<'senin-sabtu' | 'senin-jumat'>('senin-sabtu');
@@ -464,12 +480,29 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
   // Task templates being edited by user
   const [taskTemplates, setTaskTemplates] = useState<EditableTaskTemplate[]>(() => {
-    const roleKey = defaultRole || currentRole || 'PENJAGA';
-    return JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[roleKey] || DEFAULT_TEMPLATES_BY_ROLE.PENJAGA));
+    return JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[initialEffectiveRole] || DEFAULT_TEMPLATES_BY_ROLE.PENJAGA));
   });
 
-  // Switch role template helper
+  // Sinkronkan targetRole & template saat modal dibuka atau akun aktif berubah
+  useEffect(() => {
+    if (!isOpen) return;
+    const allowedRole: RoleType = restrictedRole || defaultRole || currentRole || 'PENJAGA';
+    setTargetRole(prev => {
+      if (restrictedRole && prev !== restrictedRole) {
+        setTaskTemplates(JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[restrictedRole] || [])));
+        return restrictedRole;
+      }
+      if (!restrictedRole && prev !== allowedRole) {
+        setTaskTemplates(JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[allowedRole] || [])));
+        return allowedRole;
+      }
+      return prev;
+    });
+  }, [isOpen, restrictedRole, defaultRole, currentRole]);
+
+  // Switch role template helper (blocked if restricted to registered account role)
   const handleSwitchRole = (newRole: RoleType) => {
+    if (restrictedRole && newRole !== restrictedRole) return;
     setTargetRole(newRole);
     setTaskTemplates(JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[newRole] || [])));
   };
@@ -583,14 +616,45 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     }));
   };
 
+  // Toggle day number in specificDates (e.g. tanggal 25, 26)
+  const handleToggleSpecificDateNumber = (templateId: string, dayNumber: number) => {
+    setTaskTemplates(prev => prev.map(t => {
+      if (t.id !== templateId) return t;
+      const current = t.specificDates || [];
+      const next = current.includes(dayNumber)
+        ? current.filter(d => d !== dayNumber)
+        : [...current, dayNumber].sort((a, b) => a - b);
+      return { ...t, specificDates: next };
+    }));
+  };
+
+  // Toggle week number (1..5) in specificWeeks
+  const handleToggleSpecificWeek = (templateId: string, weekNum: number) => {
+    setTaskTemplates(prev => prev.map(t => {
+      if (t.id !== templateId) return t;
+      const current = t.specificWeeks || [1];
+      const next = current.includes(weekNum)
+        ? current.filter(w => w !== weekNum)
+        : [...current, weekNum].sort((a, b) => a - b);
+      return { ...t, specificWeeks: next.length > 0 ? next : [weekNum] };
+    }));
+  };
+
   // Add new custom task
   const handleAddCustomTask = () => {
+    const defaultCat: TaskCategory =
+      targetRole === 'PENJAGA' ? 'keamanan' :
+      targetRole === 'TU' ? 'layanan_umum' :
+      targetRole === 'SERVICE' ? 'kebersihan_kantor' :
+      targetRole === 'PERPUS' ? 'sirkulasi_peminjaman' : 'persiapan_praktikum';
+
     const newT: EditableTaskTemplate = {
       id: `custom-${Date.now()}`,
       enabled: true,
       title: 'Kegiatan operasional harian baru',
+      description: '',
       taskType: 'pokok',
-      category: 'keamanan',
+      category: defaultCat,
       location: 'Lingkungan Sekolah',
       volumeUnit: '1 kegiatan operasional',
       baseTimeStart: '08:00',
@@ -601,6 +665,33 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       notes: 'Terlaksana dengan baik sesuai instruksi kepala sekolah.'
     };
     setTaskTemplates(prev => [...prev, newT]);
+  };
+
+  // Add new Tugas Lainnya / Dinas Luar (tanggal 25, 26 atau minggu ke-1 dst.)
+  const handleAddDinasLuarTask = () => {
+    const newId = `dinas-luar-${Date.now()}`;
+    const newT: EditableTaskTemplate = {
+      id: newId,
+      enabled: true,
+      title: '',
+      description: '',
+      taskType: 'tambahan',
+      category: 'dinas_luar',
+      location: '',
+      volumeUnit: '',
+      baseTimeStart: '',
+      baseTimeEnd: '',
+      isTimeRandomized: false,
+      jitterMinutes: 5,
+      scheduleMode: 'specific_dates',
+      specificDates: [25, 26],
+      specificWeeks: [1],
+      specificDays: [1, 2, 3, 4, 5, 6],
+      overrideDay: true,
+      notes: ''
+    };
+    setTaskTemplates(prev => [...prev, newT]);
+    setExpandedScheduleTaskId(newId);
   };
 
   // Delete template
@@ -724,7 +815,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       return;
     }
 
-    if (activeWorkdays.length === 0) {
+    const hasSpecificDateTemplates = enabledTemplates.some(t => t.scheduleMode === 'specific_dates' && (t.specificDates?.length || 0) > 0);
+    if (activeWorkdays.length === 0 && !hasSpecificDateTemplates) {
       showModalNotice('Tidak ada hari kerja aktif yang tersedia di bulan ini karena seluruh tanggal merupakan hari libur/terkunci.', false);
       return;
     }
@@ -750,29 +842,88 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       const petugasName = operatorProfile?.nama || 'Petugas Layanan Operasional';
 
       const generatedTasks: Omit<any, 'id'>[] = [];
+      const activeDaySet = new Set(activeWorkdays.map(d => d.dateStr));
 
-      // Iterasi HANYA pada hari kerja aktif (Libur nasional, hari Minggu, dan tanggal terkunci otomatis dilewati)
-      activeWorkdays.forEach((dayInfo) => {
+      // Evaluasi seluruh hari dalam bulan untuk mendukung tanggal tertentu (mis. 25, 26) & minggu ke-1 dst.
+      monthCalendarDays.forEach((dayInfo) => {
+        const isRegularActiveDay = activeDaySet.has(dayInfo.dateStr);
+
+        // Cek apakah ada tugas Dinas Luar / Tugas Lainnya yang menggantikan tugas rutin pada tanggal ini
+        const matchingOverrideTemplates = enabledTemplates.filter(tpl => {
+          if (!tpl.overrideDay) return false;
+          if (tpl.scheduleMode === 'specific_dates') {
+            return (tpl.specificDates || []).includes(dayInfo.dayNumber);
+          }
+          if (tpl.scheduleMode === 'specific_weeks') {
+            const weeks = tpl.specificWeeks || [1];
+            const days = tpl.specificDays || [1, 2, 3, 4, 5, 6];
+            return isRegularActiveDay && weeks.includes(dayInfo.weekOfMonth) && days.includes(dayInfo.dayOfWeek);
+          }
+          return false;
+        });
+
+        const hasDayOverride = matchingOverrideTemplates.length > 0;
+
         enabledTemplates.forEach((tpl) => {
-          // Evaluasi aturan hari pelaksanaan tugas:
-          let shouldExecute = true;
-
-          if (tpl.scheduleMode === 'specific_days') {
-            const allowedDays = tpl.specificDays || [1, 2, 3, 4, 5, 6];
-            shouldExecute = allowedDays.includes(dayInfo.dayOfWeek);
-          } else if (tpl.scheduleMode === 'weekly_rotation') {
-            const rotation = tpl.weeklyRotation || { 
-              1: [1, 4], 
-              2: [3, 6], 
-              3: [1, 4], 
-              4: [3, 6], 
-              5: [1, 4] 
-            };
-            const allowedDays = rotation[dayInfo.weekOfMonth] || rotation[1] || [1, 4];
-            shouldExecute = allowedDays.includes(dayInfo.dayOfWeek);
+          // Jika tanggal ini ditandai Dinas Luar Penuh (overrideDay), lewati tugas rutin non-override pada tanggal tersebut
+          if (hasDayOverride && !tpl.overrideDay) {
+            return;
           }
 
-          if (!shouldExecute) return; // Lewati hari ini untuk tugas ini!
+          let shouldExecute = false;
+
+          if (tpl.scheduleMode === 'specific_dates') {
+            // Tanggal spesifik (mis. tgl 25, 26) — tetap hormati tanggal yang dikunci manual jika bukan override
+            const selectedDates = tpl.specificDates || [];
+            shouldExecute = selectedDates.includes(dayInfo.dayNumber) && !dayInfo.isUserLocked;
+          } else if (tpl.scheduleMode === 'specific_weeks') {
+            // Minggu ke-1, ke-2, dst. + pilihan hari (hanya pada hari kerja aktif)
+            if (isRegularActiveDay) {
+              const allowedWeeks = tpl.specificWeeks || [1];
+              const allowedDays = tpl.specificDays || [1, 2, 3, 4, 5, 6];
+              shouldExecute = allowedWeeks.includes(dayInfo.weekOfMonth) && allowedDays.includes(dayInfo.dayOfWeek);
+            }
+          } else if (isRegularActiveDay) {
+            if (tpl.scheduleMode === 'every_workday') {
+              shouldExecute = true;
+            } else if (tpl.scheduleMode === 'specific_days') {
+              const allowedDays = tpl.specificDays || [1, 2, 3, 4, 5, 6];
+              shouldExecute = allowedDays.includes(dayInfo.dayOfWeek);
+            } else if (tpl.scheduleMode === 'weekly_rotation') {
+              const rotation = tpl.weeklyRotation || { 
+                1: [1, 4], 
+                2: [3, 6], 
+                3: [1, 4], 
+                4: [3, 6], 
+                5: [1, 4] 
+              };
+              const allowedDays = rotation[dayInfo.weekOfMonth] || rotation[1] || [1, 4];
+              shouldExecute = allowedDays.includes(dayInfo.dayOfWeek);
+            }
+          }
+
+          if (!shouldExecute) return;
+
+          const isExternal = isExternalOrOtherTask(tpl.category);
+
+          if (isExternal) {
+            generatedTasks.push({
+              role: targetRole,
+              date: dayInfo.dateStr,
+              category: tpl.category,
+              taskType: 'tambahan',
+              title: tpl.title.trim() || 'Kegiatan Dinas Luar',
+              description: '',
+              location: tpl.location.trim() || '-',
+              timeStart: '',
+              timeEnd: '',
+              status: 'selesai',
+              volumeUnit: '',
+              petugas: petugasName,
+              notes: ''
+            });
+            return;
+          }
 
           let timeStart = tpl.baseTimeStart;
           let timeEnd = tpl.baseTimeEnd;
@@ -783,25 +934,35 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             timeEnd = randomized.endStr;
           }
 
+          const resolvedDescription = tpl.description?.trim()
+            ? tpl.description.trim()
+            : `Melaksanakan kegiatan ${tpl.title.toLowerCase()} pada area ${tpl.location} dengan target output ${tpl.volumeUnit}. Kondisi terlaksana aman, tertib, dan terdokumentasi resmi.`;
+
           generatedTasks.push({
             role: targetRole,
             date: dayInfo.dateStr,
             category: tpl.category,
             taskType: tpl.taskType,
             title: tpl.title,
-            description: `Melaksanakan kegiatan ${tpl.title.toLowerCase()} pada area ${tpl.location} dengan target output ${tpl.volumeUnit}. Kondisi terlaksana aman, tertib, dan terdokumentasi resmi.`,
+            description: resolvedDescription,
             location: tpl.location,
             timeStart,
             timeEnd,
             status: 'selesai',
             volumeUnit: tpl.volumeUnit,
             petugas: petugasName,
-            notes: tpl.notes || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.'
+            notes: tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.'
           });
         });
       });
 
-      // 3. Batch import tasks into AppContext
+      if (generatedTasks.length === 0) {
+        showModalNotice('Tidak ada tugas yang cocok dengan jadwal tanggal/minggu yang dipilih pada bulan ini.', false);
+        setIsGenerating(false);
+        return;
+      }
+
+      // 3. Batch import tasks into AppContext (auto-syncs to Lapor Bulanan)
       importTasks(generatedTasks);
 
       // 4. If sync to monthly report: auto generate & save monthly report
@@ -814,7 +975,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           } catch (e) {
             console.error('Error auto-syncing monthly report:', e);
           }
-        }, 100);
+        }, 250);
       }
 
       const roleLabels: Record<RoleType, string> = {
@@ -1035,45 +1196,58 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                 </div>
               )}
               
-              {/* 1. Pilih Akun / Layanan Operasional */}
+              {/* 1. Pilih Akun / Layanan Operasional (Dibatasi sesuai akun yang didaftarkan) */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span>1. Pilih Akun / Layanan Operasional:</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-blue-600" />
+                    <span>
+                      {restrictedRole
+                        ? '1. Layanan Operasional Akun Terdaftar:'
+                        : '1. Pilih Akun / Layanan Operasional:'}
+                    </span>
+                  </label>
+                  {restrictedRole && (
+                    <span className="text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
+                      Terkunci sesuai akun layanan terdaftar
+                    </span>
+                  )}
+                </div>
+                <div className={`grid gap-2 ${restrictedRole ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2 sm:grid-cols-5'}`}>
                   {[
                     { role: 'PENJAGA' as RoleType, label: 'Penjaga Sekolah', icon: Shield },
                     { role: 'TU' as RoleType, label: 'Tata Usaha', icon: Building2 },
                     { role: 'SERVICE' as RoleType, label: 'Kebersihan', icon: Sparkles },
                     { role: 'PERPUS' as RoleType, label: 'Perpustakaan', icon: BookOpen },
                     { role: 'LAB_IPA' as RoleType, label: 'Lab IPA', icon: FlaskConical }
-                  ].map((item) => {
-                    const Icon = item.icon;
-                    const isSelected = targetRole === item.role;
-                    return (
-                      <button
-                        key={item.role}
-                        type="button"
-                        onClick={() => handleSwitchRole(item.role)}
-                        className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between cursor-pointer ${
-                          isSelected
-                            ? 'bg-blue-50/90 border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
-                            : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/70 text-slate-600'
-                        }`}
-                      >
-                        <Icon className={`w-5 h-5 mb-2 ${isSelected ? 'text-blue-600' : 'text-slate-400'}`} />
-                        <div>
-                          <span className={`block text-xs font-bold ${isSelected ? 'text-blue-950' : 'text-slate-700'}`}>
-                            {item.label}
-                          </span>
-                          <span className="text-[10px] text-slate-400 block font-mono">
-                            {item.role}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  ]
+                    .filter((item) => !restrictedRole || item.role === restrictedRole)
+                    .map((item) => {
+                      const Icon = item.icon;
+                      const isSelected = targetRole === item.role;
+                      return (
+                        <button
+                          key={item.role}
+                          type="button"
+                          onClick={() => handleSwitchRole(item.role)}
+                          className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between cursor-pointer ${
+                            isSelected
+                              ? 'bg-blue-50/90 border-blue-600 ring-2 ring-blue-500/20 shadow-xs'
+                              : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/70 text-slate-600'
+                          }`}
+                        >
+                          <Icon className={`w-5 h-5 mb-2 ${isSelected ? 'text-blue-600' : 'text-slate-400'}`} />
+                          <div>
+                            <span className={`block text-xs font-bold ${isSelected ? 'text-blue-950' : 'text-slate-700'}`}>
+                              {item.label}
+                            </span>
+                            <span className="text-[10px] text-slate-400 block font-mono">
+                              {item.role}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
 
@@ -1280,7 +1454,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     </p>
                   </div>
                   
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={handleResetToDefault}
@@ -1288,6 +1462,15 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Muat Preset Standar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddDinasLuarTask}
+                      className="px-3 py-1 text-[11px] font-bold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1 shadow-xs transition cursor-pointer"
+                      title="Tambah tugas luar / dinas luar pada tanggal 25, 26 atau minggu ke-1 dst. dengan keterangan bebas"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-amber-700" />
+                      <span>Tugas Lainnya / Dinas Luar</span>
                     </button>
                     <button
                       type="button"
@@ -1303,6 +1486,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                 <div className="space-y-3">
                   {taskTemplates.map((tpl, index) => {
                     const isScheduleExpanded = expandedScheduleTaskId === tpl.id;
+                    const isExternal = isExternalOrOtherTask(tpl.category);
                     const rotation = tpl.weeklyRotation || { 
                       1: [1, 4], 
                       2: [3, 6], 
@@ -1317,7 +1501,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                         key={tpl.id}
                         className={`p-4 rounded-2xl border transition-all ${
                           tpl.enabled 
-                            ? 'bg-white border-slate-300 shadow-xs' 
+                            ? isExternal ? 'bg-amber-50/40 border-amber-300 shadow-xs' : 'bg-white border-slate-300 shadow-xs' 
                             : 'bg-slate-50/70 border-slate-200 opacity-60'
                         }`}
                       >
@@ -1337,20 +1521,26 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               type="text"
                               value={tpl.title}
                               onChange={(e) => updateTemplateField(tpl.id, 'title', e.target.value)}
-                              placeholder="Judul rincian tugas..."
+                              placeholder={isExternal ? 'Nama kegiatan (misal: Pendampingan Pramuka LT II Tahun 2026)...' : 'Judul rincian tugas...'}
                               className="flex-1 px-3 py-1.5 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                             />
                           </div>
 
                           <div className="flex items-center gap-1.5">
-                            <select
-                              value={tpl.taskType}
-                              onChange={(e) => updateTemplateField(tpl.id, 'taskType', e.target.value)}
-                              className="px-2 py-1 bg-slate-100 border border-slate-300 rounded-lg text-[10px] font-bold text-slate-700"
-                            >
-                              <option value="pokok">Tupoksi Pokok</option>
-                              <option value="tambahan">Tugas Tambahan</option>
-                            </select>
+                            {isExternal ? (
+                              <span className="px-2 py-1 bg-amber-100 border border-amber-300 rounded-lg text-[10px] font-bold text-amber-900">
+                                📌 Dinas Luar / Lainnya
+                              </span>
+                            ) : (
+                              <select
+                                value={tpl.taskType}
+                                onChange={(e) => updateTemplateField(tpl.id, 'taskType', e.target.value)}
+                                className="px-2 py-1 bg-slate-100 border border-slate-300 rounded-lg text-[10px] font-bold text-slate-700"
+                              >
+                                <option value="pokok">Tupoksi Pokok</option>
+                                <option value="tambahan">Tugas Tambahan</option>
+                              </select>
+                            )}
 
                             <button
                               type="button"
@@ -1363,89 +1553,139 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                           </div>
                         </div>
 
-                        {/* Detail Lokasi, Volume, dan Jam Dasar */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-100">
-                          {/* Lokasi & Area */}
-                          <div>
-                            <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Lokasi Pelaksanaan</label>
+                        {isExternal ? (
+                          <div className="pt-1 border-t border-amber-200/70 text-xs">
+                            <label className="text-[10px] font-semibold text-amber-900 block mb-0.5">
+                              Tempat / Lokasi Kegiatan:
+                            </label>
                             <input
                               type="text"
                               value={tpl.location}
                               onChange={(e) => updateTemplateField(tpl.id, 'location', e.target.value)}
-                              className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                              placeholder="Contoh: SMPN 17 Batang Hari"
+                              className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
                             />
                           </div>
-
-                          {/* Volume Target */}
-                          <div>
-                            <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Target & Satuan Volume</label>
-                            <input
-                              type="text"
-                              value={tpl.volumeUnit}
-                              onChange={(e) => updateTemplateField(tpl.id, 'volumeUnit', e.target.value)}
-                              className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium"
-                            />
-                          </div>
-
-                          {/* Pengaturan Jam & Pengacakan Otomatis */}
-                          <div className="bg-blue-50/60 p-2 rounded-xl border border-blue-200/60">
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-[10px] font-bold text-blue-900 flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-blue-600" />
-                                <span>Jam Dasar Pelaksanaan</span>
-                              </span>
-                              <label className="flex items-center gap-1 text-[9.5px] font-bold text-indigo-700 cursor-pointer">
+                        ) : (
+                          <>
+                            {/* Detail Lokasi, Volume, dan Jam Dasar */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-100">
+                              {/* Lokasi & Area */}
+                              <div>
+                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Lokasi Pelaksanaan</label>
                                 <input
-                                  type="checkbox"
-                                  checked={tpl.isTimeRandomized}
-                                  onChange={(e) => updateTemplateField(tpl.id, 'isTimeRandomized', e.target.checked)}
-                                  className="w-3 h-3 rounded text-indigo-600"
+                                  type="text"
+                                  value={tpl.location}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'location', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
                                 />
-                                <span>Acak Jam Otomatis</span>
-                              </label>
+                              </div>
+
+                              {/* Volume Target */}
+                              <div>
+                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Target & Satuan Volume</label>
+                                <input
+                                  type="text"
+                                  value={tpl.volumeUnit}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'volumeUnit', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium"
+                                />
+                              </div>
+
+                              {/* Pengaturan Jam & Pengacakan Otomatis */}
+                              <div className="bg-blue-50/60 p-2 rounded-xl border border-blue-200/60">
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="text-[10px] font-bold text-blue-900 flex items-center gap-1">
+                                    <Clock className="w-3 h-3 text-blue-600" />
+                                    <span>Jam Dasar Pelaksanaan</span>
+                                  </span>
+                                  <label className="flex items-center gap-1 text-[9.5px] font-bold text-indigo-700 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={tpl.isTimeRandomized}
+                                      onChange={(e) => updateTemplateField(tpl.id, 'isTimeRandomized', e.target.checked)}
+                                      className="w-3 h-3 rounded text-indigo-600"
+                                    />
+                                    <span>Acak Jam Otomatis</span>
+                                  </label>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="time"
+                                    value={tpl.baseTimeStart}
+                                    onChange={(e) => updateTemplateField(tpl.id, 'baseTimeStart', e.target.value)}
+                                    className="w-20 px-1.5 py-0.5 bg-white border border-blue-300 rounded font-mono text-[11px] font-bold"
+                                  />
+                                  <span className="text-slate-400 text-xs">-</span>
+                                  <input
+                                    type="time"
+                                    value={tpl.baseTimeEnd}
+                                    onChange={(e) => updateTemplateField(tpl.id, 'baseTimeEnd', e.target.value)}
+                                    className="w-20 px-1.5 py-0.5 bg-white border border-blue-300 rounded font-mono text-[11px] font-bold"
+                                  />
+                                  {tpl.isTimeRandomized && (
+                                    <span className="text-[9.5px] text-indigo-600 font-semibold italic ml-auto">
+                                      ± {tpl.jitterMinutes || 8} mnt
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
                             </div>
 
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="time"
-                                value={tpl.baseTimeStart}
-                                onChange={(e) => updateTemplateField(tpl.id, 'baseTimeStart', e.target.value)}
-                                className="w-20 px-1.5 py-0.5 bg-white border border-blue-300 rounded font-mono text-[11px] font-bold"
-                              />
-                              <span className="text-slate-400 text-xs">-</span>
-                              <input
-                                type="time"
-                                value={tpl.baseTimeEnd}
-                                onChange={(e) => updateTemplateField(tpl.id, 'baseTimeEnd', e.target.value)}
-                                className="w-20 px-1.5 py-0.5 bg-white border border-blue-300 rounded font-mono text-[11px] font-bold"
-                              />
-                              {tpl.isTimeRandomized && (
-                                <span className="text-[9.5px] text-indigo-600 font-semibold italic ml-auto">
-                                  ± {tpl.jitterMinutes || 8} mnt
-                                </span>
-                              )}
+                            {/* Uraian Deskripsi & Keterangan Bebas (Sesuai Keinginan Pengguna) */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-2 mt-2 border-t border-slate-100">
+                              <div>
+                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                                  Uraian Tugas / Deskripsi Bebas (Opsional, otomatis jika kosong)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tpl.description || ''}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'description', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                                  placeholder="Deskripsi tugas sesuai keinginan pengguna..."
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                                  Keterangan / Catatan Tambahan (Tercatat di Lapor Bulanan)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tpl.notes || ''}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'notes', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-amber-50/40 border border-amber-200 rounded-lg text-[11px] font-medium text-slate-800"
+                                  placeholder="Tulis keterangan sesuai keinginan pengguna..."
+                                />
+                              </div>
                             </div>
-                          </div>
-                        </div>
+                          </>
+                        )}
 
-                        {/* Pengaturan Jadwal Waktu Hari (Setiap Hari / Hari Tertentu / Rotasi Mingguan) */}
+                        {/* Pengaturan Jadwal Waktu Hari (Setiap Hari / Hari Tertentu / Tanggal / Minggu / Rotasi) */}
                         <div className="mt-2.5 pt-2 border-t border-slate-100">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[10.5px] font-bold text-slate-700 flex items-center gap-1">
                                 <SlidersHorizontal className="w-3 h-3 text-indigo-600" />
-                                <span>Jadwal Hari Kerja:</span>
+                                <span>Jadwal:</span>
                               </span>
-                              <div className="flex items-center gap-1 text-[10px]">
+                              <div className="flex flex-wrap items-center gap-1 text-[10px]">
                                 {[
                                   { mode: 'every_workday' as ScheduleMode, label: 'Setiap Hari Kerja' },
                                   { mode: 'specific_days' as ScheduleMode, label: 'Hari Tertentu' },
-                                  { mode: 'weekly_rotation' as ScheduleMode, label: 'Rotasi Mingguan (Realistis)' }
+                                  { mode: 'specific_dates' as ScheduleMode, label: 'Tanggal Tertentu (mis. 25,26)' },
+                                  { mode: 'specific_weeks' as ScheduleMode, label: 'Minggu ke-1 s/d 5' },
+                                  { mode: 'weekly_rotation' as ScheduleMode, label: 'Rotasi Mingguan' }
                                 ].map((sm) => (
                                   <button
                                     key={sm.mode}
                                     type="button"
-                                    onClick={() => updateTemplateField(tpl.id, 'scheduleMode', sm.mode)}
+                                    onClick={() => {
+                                      updateTemplateField(tpl.id, 'scheduleMode', sm.mode);
+                                      setExpandedScheduleTaskId(tpl.id);
+                                    }}
                                     className={`px-2 py-0.5 rounded-md font-bold transition cursor-pointer ${
                                       tpl.scheduleMode === sm.mode
                                         ? 'bg-indigo-600 text-white shadow-2xs'
@@ -1463,12 +1703,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               onClick={() => setExpandedScheduleTaskId(isScheduleExpanded ? null : tpl.id)}
                               className="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold underline flex items-center gap-0.5 cursor-pointer"
                             >
-                              <span>{isScheduleExpanded ? 'Tutup Detail Hari' : 'Atur Hari'}</span>
+                              <span>{isScheduleExpanded ? 'Tutup Detail Jadwal' : 'Atur Tanggal / Minggu'}</span>
                               <ChevronDown className={`w-3 h-3 transition-transform ${isScheduleExpanded ? 'rotate-180' : ''}`} />
                             </button>
                           </div>
 
-                          {/* Tampilan Ringkas Hari Aktif */}
+                          {/* Tampilan Ringkas Hari / Tanggal / Minggu Aktif */}
                           {!isScheduleExpanded && (
                             <div className="mt-1 text-[10px] text-slate-500 font-medium">
                               {tpl.scheduleMode === 'every_workday' && (
@@ -1477,6 +1717,18 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               {tpl.scheduleMode === 'specific_days' && (
                                 <span>
                                   Hari tetap: <strong>{DAY_LABELS.filter(d => specific.includes(d.day)).map(d => d.name).join(', ')}</strong>
+                                </span>
+                              )}
+                              {tpl.scheduleMode === 'specific_dates' && (
+                                <span className="text-amber-800 font-semibold">
+                                  Tanggal dipilih: {(tpl.specificDates && tpl.specificDates.length > 0) ? tpl.specificDates.map(d => `Tgl ${d}`).join(', ') : 'Belum memilih tanggal'}
+                                  {tpl.overrideDay ? ' · (Dinas Luar Penuh: menggantikan tugas rutin di tanggal tersebut)' : ''}
+                                </span>
+                              )}
+                              {tpl.scheduleMode === 'specific_weeks' && (
+                                <span className="text-indigo-800 font-semibold">
+                                  Minggu ke-{(tpl.specificWeeks && tpl.specificWeeks.length > 0 ? tpl.specificWeeks : [1]).join(', ')} · Hari: {DAY_LABELS.filter(d => specific.includes(d.day)).map(d => d.short).join(', ')}
+                                  {tpl.overrideDay ? ' · (Menggantikan tugas rutin)' : ''}
                                 </span>
                               )}
                               {tpl.scheduleMode === 'weekly_rotation' && (
@@ -1489,7 +1741,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
                           {/* Detail Penjadwalan Expanded */}
                           {isScheduleExpanded && (
-                            <div className="mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+                            <div className="mt-2 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs">
                               {tpl.scheduleMode === 'every_workday' && (
                                 <p className="text-[11px] text-slate-600">
                                   Tugas ini akan dijalankan pada <strong>seluruh hari kerja aktif</strong> dalam bulan berjalan ({workdayMode === 'senin-sabtu' ? 'Senin s/d Sabtu' : 'Senin s/d Jumat'}), kecuali hari Minggu, libur nasional, dan tanggal yang dikunci.
@@ -1520,6 +1772,125 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                                       );
                                     })}
                                   </div>
+                                </div>
+                              )}
+
+                              {tpl.scheduleMode === 'specific_dates' && (
+                                <div className="space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="text-[10.5px] font-bold text-slate-800">
+                                      Pilih Tanggal Pelaksanaan (misal Tanggal 25, 26 untuk Tugas Luar / Dinas Luar):
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateTemplateField(tpl.id, 'specificDates', [])}
+                                      className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                                    >
+                                      Kosongkan Tanggal
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-7 gap-1 bg-white p-2 rounded-lg border border-slate-200">
+                                    {monthCalendarDays.map((d) => {
+                                      const isPicked = (tpl.specificDates || []).includes(d.dayNumber);
+                                      return (
+                                        <button
+                                          key={d.dateStr}
+                                          type="button"
+                                          onClick={() => handleToggleSpecificDateNumber(tpl.id, d.dayNumber)}
+                                          className={`py-1 px-1 rounded text-center text-[10.5px] font-bold border transition cursor-pointer ${
+                                            isPicked
+                                              ? 'bg-amber-500 text-white border-amber-600 shadow-2xs'
+                                              : d.isSunday || d.isNationalHoliday
+                                              ? 'bg-rose-50/70 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                          title={`${d.dayNumber} ${MONTH_NAMES[selectedMonth - 1]} (${d.dayName})`}
+                                        >
+                                          <span className="block leading-tight">{d.dayNumber}</span>
+                                          <span className="block text-[8.5px] font-normal opacity-80">{d.dayName.slice(0, 3)}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <label className="flex items-center gap-2 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={!!tpl.overrideDay}
+                                      onChange={(e) => updateTemplateField(tpl.id, 'overrideDay', e.target.checked)}
+                                      className="w-3.5 h-3.5 rounded text-amber-600"
+                                    />
+                                    <span>Jadikan Dinas Luar Penuh (gantikan tugas rutin harian pada tanggal yang dipilih)</span>
+                                  </label>
+                                </div>
+                              )}
+
+                              {tpl.scheduleMode === 'specific_weeks' && (
+                                <div className="space-y-2.5">
+                                  <div>
+                                    <label className="block text-[10.5px] font-bold text-slate-800 mb-1">
+                                      Pilih Minggu ke- (Minggu ke-1 dan seterusnya):
+                                    </label>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {[
+                                        { week: 1, label: 'Minggu ke-1' },
+                                        { week: 2, label: 'Minggu ke-2' },
+                                        { week: 3, label: 'Minggu ke-3' },
+                                        { week: 4, label: 'Minggu ke-4' },
+                                        { week: 5, label: 'Minggu ke-5' }
+                                      ].map((w) => {
+                                        const isPicked = (tpl.specificWeeks || [1]).includes(w.week);
+                                        return (
+                                          <button
+                                            key={w.week}
+                                            type="button"
+                                            onClick={() => handleToggleSpecificWeek(tpl.id, w.week)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                              isPicked
+                                                ? 'bg-indigo-600 text-white border-indigo-700'
+                                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            {w.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                                      Pilih Hari Kerja pada Minggu Terpilih:
+                                    </label>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {DAY_LABELS.map((d) => {
+                                        const isChecked = specific.includes(d.day);
+                                        return (
+                                          <button
+                                            key={d.day}
+                                            type="button"
+                                            onClick={() => handleToggleSpecificDay(tpl.id, d.day)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                                              isChecked
+                                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            {d.name}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  <label className="flex items-center gap-2 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={!!tpl.overrideDay}
+                                      onChange={(e) => updateTemplateField(tpl.id, 'overrideDay', e.target.checked)}
+                                      className="w-3.5 h-3.5 rounded text-amber-600"
+                                    />
+                                    <span>Jadikan Dinas Luar Penuh (gantikan tugas rutin pada hari & minggu terpilih)</span>
+                                  </label>
                                 </div>
                               )}
 

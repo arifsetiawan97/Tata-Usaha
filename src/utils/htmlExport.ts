@@ -3,6 +3,8 @@ import {
   isTaskInMonth, 
   isTaskInYear, 
   getTaskClassification, 
+  isExternalOrOtherTask,
+  formatIndonesianDate,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -1064,22 +1066,24 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
               </tr>
             ` : tasksPage1.map((t, idx) => {
               const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+              const isExternal = isExternalOrOtherTask(t.category);
               return `
               <tr>
                 <td class="col-no">${idx + 1}</td>
-                <td class="col-date">${t.date}</td>
+                <td class="col-date">${isExternal ? formatIndonesianDate(t.date) : t.date}</td>
                 <td style="font-size: 7.5pt; font-weight: bold; white-space: nowrap; color: ${isPokok ? '#1e40af' : '#b45309'};">
-                  ${isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                  ${isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                 </td>
-                <td class="col-time">${t.timeStart} - ${t.timeEnd}</td>
+                <td class="col-time">${isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
-                  <div style="color: #475569; font-size: 8pt; margin-top: 1px;">${t.description}</div>
+                  ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8pt; margin-top: 1px;">${t.description}</div>` : ''}
+                  ${!isExternal && t.notes ? `<div style="color: #64748b; font-size: 7.5pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
                 </td>
-                <td class="col-vol">${t.volumeUnit}</td>
-                <td class="col-loc">${t.location}</td>
-                <td style="text-align: center; font-weight: bold; font-size: 7.5pt; color: ${t.status === 'selesai' ? '#15803d' : '#b45309'};">
-                  ${t.status === 'selesai' ? 'Selesai 100%' : 'Proses'}
+                <td class="col-vol">${isExternal ? '-' : t.volumeUnit}</td>
+                <td class="col-loc">${t.location || '-'}</td>
+                <td style="text-align: center; font-weight: bold; font-size: 7.5pt; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
+                  ${isExternal ? '-' : (t.status === 'selesai' ? 'Selesai 100%' : 'Proses')}
                 </td>
               </tr>
             `;
@@ -1146,22 +1150,24 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
           <tbody>
             ${chunk.map((t, idx) => {
               const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+              const isExternal = isExternalOrOtherTask(t.category);
               return `
               <tr>
                 <td class="col-no">${page1TaskLimit + chunkIdx * tasksPerPageSubsequent + idx + 1}</td>
-                <td class="col-date">${t.date}</td>
+                <td class="col-date">${isExternal ? formatIndonesianDate(t.date) : t.date}</td>
                 <td style="font-size: 8pt; font-weight: bold; white-space: nowrap; color: ${isPokok ? '#1e40af' : '#b45309'};">
-                  ${isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                  ${isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                 </td>
-                <td class="col-time">${t.timeStart} - ${t.timeEnd}</td>
+                <td class="col-time">${isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
-                  <div style="color: #475569; font-size: 8.5pt; margin-top: 2px;">${t.description}</div>
+                  ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8.5pt; margin-top: 2px;">${t.description}</div>` : ''}
+                  ${!isExternal && t.notes ? `<div style="color: #64748b; font-size: 8pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
                 </td>
-                <td class="col-vol">${t.volumeUnit}</td>
-                <td class="col-loc">${t.location}</td>
-                <td style="text-align: center; font-weight: bold; font-size: 8pt; color: ${t.status === 'selesai' ? '#15803d' : '#b45309'};">
-                  ${t.status === 'selesai' ? 'Selesai 100%' : 'Proses'}
+                <td class="col-vol">${isExternal ? '-' : t.volumeUnit}</td>
+                <td class="col-loc">${t.location || '-'}</td>
+                <td style="text-align: center; font-weight: bold; font-size: 8pt; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
+                  ${isExternal ? '-' : (t.status === 'selesai' ? 'Selesai 100%' : 'Proses')}
                 </td>
               </tr>
             `;

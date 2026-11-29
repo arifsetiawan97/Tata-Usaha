@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { RoleType, TaskCategory, TaskLog, MonthlyReport } from '../../types';
 import { 
@@ -23,9 +23,10 @@ import {
   BookOpen,
   FlaskConical,
   Eye,
-  EyeOff
+  EyeOff,
+  Briefcase
 } from 'lucide-react';
-import { isTaskInMonth } from '../../utils/taskClassification';
+import { isTaskInMonth, isExternalOrOtherTask } from '../../utils/taskClassification';
 
 interface SecretTaskTemplate {
   id: string;
@@ -35,12 +36,17 @@ interface SecretTaskTemplate {
   location: string;
   volumeUnit: string;
   description: string;
+  notes?: string;
   // Pengacak Jam: rentang jam mulai & rentang durasi / jam selesai
   startHourMin: string; // e.g. "06:45"
   startHourMax: string; // e.g. "07:05"
   durationMinutesMin: number; // e.g. 10
   durationMinutesMax: number; // e.g. 18
-  frequency: 'daily' | 'monday_thursday' | 'weekly_friday';
+  frequency: 'daily' | 'monday_thursday' | 'weekly_friday' | 'specific_dates' | 'specific_weeks';
+  specificDates?: number[]; // e.g. [25, 26]
+  specificWeeks?: number[]; // e.g. [1, 2, 3, 4, 5]
+  weekDays?: number[]; // 1=Senin..6=Sabtu
+  overrideDay?: boolean; // Gantikan tugas rutin pada tanggal dinas luar
   isActive: boolean;
 }
 
@@ -391,7 +397,9 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
   onOpenPrint
 }) => {
   const { 
-    currentRole, 
+    currentRole,
+    currentUser,
+    isAdminAuthenticated,
     tasks, 
     importTasks, 
     generateMonthlyReportFromTasks, 
@@ -399,6 +407,26 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
     effectiveSchoolConfig: schoolConfig, 
     monthlyReports 
   } = useApp();
+
+  // Batasi layanan hanya pada akun yang didaftarkan/sedang login jika bukan admin penuh
+  const restrictedRole: RoleType | null = useMemo(() => {
+    if (currentUser?.role) return currentUser.role;
+    if (!isAdminAuthenticated && currentRole) return currentRole;
+    return null;
+  }, [currentUser, isAdminAuthenticated, currentRole]);
+
+  const roleLabels: Record<RoleType, string> = {
+    PENJAGA: 'Penjaga Sekolah (Keamanan & Sarpras)',
+    TU: 'Tata Usaha (Administrasi & Persuratan)',
+    SERVICE: 'Service (Kebersihan & Sanitasi)',
+    PERPUS: 'Perpustakaan (Pengelola Pemustaka)',
+    LAB_IPA: 'Laboratorium IPA (Laboran & Praktikum)',
+  };
+
+  const allowedRoles: RoleType[] = useMemo(() => {
+    if (restrictedRole) return [restrictedRole];
+    return ['PENJAGA', 'TU', 'SERVICE', 'PERPUS', 'LAB_IPA'];
+  }, [restrictedRole]);
 
   // Authentication State
   const [passcodeInput, setPasscodeInput] = useState('');
@@ -409,10 +437,11 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
   });
 
   // Generator Configuration State
-  const [targetRole, setTargetRole] = useState<RoleType>(initialRole || currentRole || 'PENJAGA');
+  const resolvedInitialRole: RoleType = restrictedRole || initialRole || currentRole || 'PENJAGA';
+  const [targetRole, setTargetRole] = useState<RoleType>(resolvedInitialRole);
   const [selectedMonth, setSelectedMonth] = useState<number>(() => {
     const now = new Date();
-    // Default ke September atau bulan aktif saat ini
+    // Default ke bulan aktif saat ini
     return now.getMonth() + 1;
   });
   const [selectedYear, setSelectedYear] = useState<number>(() => {
@@ -422,7 +451,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
 
   // Task Templates
   const [taskTemplates, setTaskTemplates] = useState<SecretTaskTemplate[]>(() => {
-    return DEFAULT_PRESET_TEMPLATES[initialRole || currentRole || 'PENJAGA'] || DEFAULT_PRESET_TEMPLATES.PENJAGA;
+    return DEFAULT_PRESET_TEMPLATES[resolvedInitialRole] || DEFAULT_PRESET_TEMPLATES.PENJAGA;
   });
 
   // Generation Results / Status
@@ -436,8 +465,20 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
     report: MonthlyReport;
   } | null>(null);
 
+  // Sync targetRole when modal opens or user role changes
+  useEffect(() => {
+    if (!isOpen) return;
+    const nextRole = restrictedRole || initialRole || currentRole || 'PENJAGA';
+    if (nextRole !== targetRole) {
+      setTargetRole(nextRole);
+      setTaskTemplates(DEFAULT_PRESET_TEMPLATES[nextRole] || DEFAULT_PRESET_TEMPLATES.PENJAGA);
+      setGenerationSuccessInfo(null);
+    }
+  }, [isOpen, restrictedRole, initialRole, currentRole]);
+
   // Switch role templates automatically when targetRole changes
   const handleRoleChange = (newRole: RoleType) => {
+    if (restrictedRole && newRole !== restrictedRole) return;
     setTargetRole(newRole);
     setTaskTemplates(DEFAULT_PRESET_TEMPLATES[newRole] || DEFAULT_PRESET_TEMPLATES.PENJAGA);
     setGenerationSuccessInfo(null);
@@ -474,16 +515,42 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
     const newTask: SecretTaskTemplate = {
       id: `custom-${Date.now()}`,
       title: 'Kegiatan operasional harian terencana',
-      category: targetRole === 'PENJAGA' ? 'keamanan' : targetRole === 'TU' ? 'administrasi' : targetRole === 'SERVICE' ? 'kebersihan' : targetRole === 'PERPUS' ? 'sirkulasi_peminjaman' : 'laboratorium',
+      category: targetRole === 'PENJAGA' ? 'keamanan' : targetRole === 'TU' ? 'kepegawaian' : targetRole === 'SERVICE' ? 'kebersihan_kantor' : targetRole === 'PERPUS' ? 'sirkulasi_peminjaman' : 'persiapan_praktikum',
       taskType: 'pokok',
       location: 'Lingkungan Sekolah',
       volumeUnit: '1 kegiatan operasional',
       description: 'Melaksanakan tugas operasional pendukung kelancaran layanan satuan pendidikan secara akuntabel.',
+      notes: '',
       startHourMin: '08:00',
       startHourMax: '08:30',
       durationMinutesMin: 45,
       durationMinutesMax: 60,
       frequency: 'daily',
+      isActive: true
+    };
+    setTaskTemplates(prev => [...prev, newTask]);
+  };
+
+  // Add Tugas Lainnya / Dinas Luar (tanggal tertentu seperti 25, 26 atau per minggu)
+  const handleAddTugasLainnya = () => {
+    const newTask: SecretTaskTemplate = {
+      id: `dinas-luar-${Date.now()}`,
+      title: '',
+      category: 'dinas_luar',
+      taskType: 'tambahan',
+      location: '',
+      volumeUnit: '',
+      description: '',
+      notes: '',
+      startHourMin: '08:00',
+      startHourMax: '08:15',
+      durationMinutesMin: 180,
+      durationMinutesMax: 300,
+      frequency: 'specific_dates',
+      specificDates: [25, 26],
+      specificWeeks: [1],
+      weekDays: [1, 2, 3, 4, 5],
+      overrideDay: true,
       isActive: true
     };
     setTaskTemplates(prev => [...prev, newTask]);
@@ -531,22 +598,8 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
     setGenerationSuccessInfo(null);
 
     try {
-      // 1. Tentukan seluruh hari kerja dalam bulan & tahun yang dipilih
+      // 1. Tentukan seluruh tanggal dalam bulan & tahun yang dipilih
       const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
-      const workDates: string[] = [];
-
-      for (let day = 1; day <= daysInMonth; day++) {
-        const dateObj = new Date(selectedYear, selectedMonth - 1, day);
-        const dayOfWeek = dateObj.getDay(); // 0 = Minggu, 1 = Senin, ..., 6 = Sabtu
-
-        // Cek hari kerja: Minggu (0) selalu libur
-        if (dayOfWeek === 0) continue;
-        // Jika pola 5 hari kerja, Sabtu (6) libur
-        if (workDayPattern === '5_days' && dayOfWeek === 6) continue;
-
-        const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        workDates.push(dateStr);
-      }
 
       // Petugas aktif sesuai profil operator sekolah
       const officer = schoolConfig.operatorProfiles?.[targetRole] || {
@@ -564,19 +617,64 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
       }
       setModalNotice(null);
 
-      // 3. Bangun seluruh entri tugas harian dengan pengacak jam otomatis
+      // 3. Bangun seluruh entri tugas harian (mendukung tanggal tertentu misal 25, 26 & minggu ke-1..5)
       const newGeneratedTasks: Omit<TaskLog, 'id'>[] = [];
 
-      workDates.forEach((dateStr, dateIdx) => {
-        const dateObj = new Date(dateStr);
-        const dayOfWeek = dateObj.getDay(); // 1 = Senin, 2 = Selasa, 3 = Rabu, 4 = Kamis, 5 = Jumat, 6 = Sabtu
+      const templateMatchesDay = (template: SecretTaskTemplate, day: number, dayOfWeek: number, weekOfMonth: number, isWorkDay: boolean) => {
+        if (template.frequency === 'specific_dates') {
+          return (template.specificDates || []).includes(day);
+        }
+        if (template.frequency === 'specific_weeks') {
+          const weeks = template.specificWeeks || [];
+          const wDays = template.weekDays && template.weekDays.length > 0 ? template.weekDays : [1, 2, 3, 4, 5];
+          return weeks.includes(weekOfMonth) && wDays.includes(dayOfWeek);
+        }
+        if (!isWorkDay) return false;
+        if (template.frequency === 'monday_thursday') return dayOfWeek === 1 || dayOfWeek === 4;
+        if (template.frequency === 'weekly_friday') return dayOfWeek === 5;
+        return true;
+      };
 
-        activeTemplates.forEach((template, tIdx) => {
-          // Cek frekuensi tugas
-          if (template.frequency === 'monday_thursday' && dayOfWeek !== 1 && dayOfWeek !== 4) {
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateObj = new Date(selectedYear, selectedMonth - 1, day);
+        const dayOfWeek = dateObj.getDay(); // 0 = Minggu, 1 = Senin, ..., 6 = Sabtu
+        const weekOfMonth = Math.ceil(day / 7); // Minggu ke-1 s.d. ke-5
+        const isWorkDay = dayOfWeek !== 0 && !(workDayPattern === '5_days' && dayOfWeek === 6);
+        const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+        // Cek apakah ada tugas khusus (dinas luar / tugas lainnya) yang menggantikan tugas rutin di hari ini
+        const hasOverrideOnDate = activeTemplates.some(
+          t => t.overrideDay && (t.frequency === 'specific_dates' || t.frequency === 'specific_weeks') &&
+               templateMatchesDay(t, day, dayOfWeek, weekOfMonth, isWorkDay)
+        );
+
+        activeTemplates.forEach((template) => {
+          const isSpecialSchedule = template.frequency === 'specific_dates' || template.frequency === 'specific_weeks';
+          if (hasOverrideOnDate && !isSpecialSchedule) {
+            return; // Tanggal ini diisi Dinas Luar / Tugas Khusus
+          }
+          if (!templateMatchesDay(template, day, dayOfWeek, weekOfMonth, isWorkDay)) {
             return;
           }
-          if (template.frequency === 'weekly_friday' && dayOfWeek !== 5) {
+
+          const isExternal = isExternalOrOtherTask(template.category);
+
+          if (isExternal) {
+            newGeneratedTasks.push({
+              role: targetRole,
+              date: dateStr,
+              category: template.category as TaskCategory,
+              taskType: 'tambahan',
+              title: template.title.trim() || 'Kegiatan Dinas Luar',
+              description: '',
+              location: template.location.trim() || '-',
+              timeStart: '',
+              timeEnd: '',
+              status: 'selesai',
+              volumeUnit: '',
+              petugas: petugasName,
+              notes: ''
+            });
             return;
           }
 
@@ -601,10 +699,12 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
             status: 'selesai',
             volumeUnit: template.volumeUnit,
             petugas: petugasName,
-            notes: 'Tercatat otomatis melalui sistem kecerdasan operasional berkala dengan status 100% terlaksana.'
+            notes: template.notes?.trim()
+              ? template.notes.trim()
+              : 'Tercatat otomatis melalui sistem kecerdasan operasional berkala dengan status 100% terlaksana.'
           });
         });
-      });
+      }
 
       // 4. Masukkan seluruh tugas harian baru ke dalam database sistem
       importTasks(newGeneratedTasks);
@@ -844,7 +944,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                   </h4>
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
-                  Aktif untuk Seluruh Akun Layanan
+                  {restrictedRole ? `Khusus Akun Terdaftar: ${roleLabels[restrictedRole].split(' (')[0]}` : 'Aktif untuk Seluruh Akun Layanan'}
                 </span>
               </div>
 
@@ -857,13 +957,14 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                   <select
                     value={targetRole}
                     onChange={(e) => handleRoleChange(e.target.value as RoleType)}
-                    className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                    disabled={Boolean(restrictedRole)}
+                    className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 cursor-pointer disabled:bg-slate-100 disabled:text-slate-700 disabled:cursor-not-allowed"
                   >
-                    <option value="PENJAGA">Penjaga Sekolah (Keamanan & Sarpras)</option>
-                    <option value="TU">Tata Usaha (Administrasi & Persuratan)</option>
-                    <option value="SERVICE">Service (Kebersihan & Sanitasi)</option>
-                    <option value="PERPUS">Perpustakaan (Pengelola Pemustaka)</option>
-                    <option value="LAB_IPA">Laboratorium IPA (Laboran & Praktikum)</option>
+                    {allowedRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {roleLabels[r]}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -923,7 +1024,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleResetTemplates}
@@ -932,6 +1033,15 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>Preset Tupoksi</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddTugasLainnya}
+                    className="px-2.5 py-1 text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white rounded-lg flex items-center gap-1 transition shadow-xs cursor-pointer"
+                    title="Tambah Tugas Lainnya / Dinas Luar pada tanggal tertentu (misal tgl 25, 26) atau minggu tertentu"
+                  >
+                    <Briefcase className="w-3 h-3" />
+                    <span>+ Tugas Lainnya / Dinas Luar</span>
                   </button>
                   <button
                     type="button"
@@ -946,11 +1056,15 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
 
               {/* Task Items List */}
               <div className="space-y-3">
-                {taskTemplates.map((template, index) => (
+                {taskTemplates.map((template, index) => {
+                  const isExternal = isExternalOrOtherTask(template.category);
+                  return (
                   <div 
                     key={template.id}
-                    className={`p-3.5 bg-white border rounded-xl transition-all ${
-                      template.isActive ? 'border-slate-300 shadow-2xs' : 'border-slate-200 opacity-60 bg-slate-100/70'
+                    className={`p-3.5 border rounded-xl transition-all ${
+                      template.isActive
+                        ? isExternal ? 'bg-amber-50/40 border-amber-300 shadow-2xs' : 'bg-white border-slate-300 shadow-2xs'
+                        : 'border-slate-200 opacity-60 bg-slate-100/70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
@@ -968,19 +1082,25 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                           value={template.title}
                           onChange={(e) => handleUpdateTemplate(template.id, { title: e.target.value })}
                           className="font-bold text-xs text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:outline-hidden w-full px-1"
-                          placeholder="Nama / Judul Tugas..."
+                          placeholder={isExternal ? 'Nama kegiatan (misal: Pendampingan Pramuka LT II Tahun 2026)...' : 'Nama / Judul Tugas...'}
                         />
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <select
-                          value={template.taskType}
-                          onChange={(e) => handleUpdateTemplate(template.id, { taskType: e.target.value as any })}
-                          className="text-[10px] font-bold px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md cursor-pointer"
-                        >
-                          <option value="pokok">Tugas Pokok</option>
-                          <option value="tambahan">Tugas Tambahan</option>
-                        </select>
+                        {isExternal ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-md">
+                            📌 Dinas Luar / Lainnya
+                          </span>
+                        ) : (
+                          <select
+                            value={template.taskType}
+                            onChange={(e) => handleUpdateTemplate(template.id, { taskType: e.target.value as any })}
+                            className="text-[10px] font-bold px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md cursor-pointer"
+                          >
+                            <option value="pokok">Tugas Pokok</option>
+                            <option value="tambahan">Tugas Tambahan / Dinas Luar</option>
+                          </select>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleDeleteTemplate(template.id)}
@@ -992,76 +1112,256 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                       </div>
                     </div>
 
-                    {/* Task Attributes & Random Time Window Settings */}
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs pt-1 border-t border-slate-100">
-                      <div>
-                        <span className="block text-[10px] font-semibold text-slate-500">Volume Output:</span>
-                        <input
-                          type="text"
-                          value={template.volumeUnit}
-                          onChange={(e) => handleUpdateTemplate(template.id, { volumeUnit: e.target.value })}
-                          className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
-                          placeholder="misal: 4 pintu gedung"
-                        />
-                      </div>
-
-                      <div>
-                        <span className="block text-[10px] font-semibold text-slate-500">Lokasi:</span>
+                    {isExternal ? (
+                      <div className="pt-1 border-t border-amber-200/70 text-xs">
+                        <span className="block text-[10px] font-semibold text-amber-900 mb-0.5">Tempat / Lokasi Kegiatan:</span>
                         <input
                           type="text"
                           value={template.location}
                           onChange={(e) => handleUpdateTemplate(template.id, { location: e.target.value })}
-                          className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
-                          placeholder="misal: Pintu Gerbang"
+                          className="w-full text-[11px] p-1.5 bg-white border border-amber-300 rounded-md font-medium text-slate-900"
+                          placeholder="Contoh: SMPN 17 Batang Hari"
                         />
                       </div>
+                    ) : (
+                      <>
+                        {/* Task Attributes & Random Time Window Settings */}
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs pt-1 border-t border-slate-100">
+                          <div>
+                            <span className="block text-[10px] font-semibold text-slate-500">Volume Output:</span>
+                            <input
+                              type="text"
+                              value={template.volumeUnit}
+                              onChange={(e) => handleUpdateTemplate(template.id, { volumeUnit: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
+                              placeholder="misal: 4 pintu gedung"
+                            />
+                          </div>
 
-                      {/* Pengacak Jam: Rentang Jam Mulai (e.g. 06:45 s.d 07:05) */}
-                      <div>
-                        <span className="block text-[10px] font-semibold text-indigo-700">Rentang Jam Mulai (Diacak):</span>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="time"
-                            value={template.startHourMin}
-                            onChange={(e) => handleUpdateTemplate(template.id, { startHourMin: e.target.value })}
-                            className="w-full text-[11px] p-1 bg-indigo-50/50 border border-indigo-200 rounded-md text-center font-mono"
-                          />
-                          <span className="text-[10px] text-slate-400">-</span>
-                          <input
-                            type="time"
-                            value={template.startHourMax}
-                            onChange={(e) => handleUpdateTemplate(template.id, { startHourMax: e.target.value })}
-                            className="w-full text-[11px] p-1 bg-indigo-50/50 border border-indigo-200 rounded-md text-center font-mono"
-                          />
+                          <div>
+                            <span className="block text-[10px] font-semibold text-slate-500">Lokasi:</span>
+                            <input
+                              type="text"
+                              value={template.location}
+                              onChange={(e) => handleUpdateTemplate(template.id, { location: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
+                              placeholder="misal: Pintu Gerbang"
+                            />
+                          </div>
+
+                          {/* Pengacak Jam: Rentang Jam Mulai (e.g. 06:45 s.d 07:05) */}
+                          <div>
+                            <span className="block text-[10px] font-semibold text-indigo-700">Rentang Jam Mulai (Diacak):</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="time"
+                                value={template.startHourMin}
+                                onChange={(e) => handleUpdateTemplate(template.id, { startHourMin: e.target.value })}
+                                className="w-full text-[11px] p-1 bg-indigo-50/50 border border-indigo-200 rounded-md text-center font-mono"
+                              />
+                              <span className="text-[10px] text-slate-400">-</span>
+                              <input
+                                type="time"
+                                value={template.startHourMax}
+                                onChange={(e) => handleUpdateTemplate(template.id, { startHourMax: e.target.value })}
+                                className="w-full text-[11px] p-1 bg-indigo-50/50 border border-indigo-200 rounded-md text-center font-mono"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Durasi Acak (Menit) */}
+                          <div>
+                            <span className="block text-[10px] font-semibold text-slate-500">Rentang Durasi (Menit):</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                value={template.durationMinutesMin}
+                                onChange={(e) => handleUpdateTemplate(template.id, { durationMinutesMin: Number(e.target.value) })}
+                                min={5}
+                                max={480}
+                                className="w-full text-[11px] p-1 bg-slate-50 border border-slate-200 rounded-md text-center font-mono"
+                              />
+                              <span className="text-[10px] text-slate-400">s.d</span>
+                              <input
+                                type="number"
+                                value={template.durationMinutesMax}
+                                onChange={(e) => handleUpdateTemplate(template.id, { durationMinutesMax: Number(e.target.value) })}
+                                min={5}
+                                max={480}
+                                className="w-full text-[11px] p-1 bg-slate-50 border border-slate-200 rounded-md text-center font-mono"
+                              />
+                            </div>
+                          </div>
                         </div>
+
+                        {/* Uraian, Keterangan, & Pengaturan Jadwal (Tanggal Tertentu / Per Minggu) */}
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div>
+                            <span className="block text-[10px] font-semibold text-slate-500 mb-0.5">Uraian Tugas / Deskripsi Bebas:</span>
+                            <input
+                              type="text"
+                              value={template.description}
+                              onChange={(e) => handleUpdateTemplate(template.id, { description: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
+                              placeholder="Deskripsi tugas sesuai keinginan pengguna..."
+                            />
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-semibold text-amber-700 mb-0.5">Keterangan / Catatan (Masuk Lapor Bulanan):</span>
+                            <input
+                              type="text"
+                              value={template.notes || ''}
+                              onChange={(e) => handleUpdateTemplate(template.id, { notes: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-amber-50/40 border border-amber-200 rounded-md"
+                              placeholder="Keterangan tambahan (opsional)..."
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Jadwal Pelaksanaan */}
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                          <span className="text-[10.5px] font-bold text-slate-700">Jadwal Pelaksanaan:</span>
+                          <select
+                            value={template.frequency}
+                            onChange={(e) => {
+                              const freq = e.target.value as SecretTaskTemplate['frequency'];
+                              handleUpdateTemplate(template.id, {
+                                frequency: freq,
+                                specificDates: freq === 'specific_dates' && (!template.specificDates || template.specificDates.length === 0) ? [25, 26] : template.specificDates,
+                                specificWeeks: freq === 'specific_weeks' && (!template.specificWeeks || template.specificWeeks.length === 0) ? [1] : template.specificWeeks,
+                                weekDays: freq === 'specific_weeks' && (!template.weekDays || template.weekDays.length === 0) ? [1, 2, 3, 4, 5] : template.weekDays,
+                              });
+                            }}
+                            className="text-[11px] font-semibold px-2 py-1 bg-slate-50 border border-slate-300 rounded-md cursor-pointer"
+                          >
+                            <option value="daily">Setiap Hari Kerja</option>
+                            <option value="monday_thursday">Senin & Kamis</option>
+                            <option value="weekly_friday">Setiap Hari Jumat</option>
+                            <option value="specific_dates">Tanggal Tertentu (mis. 25, 26)</option>
+                            <option value="specific_weeks">Minggu Tertentu (Minggu ke-1 s/d ke-5)</option>
+                          </select>
+                        </div>
+
+                        {(template.frequency === 'specific_dates' || template.frequency === 'specific_weeks') && (
+                          <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-amber-800 bg-amber-50 px-2 py-1 rounded-md border border-amber-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(template.overrideDay)}
+                              onChange={(e) => handleUpdateTemplate(template.id, { overrideDay: e.target.checked })}
+                              className="rounded text-amber-600"
+                            />
+                            <span>Jadikan Dinas Luar Penuh (gantikan tugas rutin di tanggal ini)</span>
+                          </label>
+                        )}
                       </div>
 
-                      {/* Durasi Acak (Menit) */}
-                      <div>
-                        <span className="block text-[10px] font-semibold text-slate-500">Rentang Durasi (Menit):</span>
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            value={template.durationMinutesMin}
-                            onChange={(e) => handleUpdateTemplate(template.id, { durationMinutesMin: Number(e.target.value) })}
-                            min={5}
-                            max={240}
-                            className="w-full text-[11px] p-1 bg-slate-50 border border-slate-200 rounded-md text-center font-mono"
-                          />
-                          <span className="text-[10px] text-slate-400">s.d</span>
-                          <input
-                            type="number"
-                            value={template.durationMinutesMax}
-                            onChange={(e) => handleUpdateTemplate(template.id, { durationMinutesMax: Number(e.target.value) })}
-                            min={5}
-                            max={240}
-                            className="w-full text-[11px] p-1 bg-slate-50 border border-slate-200 rounded-md text-center font-mono"
-                          />
+                      {template.frequency === 'specific_dates' && (
+                        <div className="p-2 bg-amber-50/50 border border-amber-200 rounded-lg">
+                          <span className="block text-[10px] font-bold text-amber-900 mb-1.5">
+                            Pilih Tanggal Pelaksanaan (Klik tanggal, misalnya 25, 26):
+                          </span>
+                          <div className="grid grid-cols-8 sm:grid-cols-16 gap-1">
+                            {Array.from({ length: 31 }, (_, i) => i + 1).map((dayNum) => {
+                              const selected = (template.specificDates || []).includes(dayNum);
+                              return (
+                                <button
+                                  key={dayNum}
+                                  type="button"
+                                  onClick={() => {
+                                    const curr = template.specificDates || [];
+                                    const next = selected ? curr.filter(d => d !== dayNum) : [...curr, dayNum].sort((a, b) => a - b);
+                                    handleUpdateTemplate(template.id, { specificDates: next });
+                                  }}
+                                  className={`py-1 rounded text-[10px] font-bold transition cursor-pointer ${
+                                    selected
+                                      ? 'bg-amber-600 text-white shadow-2xs'
+                                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-amber-100'
+                                  }`}
+                                >
+                                  {dayNum}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
+                      )}
+
+                      {template.frequency === 'specific_weeks' && (
+                        <div className="p-2 bg-indigo-50/50 border border-indigo-200 rounded-lg space-y-2">
+                          <div>
+                            <span className="block text-[10px] font-bold text-indigo-900 mb-1">
+                              Pilih Minggu ke-:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[1, 2, 3, 4, 5].map((wk) => {
+                                const selected = (template.specificWeeks || []).includes(wk);
+                                return (
+                                  <button
+                                    key={wk}
+                                    type="button"
+                                    onClick={() => {
+                                      const curr = template.specificWeeks || [];
+                                      const next = selected ? curr.filter(w => w !== wk) : [...curr, wk].sort((a, b) => a - b);
+                                      handleUpdateTemplate(template.id, { specificWeeks: next });
+                                    }}
+                                    className={`px-2.5 py-1 rounded text-[10.5px] font-bold transition cursor-pointer ${
+                                      selected
+                                        ? 'bg-indigo-600 text-white shadow-2xs'
+                                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-indigo-100'
+                                    }`}
+                                  >
+                                    Minggu ke-{wk}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-bold text-indigo-900 mb-1">
+                              Pilih Hari dalam Minggu Terpilih:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { d: 1, label: 'Senin' },
+                                { d: 2, label: 'Selasa' },
+                                { d: 3, label: 'Rabu' },
+                                { d: 4, label: 'Kamis' },
+                                { d: 5, label: 'Jumat' },
+                                { d: 6, label: 'Sabtu' },
+                              ].map(({ d, label }) => {
+                                const selected = (template.weekDays || [1, 2, 3, 4, 5]).includes(d);
+                                return (
+                                  <button
+                                    key={d}
+                                    type="button"
+                                    onClick={() => {
+                                      const curr = template.weekDays || [1, 2, 3, 4, 5];
+                                      const next = selected ? curr.filter(x => x !== d) : [...curr, d].sort((a, b) => a - b);
+                                      handleUpdateTemplate(template.id, { weekDays: next });
+                                    }}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-semibold transition cursor-pointer ${
+                                      selected
+                                        ? 'bg-indigo-700 text-white'
+                                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-indigo-100'
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

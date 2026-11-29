@@ -8,7 +8,7 @@ import {
   SchoolConfig,
   TaskLog
 } from '../types';
-import { getTaskClassification, isTaskInMonth } from './taskClassification';
+import { getTaskClassification, isTaskInMonth, isExternalOrOtherTask, formatIndonesianDate } from './taskClassification';
 import {
   computeLibraryMemberRecap,
   computeMonthlyBookAdditions,
@@ -139,7 +139,13 @@ export function calculateAnnualPerformanceSummary(
 
     let pokokText = 'Belum ada catatan tugas/lapor bulanan pada bulan ini';
     if (realPokok.length > 0) {
-      pokokText = realPokok.map((t) => `${t.title} (${t.volumeUnit || '1 kegiatan'})`).join('; ');
+      pokokText = realPokok
+        .map((t) =>
+          isExternalOrOtherTask(t.category)
+            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}`
+            : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
+        )
+        .join('; ');
     } else if (mReport?.achievements && mReport.achievements.length > 0) {
       pokokText = mReport.achievements.slice(0, 2).join('; ');
     } else if (mReport?.summary) {
@@ -153,7 +159,13 @@ export function calculateAnnualPerformanceSummary(
 
     let tambahanText = hasActivity ? 'Sesuai catatan operasional bulanan' : '-';
     if (realTambahan.length > 0) {
-      tambahanText = realTambahan.map((t) => `${t.title} (${t.volumeUnit || '1 kegiatan'})`).join('; ');
+      tambahanText = realTambahan
+        .map((t) =>
+          isExternalOrOtherTask(t.category)
+            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}`
+            : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
+        )
+        .join('; ');
     } else if (mReport?.solutions && mReport.solutions.length > 0 && hasActivity) {
       tambahanText = mReport.solutions[0];
     }

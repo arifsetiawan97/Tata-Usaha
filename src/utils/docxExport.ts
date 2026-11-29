@@ -29,6 +29,8 @@ import {
   isTaskInMonth,
   isTaskInYear,
   getTaskClassification,
+  isExternalOrOtherTask,
+  formatIndonesianDate,
   OFFICIAL_TUPOKSI_DEFINITIONS
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -1616,13 +1618,14 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     if (relevantTasks.length > 0) {
       relevantTasks.forEach((t, idx) => {
         const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+        const isExternal = isExternalOrOtherTask(t.category);
         taskRows.push(
           new TableRow({
             cantSplit: true,
             children: [
               createBodyCell(String(idx + 1), taskWidths[0], { align: AlignmentType.CENTER, size: 19 }),
-              createBodyCell(t.date || '-', taskWidths[1], { align: AlignmentType.CENTER, size: 18 }),
-              createBodyCell(isPokok ? 'Tugas Pokok' : 'Tugas Tambahan', taskWidths[2], {
+              createBodyCell(isExternal ? formatIndonesianDate(t.date) : (t.date || '-'), taskWidths[1], { align: AlignmentType.CENTER, size: 18 }),
+              createBodyCell(isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tugas Tambahan', taskWidths[2], {
                 align: AlignmentType.CENTER,
                 bold: true,
                 size: 18,
@@ -1631,16 +1634,18 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
               createBodyCell(t.title, taskWidths[3], {
                 bold: true,
                 size: 19,
-                subtext: t.description || undefined
+                subtext: isExternal
+                  ? undefined
+                  : [t.description, t.notes ? `Ket: ${t.notes}` : ''].filter(Boolean).join(' — ') || undefined
               }),
-              createBodyCell(t.location || 'Lingkungan Sekolah', taskWidths[4], { size: 18 }),
-              createBodyCell(`${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`, taskWidths[5], { align: AlignmentType.CENTER, size: 18 }),
-              createBodyCell(t.volumeUnit || '1 keg.', taskWidths[6], { align: AlignmentType.CENTER, size: 18 }),
-              createBodyCell(t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana', taskWidths[7], {
+              createBodyCell(isExternal ? (t.location || '-') : (t.location || 'Lingkungan Sekolah'), taskWidths[4], { size: 18 }),
+              createBodyCell(isExternal ? '-' : `${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`, taskWidths[5], { align: AlignmentType.CENTER, size: 18 }),
+              createBodyCell(isExternal ? '-' : (t.volumeUnit || '1 keg.'), taskWidths[6], { align: AlignmentType.CENTER, size: 18 }),
+              createBodyCell(isExternal ? '-' : (t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana'), taskWidths[7], {
                 align: AlignmentType.CENTER,
-                bold: true,
+                bold: !isExternal,
                 size: 18,
-                color: t.status === 'selesai' ? '15803D' : 'B45309'
+                color: isExternal ? '64748B' : t.status === 'selesai' ? '15803D' : 'B45309'
               })
             ]
           })

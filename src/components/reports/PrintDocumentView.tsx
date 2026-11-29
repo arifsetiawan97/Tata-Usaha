@@ -12,6 +12,8 @@ import {
   isTaskInMonth, 
   isTaskInYear, 
   getTaskClassification, 
+  isExternalOrOtherTask,
+  formatIndonesianDate,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from '../../utils/taskClassification';
 import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformanceHelper';
@@ -1275,6 +1277,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               {relevantTasks.length > 0 ? (
                                 relevantTasks.map((task, idx) => {
                                   const isTupoksi = task.taskType !== 'tambahan';
+                                  const isExternal = isExternalOrOtherTask(task.category);
                                   return (
                                     <tr 
                                       key={task.id || idx} 
@@ -1284,7 +1287,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                     >
                                       <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">{idx + 1}</td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9.5px]">
-                                        {task.date}
+                                        {isExternal ? formatIndonesianDate(task.date) : task.date}
                                       </td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black">
                                         <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-bold ${
@@ -1292,27 +1295,32 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                             ? 'bg-blue-100 text-blue-900 print:bg-transparent print:text-black' 
                                             : 'bg-amber-100 text-amber-900 print:bg-transparent print:text-black'
                                         }`}>
-                                          {isTupoksi ? 'Tugas Pokok' : 'Tugas Tambahan'}
+                                          {isExternal ? 'Dinas Luar / Lainnya' : isTupoksi ? 'Tugas Pokok' : 'Tugas Tambahan'}
                                         </span>
                                       </td>
                                       <td className="py-1 px-2 border border-slate-300 print:border-black">
                                         <span className="font-semibold text-slate-900 block leading-tight">{task.title}</span>
-                                        {task.description && (
+                                        {!isExternal && task.description && (
                                           <span className="text-[9px] text-slate-600 block mt-0.5 leading-snug">{task.description}</span>
+                                        )}
+                                        {!isExternal && task.notes && (
+                                          <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-snug">
+                                            Ket: {task.notes}
+                                          </span>
                                         )}
                                       </td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px] text-slate-700">
-                                        {task.location || 'Lingkungan Sekolah'}
+                                        {isExternal ? (task.location || '-') : (task.location || 'Lingkungan Sekolah')}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                        {task.timeStart || '07.00'} - {task.timeEnd || '08.00'}
+                                        {isExternal ? '-' : `${task.timeStart || '07.00'} - ${task.timeEnd || '08.00'}`}
                                       </td>
                                       <td className="py-1 px-1 text-center font-mono border border-slate-300 print:border-black text-[9px]">
-                                        {task.volumeUnit || '1 keg.'}
+                                        {isExternal ? '-' : (task.volumeUnit || '1 keg.')}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black">
                                         <span className="text-[8.5px] font-bold text-emerald-800 print:text-black">
-                                          {task.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana'}
+                                          {isExternal ? '-' : (task.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana')}
                                         </span>
                                       </td>
                                     </tr>
@@ -1898,29 +1906,40 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 ) : (
                                   tasksPage1.map((t, idx) => {
                                     const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+                                    const isExternal = isExternalOrOtherTask(t.category);
                                     return (
                                       <tr key={t.id} className="border-b border-slate-300 print:border-black">
                                         <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
                                           {idx + 1}
                                         </td>
-                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">{t.date}</td>
+                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">
+                                          {isExternal ? formatIndonesianDate(t.date) : t.date}
+                                        </td>
                                         <td className="py-1 px-1.5 text-[9px] border border-slate-300 print:border-black whitespace-nowrap">
                                           <span className={`font-bold ${isPokok ? 'text-blue-900' : 'text-amber-900'}`}>
-                                            {isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                                            {isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                                           </span>
                                         </td>
                                         <td className="py-1 px-2 border border-slate-300 print:border-black">
                                           <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
-                                          <span className="text-[9px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
+                                          {!isExternal && t.description && (
+                                            <span className="text-[9px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
+                                          )}
                                           {t.photoUrl && (
                                             <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
                                           )}
                                         </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.location}</td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">{t.timeStart} - {t.timeEnd}</td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.volumeUnit}</td>
+                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.location || '-'}</td>
+                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
+                                          {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}
+                                        </td>
+                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">
+                                          {isExternal ? '-' : t.volumeUnit}
+                                        </td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold text-[9px]">
-                                          {t.status === 'selesai' ? (
+                                          {isExternal ? (
+                                            <span className="text-slate-400">-</span>
+                                          ) : t.status === 'selesai' ? (
                                             <span className="text-emerald-700 font-bold">Selesai 100%</span>
                                           ) : (
                                             <span className="text-amber-700 font-bold">Proses</span>
@@ -2018,29 +2037,40 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 <tbody>
                                   {chunk.map((t, idx) => {
                                     const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+                                    const isExternal = isExternalOrOtherTask(t.category);
                                     return (
                                       <tr key={t.id} className="border-b border-slate-300 print:border-black">
                                         <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
                                           {page1Limit + chunkIdx * tasksPerPageSubsequent + idx + 1}
                                         </td>
-                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">{t.date}</td>
+                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">
+                                          {isExternal ? formatIndonesianDate(t.date) : t.date}
+                                        </td>
                                         <td className="py-1 px-1.5 text-[9px] border border-slate-300 print:border-black whitespace-nowrap">
                                           <span className={`font-semibold ${isPokok ? 'text-blue-900' : 'text-amber-900'}`}>
-                                            {isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                                            {isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                                           </span>
                                         </td>
                                         <td className="py-1 px-2 border border-slate-300 print:border-black">
                                           <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
-                                          <span className="text-[9.5px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
+                                          {!isExternal && t.description && (
+                                            <span className="text-[9.5px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
+                                          )}
                                           {t.photoUrl && (
                                             <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
                                           )}
                                         </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black">{t.location}</td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">{t.timeStart} - {t.timeEnd}</td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black font-medium">{t.volumeUnit}</td>
+                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black">{t.location || '-'}</td>
+                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
+                                          {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}
+                                        </td>
+                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black font-medium">
+                                          {isExternal ? '-' : t.volumeUnit}
+                                        </td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold uppercase text-[9px]">
-                                          {t.status === 'selesai' ? (
+                                          {isExternal ? (
+                                            <span className="text-slate-400">-</span>
+                                          ) : t.status === 'selesai' ? (
                                             <span className="text-emerald-700">Selesai 100%</span>
                                           ) : (
                                             <span className="text-amber-700">Dalam Proses</span>

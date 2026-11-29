@@ -4,6 +4,7 @@ import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TASK_PRESETS, TaskPresetItem } from '../../data/taskPresets';
+import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
 import { 
   Shield, 
   Wrench, 
@@ -27,7 +28,8 @@ import {
   Camera,
   PenTool,
   DoorClosed,
-  X
+  X,
+  Briefcase
 } from 'lucide-react';
 
 export const PenjagaView: React.FC = () => {
@@ -45,6 +47,9 @@ export const PenjagaView: React.FC = () => {
 
   const filteredTasks = penjagaTasks.filter(t => {
     if (activeCategory === 'semua') return true;
+    if (activeCategory === 'tugas_lainnya') {
+      return t.category === 'tugas_lainnya' || t.category === 'dinas_luar';
+    }
     return t.category === activeCategory;
   });
 
@@ -104,6 +109,7 @@ export const PenjagaView: React.FC = () => {
   const childSafetyTasks = penjagaTasks.filter(t => t.category === 'pengawasan_anak').length;
   const envTasks = penjagaTasks.filter(t => t.category === 'lingkungan').length;
   const mailTasks = penjagaTasks.filter(t => t.category === 'antar_surat').length;
+  const otherTasks = penjagaTasks.filter(t => t.category === 'tugas_lainnya' || t.category === 'dinas_luar').length;
 
   const penjagaInventories = inventories.filter(i => i.role === 'PENJAGA');
   const invBaik = penjagaInventories.filter(i => i.kondisi === 'Baik').length;
@@ -111,13 +117,24 @@ export const PenjagaView: React.FC = () => {
 
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
+    setSelectedPreset(null);
     setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
 
   const handleAddNewWithMode = (mode: 'template' | 'manual') => {
     setEditingTask(null);
+    setSelectedPreset(null);
     setModalInitialMode(mode);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleOpenTugasLainnya = () => {
+    const preset = TASK_PRESETS['PENJAGA']?.find(p => p.category === 'dinas_luar') ||
+      TASK_PRESETS['PENJAGA']?.find(p => p.category === 'tugas_lainnya') || null;
+    setEditingTask(null);
+    setSelectedPreset(preset);
+    setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
 
@@ -145,6 +162,16 @@ export const PenjagaView: React.FC = () => {
           >
             <Sparkles className="w-4 h-4 text-blue-200" />
             <span>Template Otomatis (1-Klik)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenTugasLainnya}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            title="Catat Tugas Lainnya / Dinas Luar pada tanggal tertentu (mis. 25, 26) atau minggu ke-1..5"
+          >
+            <Briefcase className="w-4 h-4" />
+            <span>Tugas Lainnya / Dinas Luar</span>
           </button>
 
           <button
@@ -402,6 +429,18 @@ export const PenjagaView: React.FC = () => {
           <Send className="w-3.5 h-3.5" />
           <span>Antar Surat ({mailTasks})</span>
         </button>
+
+        <button
+          onClick={() => setActiveCategory('tugas_lainnya')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 font-bold rounded-lg transition-colors whitespace-nowrap ${
+            activeCategory === 'tugas_lainnya'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+          }`}
+        >
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>Tugas Lainnya / Dinas Luar ({otherTasks})</span>
+        </button>
       </div>
 
       {/* Task List */}
@@ -480,11 +519,12 @@ export const PenjagaView: React.FC = () => {
           <div className="grid grid-cols-1 gap-3">
             {filteredTasks.map(task => {
               const isSelected = selectedTaskIds.includes(task.id);
+              const isExternal = isExternalOrOtherTask(task.category);
               return (
                 <div
                   key={task.id}
                   className={`p-4 rounded-xl border transition-all shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
-                    isSelected ? 'bg-blue-50/60 border-blue-400 ring-1 ring-blue-400' : 'bg-white border-slate-200 hover:border-slate-300'
+                    isSelected ? 'bg-blue-50/60 border-blue-400 ring-1 ring-blue-400' : isExternal ? 'bg-amber-50/30 border-amber-200 hover:border-amber-300' : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start gap-3 flex-1">
@@ -495,77 +535,110 @@ export const PenjagaView: React.FC = () => {
                       className="mt-1 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
                       title="Pilih tugas ini"
                     />
-                    <div className="space-y-1.5 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                        <span className="font-semibold text-blue-900 flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {task.date}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {task.timeStart} - {task.timeEnd} WIB
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />
-                          {task.location}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium text-slate-700 uppercase text-[10px] bg-slate-100 px-1.5 py-0.5 rounded">
-                          {task.category.replace('_', ' ')}
-                        </span>
-                      </div>
-
-                      <h4 className="text-sm font-bold text-slate-900">
-                        {task.title}
-                      </h4>
-
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        {task.description}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
-                        <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
-                          Volume: {task.volumeUnit}
-                        </span>
-                        <span className="text-slate-500">
-                          Petugas: {task.petugas}
-                        </span>
-                        {task.notes && (
-                          <span className="italic text-slate-500">
-                            ({task.notes})
+                    {isExternal ? (
+                      <div className="space-y-1 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                          <span className="font-semibold text-amber-900 flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                            {formatIndonesianDate(task.date)}
                           </span>
-                        )}
-
-                        {/* Photo Attached Indicator */}
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-slate-800 flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                            Lokasi: {task.location || '-'}
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {task.title}
+                        </h4>
                         {task.photoUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewPhotoUrl(task.photoUrl || null)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold text-[10.5px] hover:bg-emerald-100 cursor-pointer transition-colors"
-                          >
-                            <Camera className="w-3 h-3 text-emerald-600" />
-                            <span>Foto Dokumentasi HP ✓</span>
-                          </button>
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhotoUrl(task.photoUrl || null)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold text-[10.5px] hover:bg-emerald-100 cursor-pointer transition-colors"
+                            >
+                              <Camera className="w-3 h-3 text-emerald-600" />
+                              <span>Foto Dokumentasi HP ✓</span>
+                            </button>
+                          </div>
                         )}
                       </div>
-                    </div>
+                    ) : (
+                      <div className="space-y-1.5 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                          <span className="font-semibold text-blue-900 flex items-center gap-1">
+                            <Calendar className="w-3 h-3" />
+                            {task.date}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {task.timeStart} - {task.timeEnd} WIB
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="flex items-center gap-1">
+                            <MapPin className="w-3 h-3" />
+                            {task.location}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-slate-700 uppercase text-[10px] bg-slate-100 px-1.5 py-0.5 rounded">
+                            {task.category.replace('_', ' ')}
+                          </span>
+                        </div>
+
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {task.title}
+                        </h4>
+
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {task.description}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                          <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
+                            Volume: {task.volumeUnit}
+                          </span>
+                          <span className="text-slate-500">
+                            Petugas: {task.petugas}
+                          </span>
+                          {task.notes && (
+                            <span className="italic text-slate-500">
+                              ({task.notes})
+                            </span>
+                          )}
+
+                          {/* Photo Attached Indicator */}
+                          {task.photoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhotoUrl(task.photoUrl || null)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold text-[10.5px] hover:bg-emerald-100 cursor-pointer transition-colors"
+                            >
+                              <Camera className="w-3 h-3 text-emerald-600" />
+                              <span>Foto Dokumentasi HP ✓</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-2 shrink-0">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold ${
-                      task.status === 'selesai'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : task.status === 'dalam_proses'
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                        : 'bg-rose-50 text-rose-800 border border-rose-200'
-                    }`}>
-                      {task.status === 'selesai' && <CheckCircle2 className="w-3 h-3" />}
-                      {task.status === 'dalam_proses' && <Clock className="w-3 h-3" />}
-                      {task.status === 'perlu_tindak_lanjut' && <AlertCircle className="w-3 h-3" />}
-                      {task.status === 'selesai' ? 'Selesai' : task.status === 'dalam_proses' ? 'Proses' : 'Tindak Lanjut'}
-                    </span>
+                    {!isExternal && (
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold ${
+                        task.status === 'selesai'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : task.status === 'dalam_proses'
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-rose-50 text-rose-800 border border-rose-200'
+                      }`}>
+                        {task.status === 'selesai' && <CheckCircle2 className="w-3 h-3" />}
+                        {task.status === 'dalam_proses' && <Clock className="w-3 h-3" />}
+                        {task.status === 'perlu_tindak_lanjut' && <AlertCircle className="w-3 h-3" />}
+                        {task.status === 'selesai' ? 'Selesai' : task.status === 'dalam_proses' ? 'Proses' : 'Tindak Lanjut'}
+                      </span>
+                    )}
 
                     <div className="flex items-center gap-1">
                       <button

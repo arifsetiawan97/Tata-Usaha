@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TaskLog, RoleType, TaskCategory } from '../../types';
 import { TASK_PRESETS, parseTasksCsv, exportTasksToCsv, TaskPresetItem } from '../../data/taskPresets';
-import { getLocalTodayStr, getTaskClassification } from '../../utils/taskClassification';
+import { getLocalTodayStr, getTaskClassification, isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
 import { initialSchoolConfig } from '../../data/initialData';
 import { 
   downloadDailyTaskExcelTemplate, 
@@ -33,7 +33,9 @@ import {
   FolderPlus,
   Brain,
   Wand2,
-  Loader2
+  Loader2,
+  Calendar,
+  Briefcase
 } from 'lucide-react';
 
 interface DailyTaskModalProps {
@@ -133,9 +135,52 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   const [appliedPresetNotice, setAppliedPresetNotice] = useState<string | null>(null);
 
+  // Jadwal Multi-Tanggal & Mingguan (misal tgl 25, 26 atau Minggu ke-1 dst.)
+  const [dateMode, setDateMode] = useState<'single' | 'multi_dates' | 'weekly_pattern'>('single');
+  const [scheduleMonth, setScheduleMonth] = useState<number>(() => Number(todayStr.split('-')[1]) || (new Date().getMonth() + 1));
+  const [scheduleYear, setScheduleYear] = useState<number>(() => Number(todayStr.split('-')[0]) || new Date().getFullYear());
+  const [selectedDates, setSelectedDates] = useState<number[]>(() => [Number(todayStr.split('-')[2]) || 25]);
+  const [selectedWeeks, setSelectedWeeks] = useState<number[]>([1]);
+  const [selectedWeekDays, setSelectedWeekDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
+
+  const computedTargetDates = useMemo(() => {
+    if (editingTask || dateMode === 'single') {
+      return formData.date ? [formData.date] : [todayStr];
+    }
+    const daysInMonth = new Date(scheduleYear, scheduleMonth, 0).getDate();
+    if (dateMode === 'multi_dates') {
+      return selectedDates
+        .filter(d => d >= 1 && d <= daysInMonth)
+        .sort((a, b) => a - b)
+        .map(d => `${scheduleYear}-${String(scheduleMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    }
+    // weekly_pattern (Minggu ke-1..5 + Hari)
+    const dates: string[] = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dt = new Date(scheduleYear, scheduleMonth - 1, day);
+      const weekOfMonth = Math.ceil(day / 7);
+      const dayOfWeek = dt.getDay();
+      if (selectedWeeks.includes(weekOfMonth) && selectedWeekDays.includes(dayOfWeek)) {
+        dates.push(`${scheduleYear}-${String(scheduleMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
+      }
+    }
+    return dates;
+  }, [editingTask, dateMode, formData.date, todayStr, scheduleMonth, scheduleYear, selectedDates, selectedWeeks, selectedWeekDays]);
+
+  const isExternalTask = isExternalOrOtherTask(formData.category);
+
   // Synchronize formData when modal opens or props change
   useEffect(() => {
     if (isOpen) {
+      setScheduleNotice(null);
+      setDateMode('single');
+      setScheduleMonth(Number(todayStr.split('-')[1]) || (new Date().getMonth() + 1));
+      setScheduleYear(Number(todayStr.split('-')[0]) || new Date().getFullYear());
+      setSelectedDates([Number(todayStr.split('-')[2]) || 25]);
+      setSelectedWeeks([1]);
+      setSelectedWeekDays([1, 2, 3, 4, 5]);
+
       if (editingTask) {
         setFormData({
           date: editingTask.date,
@@ -169,7 +214,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           petugas: operator.nama,
           notes: initialPreset.notes || ''
         });
-        setInputMode('template');
+        setInputMode(initialPreset.category === 'dinas_luar' || initialPreset.category === 'tugas_lainnya' ? 'manual' : 'template');
         setAppliedPresetNotice(initialPreset.title);
       } else {
         const cat = getInitialCategory();
@@ -212,8 +257,12 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   // Filtered Presets
   const filteredPresets = rolePresets.filter(p => {
-    if (templateCategoryFilter !== 'semua' && p.category !== templateCategoryFilter) {
-      return false;
+    if (templateCategoryFilter !== 'semua') {
+      if (templateCategoryFilter === 'dinas_luar') {
+        if (p.category !== 'dinas_luar' && p.category !== 'tugas_lainnya') return false;
+      } else if (p.category !== templateCategoryFilter) {
+        return false;
+      }
     }
     if (templateSearch.trim()) {
       const q = templateSearch.toLowerCase();
@@ -521,13 +570,44 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     e.preventDefault();
     if (!formData.title.trim()) return;
 
+    const payload = isExternalTask
+      ? {
+          ...formData,
+          taskType: 'tambahan' as const,
+          description: '',
+          volumeUnit: '',
+          timeStart: '',
+          timeEnd: '',
+          status: 'selesai' as const,
+          notes: ''
+        }
+      : formData;
+
     if (editingTask) {
-      updateTask(editingTask.id, formData);
-    } else {
+      updateTask(editingTask.id, payload);
+      onClose();
+      return;
+    }
+
+    if (computedTargetDates.length === 0) {
+      setScheduleNotice('Silakan pilih minimal 1 tanggal atau pola minggu pelaksanaan.');
+      return;
+    }
+
+    if (computedTargetDates.length === 1) {
       addTask({
         role,
-        ...formData
+        ...payload,
+        date: computedTargetDates[0]
       });
+    } else {
+      importTasks(
+        computedTargetDates.map((d) => ({
+          role,
+          ...payload,
+          date: d
+        }))
+      );
     }
     onClose();
   };
@@ -751,6 +831,10 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     return (
       <>
         {standardOptions}
+        <optgroup label="📌 Tugas Lainnya / Tugas Luar (Dinas Luar)">
+          <option value="dinas_luar">Tugas Luar / Dinas Luar (Penugasan Khusus)</option>
+          <option value="tugas_lainnya">Tugas Lainnya (Sesuai Keinginan Pengguna)</option>
+        </optgroup>
         {roleCustomCats.length > 0 && (
           <optgroup label="✨ Kategori Layanan Kustom (Sesuai Keinginan Pengguna)">
             {roleCustomCats.map(c => (
@@ -911,7 +995,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
             <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
               <span>{editingTask ? 'Edit Tugas Operasional' : 'Catat & Upload Tugas Operasional'}</span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga Sekolah' : 'Layanan Kebersihan'}
+                {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga Sekolah' : role === 'PERPUS' ? 'Perpustakaan' : role === 'LAB_IPA' ? 'Laboratorium IPA' : 'Layanan Kebersihan'}
               </span>
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1052,32 +1136,45 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {parsedExcelTasks.map((t, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50/70">
-                            <td className="py-1.5 px-2.5 text-center text-slate-400">{idx + 1}</td>
-                            <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[10px]">
-                              {t.date}<br/>{t.timeStart} - {t.timeEnd}
-                            </td>
-                            <td className="py-1.5 px-2.5 font-bold text-slate-900">
-                              {t.title}
-                              <div className="text-[10px] text-slate-500 font-normal line-clamp-1">{t.description}</div>
-                            </td>
-                            <td className="py-1.5 px-2.5 text-slate-600">{t.location}</td>
-                            <td className="py-1.5 px-2.5 text-slate-700 font-semibold">{t.volumeUnit}</td>
-                            <td className="py-1.5 px-2.5 text-center">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                t.taskType === 'pokok' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
-                              }`}>
-                                {t.taskType === 'pokok' ? 'Pokok' : 'Tambahan'}
-                              </span>
-                            </td>
-                            <td className="py-1.5 px-2.5 text-center">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                {t.status}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
+                        {parsedExcelTasks.map((t, idx) => {
+                          const isExt = isExternalOrOtherTask(t.category);
+                          return (
+                            <tr key={idx} className="hover:bg-slate-50/70">
+                              <td className="py-1.5 px-2.5 text-center text-slate-400">{idx + 1}</td>
+                              <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[10px]">
+                                {isExt ? formatIndonesianDate(t.date) : (
+                                  <>
+                                    {t.date}<br/>{t.timeStart} - {t.timeEnd}
+                                  </>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-2.5 font-bold text-slate-900">
+                                {t.title}
+                                {!isExt && t.description && (
+                                  <div className="text-[10px] text-slate-500 font-normal line-clamp-1">{t.description}</div>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-slate-600">{t.location}</td>
+                              <td className="py-1.5 px-2.5 text-slate-700 font-semibold">{isExt ? '-' : t.volumeUnit}</td>
+                              <td className="py-1.5 px-2.5 text-center">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  isExt
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : t.taskType === 'pokok'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {isExt ? 'Dinas Luar' : t.taskType === 'pokok' ? 'Pokok' : 'Tambahan'}
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2.5 text-center">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                  {isExt ? '-' : t.status}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1147,7 +1244,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <label className="text-xs font-bold text-blue-900 flex items-center gap-1">
                       <Tag className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Daftar Template Pekerjaan Standar {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga' : 'Kebersihan'}:</span>
+                      <span>Daftar Template Pekerjaan Standar {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga' : role === 'PERPUS' ? 'Perpustakaan' : role === 'LAB_IPA' ? 'Laboratorium IPA' : 'Kebersihan'}:</span>
                     </label>
                     <span className="text-[10px] text-blue-700 font-medium">
                       Tersedia {filteredPresets.length} dari {rolePresets.length} template
@@ -1387,6 +1484,99 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                         </button>
                       </>
                     )}
+                    {role === 'PERPUS' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('katalogisasi_buku')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'katalogisasi_buku' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Katalogisasi
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('sirkulasi_peminjaman')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'sirkulasi_peminjaman' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Sirkulasi
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('layanan_literasi')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'layanan_literasi' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Literasi
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('perawatan_buku')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'perawatan_buku' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Perawatan
+                        </button>
+                      </>
+                    )}
+
+                    {role === 'LAB_IPA' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('persiapan_praktikum')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'persiapan_praktikum' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Persiapan Praktikum
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('pemeliharaan_alat')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'pemeliharaan_alat' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Alat Gelas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('inventaris_bahan')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'inventaris_bahan' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Reagen Kimia
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTemplateCategoryFilter('k3_laboratorium')}
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                            templateCategoryFilter === 'k3_laboratorium' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          K3 Lab
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setTemplateCategoryFilter('dinas_luar')}
+                      className={`px-2 py-0.5 rounded text-[10.5px] font-bold whitespace-nowrap transition-colors ${
+                        templateCategoryFilter === 'dinas_luar'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100'
+                      }`}
+                    >
+                      📌 Tugas Luar / Lainnya
+                    </button>
                   </div>
 
                   {/* 1-Click Popular Template Quick Picks */}
@@ -1510,6 +1700,82 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                           </button>
                         </>
                       )}
+
+                      {role === 'PERPUS' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = rolePresets.find(x => x.category === 'sirkulasi_peminjaman');
+                              if (p) handleApplyPreset(p);
+                            }}
+                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
+                          >
+                            📚 Sirkulasi Buku
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = rolePresets.find(x => x.category === 'katalogisasi_buku');
+                              if (p) handleApplyPreset(p);
+                            }}
+                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
+                          >
+                            🏷️ Katalogisasi DDC
+                          </button>
+                        </>
+                      )}
+
+                      {role === 'LAB_IPA' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = rolePresets.find(x => x.category === 'persiapan_praktikum');
+                              if (p) handleApplyPreset(p);
+                            }}
+                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
+                          >
+                            🔬 Persiapan Praktikum
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = rolePresets.find(x => x.category === 'pemeliharaan_alat');
+                              if (p) handleApplyPreset(p);
+                            }}
+                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
+                          >
+                            🧪 Cuci Alat Gelas
+                          </button>
+                        </>
+                      )}
+
+                      {/* Universal Tugas Lainnya / Dinas Luar 1-click button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData(prev => ({
+                            ...prev,
+                            category: 'dinas_luar',
+                            taskType: 'tambahan',
+                            title: '',
+                            description: '',
+                            location: '',
+                            volumeUnit: '',
+                            timeStart: '',
+                            timeEnd: '',
+                            notes: ''
+                          }));
+                          setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Lainnya aktif — isi Tanggal, Tempat Lokasi, dan Nama Kegiatan.');
+                          setDateMode('multi_dates');
+                          setSelectedDates([25, 26]);
+                        }}
+                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 text-[11px] font-bold rounded-md border border-amber-300 transition-all flex items-center gap-1 shadow-2xs"
+                      >
+                        <Briefcase className="w-3 h-3 text-amber-700" />
+                        <span>📌 Tugas Lainnya / Dinas Luar (Tgl / Minggu Khusus)</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1520,7 +1786,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 text-slate-700">
                     <Info className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Mode Input Manual Aktif. Anda dapat mengetik judul dan rincian tugas secara bebas.</span>
+                    <span>Mode Input Manual Aktif. Anda dapat mengetik judul, keterangan, dan jadwal tugas secara bebas.</span>
                   </div>
                   <button
                     type="button"
@@ -1555,16 +1821,175 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               {/* CORE INPUT FIELDS */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tanggal Pelaksanaan:
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.date}
-                    onChange={(e) => setFormData(prev => ({ ...prev, date: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 font-medium"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Jadwal / Tanggal Pelaksanaan:</span>
+                    </label>
+                    {!editingTask && (
+                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-md border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setDateMode('single')}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                            dateMode === 'single' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          1 Tgl
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDateMode('multi_dates')}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                            dateMode === 'multi_dates' ? 'bg-amber-600 text-white' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          Tgl 25, 26..
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDateMode('weekly_pattern')}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                            dateMode === 'weekly_pattern' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          Minggu 1..5
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {editingTask || dateMode === 'single' ? (
+                    <input
+                      type="date"
+                      required
+                      value={formData.date}
+                      onChange={(e) => setFormData(prev => ({ ...prev, date: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 font-medium"
+                    />
+                  ) : (
+                    <div className="p-2.5 bg-slate-50 border border-slate-300 rounded-lg space-y-2">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={scheduleMonth}
+                          onChange={(e) => setScheduleMonth(Number(e.target.value))}
+                          className="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded"
+                        >
+                          {['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((m, idx) => (
+                            <option key={idx + 1} value={idx + 1}>{m}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          value={scheduleYear}
+                          onChange={(e) => setScheduleYear(Number(e.target.value))}
+                          min={2020}
+                          max={2035}
+                          className="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded"
+                        />
+                      </div>
+
+                      {dateMode === 'multi_dates' ? (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[10px] font-semibold text-amber-800">Pilih Tanggal (misal 25, 26):</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDates([25, 26])}
+                              className="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer"
+                            >
+                              Tgl 25 & 26
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-8 gap-1">
+                            {Array.from({ length: new Date(scheduleYear, scheduleMonth, 0).getDate() }, (_, i) => i + 1).map((dNum) => {
+                              const active = selectedDates.includes(dNum);
+                              return (
+                                <button
+                                  key={dNum}
+                                  type="button"
+                                  onClick={() => {
+                                    setScheduleNotice(null);
+                                    setSelectedDates(prev => active ? prev.filter(x => x !== dNum) : [...prev, dNum].sort((a, b) => a - b));
+                                  }}
+                                  className={`py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                    active ? 'bg-amber-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-amber-50'
+                                  }`}
+                                >
+                                  {dNum}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div>
+                            <span className="block text-[10px] font-semibold text-indigo-900 mb-1">Pilih Minggu ke-:</span>
+                            <div className="flex flex-wrap gap-1">
+                              {[1, 2, 3, 4, 5].map((wk) => {
+                                const active = selectedWeeks.includes(wk);
+                                return (
+                                  <button
+                                    key={wk}
+                                    type="button"
+                                    onClick={() => {
+                                      setScheduleNotice(null);
+                                      setSelectedWeeks(prev => active ? prev.filter(x => x !== wk) : [...prev, wk].sort((a, b) => a - b));
+                                    }}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                                      active ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                                    }`}
+                                  >
+                                    Mg {wk}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-semibold text-indigo-900 mb-1">Hari:</span>
+                            <div className="flex flex-wrap gap-1">
+                              {[
+                                { d: 1, l: 'Sen' },
+                                { d: 2, l: 'Sel' },
+                                { d: 3, l: 'Rab' },
+                                { d: 4, l: 'Kam' },
+                                { d: 5, l: 'Jum' },
+                                { d: 6, l: 'Sab' },
+                              ].map(({ d, l }) => {
+                                const active = selectedWeekDays.includes(d);
+                                return (
+                                  <button
+                                    key={d}
+                                    type="button"
+                                    onClick={() => {
+                                      setScheduleNotice(null);
+                                      setSelectedWeekDays(prev => active ? prev.filter(x => x !== d) : [...prev, d].sort((a, b) => a - b));
+                                    }}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition cursor-pointer ${
+                                      active ? 'bg-indigo-700 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                                    }`}
+                                  >
+                                    {l}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-[10px] text-slate-600 font-medium">
+                        Terpilih: <strong className="text-blue-700">{computedTargetDates.length} tanggal</strong>
+                        {computedTargetDates.length > 0 && ` (${computedTargetDates.slice(0, 4).join(', ')}${computedTargetDates.length > 4 ? ', ...' : ''})`}
+                        {' '}— otomatis masuk Lapor Bulanan.
+                      </p>
+                      {scheduleNotice && (
+                        <p className="text-[10px] font-bold text-rose-600">{scheduleNotice}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1587,10 +2012,21 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     onChange={(e) => {
                       const newCat = e.target.value as TaskCategory;
                       const customCat = customCategories.find(c => c.slug === newCat && c.role === role);
+                      const switchingToExt = isExternalOrOtherTask(newCat);
                       setFormData(prev => ({ 
                         ...prev, 
                         category: newCat,
-                        taskType: customCat ? customCat.classification : getTaskClassification(role, newCat, undefined, customCategories)
+                        taskType: customCat ? customCat.classification : getTaskClassification(role, newCat, undefined, customCategories),
+                        ...(switchingToExt ? {
+                          description: '',
+                          volumeUnit: '',
+                          timeStart: '',
+                          timeEnd: '',
+                          notes: ''
+                        } : {
+                          timeStart: prev.timeStart || '07:30',
+                          timeEnd: prev.timeEnd || '09:00'
+                        })
                       }));
                     }}
                     className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 font-semibold text-slate-900"
@@ -1606,417 +2042,476 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 </div>
               </div>
 
-              {/* KLASIFIKASI KEDINASAN: TUGAS POKOK (TUPOKSI) VS TUGAS TAMBAHAN */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>Klasifikasi Tugas Kedinasan:</span>
-                    <span className="text-[10.5px] text-slate-500 font-normal hidden sm:inline">(Sinkron otomatis ke Rekapitulasi Laporan Bulanan Bagian III)</span>
-                  </label>
-                  <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-                    formData.taskType === 'pokok' ? 'bg-blue-600 text-white' : 'bg-amber-600 text-white'
-                  }`}>
-                    {formData.taskType === 'pokok' ? '⭐ Tugas Pokok (Tupoksi)' : '📌 Tugas Tambahan'}
-                  </span>
-                </div>
+              {isExternalTask ? (
+                /* FORM RINGKAS KHUSUS KEGIATAN DINAS LUAR / TUGAS LAINNYA (Hanya Tanggal, Tempat Lokasi, Nama Kegiatan) */
+                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 pb-2">
+                    <div className="flex items-center gap-2 text-amber-950 font-bold text-xs">
+                      <Briefcase className="w-4 h-4 text-amber-700" />
+                      <span>Kegiatan Dinas Luar / Tugas Lainnya</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-amber-800 bg-white px-2 py-0.5 rounded-full border border-amber-200">
+                      Tanggal · Tempat Lokasi · Nama Kegiatan
+                    </span>
+                  </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFormData(prev => ({ ...prev, taskType: 'pokok' }))}
-                    className={`flex items-center justify-center gap-2 p-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
-                      formData.taskType === 'pokok'
-                        ? 'bg-blue-50 border-blue-500 text-blue-900 ring-2 ring-blue-500/20 shadow-xs'
-                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Target className="w-4 h-4 text-blue-600" />
-                    <span>Tugas Pokok (Tupoksi)</span>
-                  </button>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 mb-1">
+                      Tempat / Lokasi Kegiatan:
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: SMPN 17 Batang Hari"
+                      value={formData.location}
+                      onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-900"
+                    />
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setFormData(prev => ({ ...prev, taskType: 'tambahan' }))}
-                    className={`flex items-center justify-center gap-2 p-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
-                      formData.taskType === 'tambahan'
-                        ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20 shadow-xs'
-                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <BookmarkCheck className="w-4 h-4 text-amber-600" />
-                    <span>Tugas Tambahan / Insidental</span>
-                  </button>
-                </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 mb-1">
+                      Nama Kegiatan:
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Pendampingan Pramuka LT II Tahun 2026"
+                      value={formData.title}
+                      onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
+                    />
+                  </div>
 
-                {/* Quick picker from registered Tupoksi list */}
-                {(currentRoleTupoksi.tupoksiList.length > 0 || currentRoleTupoksi.tugasTambahanList.length > 0) && (
-                  <div className="pt-2 border-t border-slate-200">
-                    <p className="text-[10.5px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                      <span>📋 Atau pilih cepat dari daftar butir resmi:</span>
+                  <div className="p-2.5 bg-white border border-amber-200 rounded-lg text-[11px] text-slate-700 space-y-0.5">
+                    <span className="block text-[10px] font-bold uppercase text-amber-800">
+                      Pratinjau Tampilan di Jurnal & Lapor Bulanan:
+                    </span>
+                    <p className="font-medium text-slate-900">
+                      {computedTargetDates.slice(0, 3).map(d => formatIndonesianDate(d)).join(', ')}
+                      {computedTargetDates.length > 3 ? ` (+${computedTargetDates.length - 3} tgl lainnya)` : ''}
+                      {' · '}
+                      lokasi {formData.location.trim() || '...'}
+                      {' · '}
+                      kegiatan {formData.title.trim() || '...'}
                     </p>
-                    <select
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!val) return;
-                        const [type, ...rest] = val.split(':::');
-                        const text = rest.join(':::');
-                        handlePickFromTupoksi(text, type as 'pokok' | 'tambahan');
-                        e.target.value = '';
-                      }}
-                      defaultValue=""
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                    >
-                      <option value="" disabled>-- Klik untuk memilih butir tugas pokok / tambahan --</option>
-                      <optgroup label="⭐ Daftar Tugas Pokok (Tupoksi)">
-                        {currentRoleTupoksi.tupoksiList.map((item, idx) => (
-                          <option key={`tp-${idx}`} value={`pokok:::${item}`}>
-                            {idx + 1}. {item}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="📌 Daftar Tugas Tambahan & Insidental">
-                        {currentRoleTupoksi.tugasTambahanList.map((item, idx) => (
-                          <option key={`tt-${idx}`} value={`tambahan:::${item}`}>
-                            {idx + 1}. {item}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
                   </div>
-                )}
-              </div>
-
-              {/* Judul Kegiatan */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Judul Kegiatan Tugas Harian:
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ketik judul kegiatan atau pilih dari template..."
-                  value={formData.title}
-                  onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"
-                />
-              </div>
-
-              {/* Uraian Rincian Pekerjaan */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Uraian Rincian Pekerjaan / Langkah Pelaksanaan:
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAiGenerateDescription}
-                    disabled={isGeneratingAiDescription}
-                    className="text-[11px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-                    title="Uraian rincian pekerjaan diisi otomatis oleh kecerdasan AI menyesuaikan judul kegiatan tugas harian"
-                  >
-                    {isGeneratingAiDescription ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
-                        <span>Menuliskan rincian...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                        <span>✨ Tulis Rincian Otomatis (AI)</span>
-                      </>
-                    )}
-                  </button>
                 </div>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Jelaskan langkah kerja, alat/sistem yang digunakan, dan hasil kerja yang dicapai (atau klik '✨ Tulis Rincian Otomatis (AI)' untuk dirumuskan langsung)..."
-                  value={formData.description}
-                  onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                  className="w-full p-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed text-slate-800"
-                />
-              </div>
+              ) : (
+                <>
+                  {/* KLASIFIKASI KEDINASAN: TUGAS POKOK (TUPOKSI) VS TUGAS TAMBAHAN */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <span>Klasifikasi Tugas Kedinasan:</span>
+                        <span className="text-[10.5px] text-slate-500 font-normal hidden sm:inline">(Sinkron otomatis ke Rekapitulasi Laporan Bulanan Bagian III)</span>
+                      </label>
+                      <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                        formData.taskType === 'pokok' ? 'bg-blue-600 text-white' : 'bg-amber-600 text-white'
+                      }`}>
+                        {formData.taskType === 'pokok' ? '⭐ Tugas Pokok (Tupoksi)' : '📌 Tugas Tambahan'}
+                      </span>
+                    </div>
 
-              {/* Lokasi & Volume Unit */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Lokasi / Titik Pelaksanaan:
-                    </label>
-                    <span className="text-[10px] text-slate-400">Pilihan / Ketik</span>
-                  </div>
-                  <input
-                    type="text"
-                    list="location-preset-options"
-                    required
-                    placeholder="Ketik atau pilih lokasi di lapangan..."
-                    value={formData.location}
-                    onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  />
-                  <datalist id="location-preset-options">
-                    {currentLocationChips.map((chip, idx) => (
-                      <option key={idx} value={chip} />
-                    ))}
-                  </datalist>
-
-                  {/* Dropdown selector for 1-click option */}
-                  <select
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setFormData(prev => ({ ...prev, location: e.target.value }));
-                        e.target.value = '';
-                      }
-                    }}
-                    defaultValue=""
-                    className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-600 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  >
-                    <option value="" disabled>-- Pilihan Cepat Titik Lokasi Lapangan --</option>
-                    {currentLocationChips.map((chip, idx) => (
-                      <option key={idx} value={chip}>📍 {chip}</option>
-                    ))}
-                  </select>
-
-                  {/* Quick location chips */}
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {currentLocationChips.slice(0, 6).map((chip, idx) => (
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        key={idx}
                         type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, location: chip }))}
-                        className={`text-[10px] px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                          formData.location === chip 
-                            ? 'bg-blue-600 text-white font-semibold' 
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        onClick={() => setFormData(prev => ({ ...prev, taskType: 'pokok' }))}
+                        className={`flex items-center justify-center gap-2 p-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                          formData.taskType === 'pokok'
+                            ? 'bg-blue-50 border-blue-500 text-blue-900 ring-2 ring-blue-500/20 shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
-                        + {chip}
+                        <Target className="w-4 h-4 text-blue-600" />
+                        <span>Tugas Pokok (Tupoksi)</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Capaian Volume / Satuan Hasil:
-                    </label>
-                    <span className="text-[10px] text-slate-400">Pilihan / Ketik</span>
-                  </div>
-                  <input
-                    type="text"
-                    list="volume-preset-options"
-                    required
-                    placeholder="Misal: 1 berkas dinas, 4 berkas ASN, 8 bilik toilet"
-                    value={formData.volumeUnit}
-                    onChange={(e) => setFormData(prev => ({ ...prev, volumeUnit: e.target.value }))}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  />
-                  <datalist id="volume-preset-options">
-                    {currentVolumeChips.map((chip, idx) => (
-                      <option key={idx} value={chip} />
-                    ))}
-                  </datalist>
-
-                  {/* Dropdown selector for 1-click option */}
-                  <select
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        setFormData(prev => ({ ...prev, volumeUnit: e.target.value }));
-                        e.target.value = '';
-                      }
-                    }}
-                    defaultValue=""
-                    className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-600 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                  >
-                    <option value="" disabled>-- Pilihan Cepat Volume / Satuan Hasil --</option>
-                    {currentVolumeChips.map((chip, idx) => (
-                      <option key={idx} value={chip}>📦 {chip}</option>
-                    ))}
-                  </select>
-
-                  {/* Quick volume chips */}
-                  <div className="flex flex-wrap gap-1 mt-1.5">
-                    {currentVolumeChips.slice(0, 6).map((chip, idx) => (
                       <button
-                        key={idx}
                         type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, volumeUnit: chip }))}
-                        className={`text-[10px] px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                          formData.volumeUnit === chip 
-                            ? 'bg-blue-600 text-white font-semibold' 
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        onClick={() => setFormData(prev => ({ ...prev, taskType: 'tambahan' }))}
+                        className={`flex items-center justify-center gap-2 p-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
+                          formData.taskType === 'tambahan'
+                            ? 'bg-amber-50 border-amber-500 text-amber-900 ring-2 ring-amber-500/20 shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
-                        + {chip}
+                        <BookmarkCheck className="w-4 h-4 text-amber-600" />
+                        <span>Tugas Tambahan / Insidental</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+                    </div>
 
-              {/* Waktu & Status */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai</label>
-                  <input
-                    type="time"
-                    value={formData.timeStart}
-                    onChange={(e) => setFormData(prev => ({ ...prev, timeStart: e.target.value }))}
-                    className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai</label>
-                  <input
-                    type="time"
-                    value={formData.timeEnd}
-                    onChange={(e) => setFormData(prev => ({ ...prev, timeEnd: e.target.value }))}
-                    className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Status Pekerjaan</label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
-                    className="w-full px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900"
-                  >
-                    <option value="selesai">Selesai 100%</option>
-                    <option value="dalam_proses">Dalam Proses</option>
-                    <option value="perlu_tindak_lanjut">Tindak Lanjut</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* FOTO BUKTI DOKUMENTASI & PENGAMBILAN DENGAN HP */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                  <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Foto Bukti Dokumentasi Kegiatan (Kamera HP / Berkas):</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={applyWatermark}
-                      onChange={(e) => setApplyWatermark(e.target.checked)}
-                      className="rounded text-blue-600"
-                    />
-                    <span>Sertakan Cap Watermark Kedinasan</span>
-                  </label>
-                </div>
-
-                <p className="text-[11px] text-slate-500">
-                  Ambil foto langsung dengan kamera HP di lapangan, atau pilih foto dari galeri/berkas. Cap geotag & waktu resmi akan otomatis disematkan.
-                </p>
-
-                {/* Photo Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* 1. Direct Native Smartphone Camera Capture */}
-                  <label className="cursor-pointer flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-lg text-xs font-bold transition-all shadow-xs">
-                    <Camera className="w-3.5 h-3.5" />
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>Ambil Foto Kamera HP</span>
-                    <input
-                      ref={cameraInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {/* 2. Live WebCam / Viewfinder Modal */}
-                  <button
-                    type="button"
-                    onClick={startLiveCamera}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-lg text-xs font-semibold transition-all shadow-xs"
-                    title="Buka kamera di layar langsung"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>Buka Kamera Layar</span>
-                  </button>
-
-                  {/* 3. Pick from Gallery / Files */}
-                  <label className="cursor-pointer flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors shadow-2xs">
-                    <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Pilih dari Galeri</span>
-                    <input
-                      ref={galleryInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoUpload}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {formData.photoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setFormData(prev => ({ ...prev, photoUrl: '' }))}
-                      className="flex items-center gap-1 px-2.5 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold transition-colors"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Hapus Foto</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Photo Preview Card */}
-                {formData.photoUrl && (
-                  <div className="mt-2 p-2 bg-white border border-slate-300 rounded-lg flex items-center justify-between gap-3 shadow-2xs">
-                    <div className="flex items-center gap-3">
-                      <div 
-                        onClick={() => setIsPhotoZoomed(true)}
-                        className="relative cursor-pointer group rounded overflow-hidden border border-slate-200 shrink-0"
-                      >
-                        <img 
-                          src={formData.photoUrl} 
-                          alt="Bukti Dokumentasi" 
-                          className="h-16 w-24 object-cover group-hover:opacity-90 transition-opacity" 
-                        />
-                        <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
-                          <ZoomIn className="w-4 h-4" />
-                        </div>
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Foto Bukti Dokumentasi Terlampir</span>
+                    {/* Quick picker from registered Tupoksi list */}
+                    {(currentRoleTupoksi.tupoksiList.length > 0 || currentRoleTupoksi.tugasTambahanList.length > 0) && (
+                      <div className="pt-2 border-t border-slate-200">
+                        <p className="text-[10.5px] font-semibold text-slate-600 mb-1 flex items-center gap-1">
+                          <span>📋 Atau pilih cepat dari daftar butir resmi:</span>
                         </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          Tersimpan dan siap dicetak dalam lampiran laporan kinerja kedinasan.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setIsPhotoZoomed(true)}
-                          className="text-[11px] font-semibold text-blue-600 hover:underline mt-0.5 inline-block"
+                        <select
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            const [type, ...rest] = val.split(':::');
+                            const text = rest.join(':::');
+                            handlePickFromTupoksi(text, type as 'pokok' | 'tambahan');
+                            e.target.value = '';
+                          }}
+                          defaultValue=""
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                         >
-                          Klik untuk memperbesar foto
-                        </button>
+                          <option value="" disabled>-- Klik untuk memilih butir tugas pokok / tambahan --</option>
+                          <optgroup label="⭐ Daftar Tugas Pokok (Tupoksi)">
+                            {currentRoleTupoksi.tupoksiList.map((item, idx) => (
+                              <option key={`tp-${idx}`} value={`pokok:::${item}`}>
+                                {idx + 1}. {item}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="📌 Daftar Tugas Tambahan & Insidental">
+                            {currentRoleTupoksi.tugasTambahanList.map((item, idx) => (
+                              <option key={`tt-${idx}`} value={`tambahan:::${item}`}>
+                                {idx + 1}. {item}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Judul Kegiatan */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Judul Kegiatan Tugas Harian:
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ketik judul kegiatan atau pilih dari template..."
+                      value={formData.title}
+                      onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"
+                    />
+                  </div>
+
+                  {/* Uraian Rincian Pekerjaan */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Uraian Rincian Pekerjaan / Langkah Pelaksanaan:
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAiGenerateDescription}
+                        disabled={isGeneratingAiDescription}
+                        className="text-[11px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
+                        title="Uraian rincian pekerjaan diisi otomatis oleh kecerdasan AI menyesuaikan judul kegiatan tugas harian"
+                      >
+                        {isGeneratingAiDescription ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                            <span>Menuliskan rincian...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                            <span>✨ Tulis Rincian Otomatis (AI)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <textarea
+                      rows={3}
+                      required
+                      placeholder="Jelaskan langkah kerja, alat/sistem yang digunakan, dan hasil kerja yang dicapai (atau klik '✨ Tulis Rincian Otomatis (AI)' untuk dirumuskan langsung)..."
+                      value={formData.description}
+                      onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed text-slate-800"
+                    />
+                  </div>
+
+                  {/* Lokasi & Volume Unit */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Lokasi / Titik Pelaksanaan:
+                        </label>
+                        <span className="text-[10px] text-slate-400">Pilihan / Ketik</span>
+                      </div>
+                      <input
+                        type="text"
+                        list="location-preset-options"
+                        required
+                        placeholder="Ketik atau pilih lokasi di lapangan..."
+                        value={formData.location}
+                        onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                      />
+                      <datalist id="location-preset-options">
+                        {currentLocationChips.map((chip, idx) => (
+                          <option key={idx} value={chip} />
+                        ))}
+                      </datalist>
+
+                      {/* Dropdown selector for 1-click option */}
+                      <select
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setFormData(prev => ({ ...prev, location: e.target.value }));
+                            e.target.value = '';
+                          }
+                        }}
+                        defaultValue=""
+                        className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-600 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                      >
+                        <option value="" disabled>-- Pilihan Cepat Titik Lokasi Lapangan --</option>
+                        {currentLocationChips.map((chip, idx) => (
+                          <option key={idx} value={chip}>📍 {chip}</option>
+                        ))}
+                      </select>
+
+                      {/* Quick location chips */}
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {currentLocationChips.slice(0, 6).map((chip, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, location: chip }))}
+                            className={`text-[10px] px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                              formData.location === chip 
+                                ? 'bg-blue-600 text-white font-semibold' 
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            + {chip}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Capaian Volume / Satuan Hasil:
+                        </label>
+                        <span className="text-[10px] text-slate-400">Pilihan / Ketik</span>
+                      </div>
+                      <input
+                        type="text"
+                        list="volume-preset-options"
+                        required
+                        placeholder="Misal: 1 berkas dinas, 4 berkas ASN, 8 bilik toilet"
+                        value={formData.volumeUnit}
+                        onChange={(e) => setFormData(prev => ({ ...prev, volumeUnit: e.target.value }))}
+                        className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                      />
+                      <datalist id="volume-preset-options">
+                        {currentVolumeChips.map((chip, idx) => (
+                          <option key={idx} value={chip} />
+                        ))}
+                      </datalist>
+
+                      {/* Dropdown selector for 1-click option */}
+                      <select
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setFormData(prev => ({ ...prev, volumeUnit: e.target.value }));
+                            e.target.value = '';
+                          }
+                        }}
+                        defaultValue=""
+                        className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-600 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                      >
+                        <option value="" disabled>-- Pilihan Cepat Volume / Satuan Hasil --</option>
+                        {currentVolumeChips.map((chip, idx) => (
+                          <option key={idx} value={chip}>📦 {chip}</option>
+                        ))}
+                      </select>
+
+                      {/* Quick volume chips */}
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {currentVolumeChips.slice(0, 6).map((chip, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, volumeUnit: chip }))}
+                            className={`text-[10px] px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                              formData.volumeUnit === chip 
+                                ? 'bg-blue-600 text-white font-semibold' 
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            + {chip}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
 
-              {/* Catatan Lapangan */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Catatan Lapangan / Situasi Khusus (Opsional):
-                </label>
-                <input
-                  type="text"
-                  placeholder="Catatan kondisi, nomor ekspedisi surat, atau arahan pimpinan"
-                  value={formData.notes}
-                  onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
-                  className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
+                  {/* Waktu & Status */}
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai</label>
+                      <input
+                        type="time"
+                        value={formData.timeStart}
+                        onChange={(e) => setFormData(prev => ({ ...prev, timeStart: e.target.value }))}
+                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai</label>
+                      <input
+                        type="time"
+                        value={formData.timeEnd}
+                        onChange={(e) => setFormData(prev => ({ ...prev, timeEnd: e.target.value }))}
+                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Status Pekerjaan</label>
+                      <select
+                        value={formData.status}
+                        onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
+                        className="w-full px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900"
+                      >
+                        <option value="selesai">Selesai 100%</option>
+                        <option value="dalam_proses">Dalam Proses</option>
+                        <option value="perlu_tindak_lanjut">Tindak Lanjut</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* FOTO BUKTI DOKUMENTASI & PENGAMBILAN DENGAN HP */}
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                      <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Foto Bukti Dokumentasi Kegiatan (Kamera HP / Berkas):</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={applyWatermark}
+                          onChange={(e) => setApplyWatermark(e.target.checked)}
+                          className="rounded text-blue-600"
+                        />
+                        <span>Sertakan Cap Watermark Kedinasan</span>
+                      </label>
+                    </div>
+
+                    <p className="text-[11px] text-slate-500">
+                      Ambil foto langsung dengan kamera HP di lapangan, atau pilih foto dari galeri/berkas. Cap geotag & waktu resmi akan otomatis disematkan.
+                    </p>
+
+                    {/* Photo Action Buttons */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* 1. Direct Native Smartphone Camera Capture */}
+                      <label className="cursor-pointer flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-lg text-xs font-bold transition-all shadow-xs">
+                        <Camera className="w-3.5 h-3.5" />
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Ambil Foto Kamera HP</span>
+                        <input
+                          ref={cameraInputRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          onChange={handlePhotoUpload}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {/* 2. Live WebCam / Viewfinder Modal */}
+                      <button
+                        type="button"
+                        onClick={startLiveCamera}
+                        className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white rounded-lg text-xs font-semibold transition-all shadow-xs"
+                        title="Buka kamera di layar langsung"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Buka Kamera Layar</span>
+                      </button>
+
+                      {/* 3. Pick from Gallery / Files */}
+                      <label className="cursor-pointer flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors shadow-2xs">
+                        <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Pilih dari Galeri</span>
+                        <input
+                          ref={galleryInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePhotoUpload}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {formData.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData(prev => ({ ...prev, photoUrl: '' }))}
+                          className="flex items-center gap-1 px-2.5 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Hapus Foto</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Photo Preview Card */}
+                    {formData.photoUrl && (
+                      <div className="mt-2 p-2 bg-white border border-slate-300 rounded-lg flex items-center justify-between gap-3 shadow-2xs">
+                        <div className="flex items-center gap-3">
+                          <div 
+                            onClick={() => setIsPhotoZoomed(true)}
+                            className="relative cursor-pointer group rounded overflow-hidden border border-slate-200 shrink-0"
+                          >
+                            <img 
+                              src={formData.photoUrl} 
+                              alt="Bukti Dokumentasi" 
+                              className="h-16 w-24 object-cover group-hover:opacity-90 transition-opacity" 
+                            />
+                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity">
+                              <ZoomIn className="w-4 h-4" />
+                            </div>
+                          </div>
+
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Foto Bukti Dokumentasi Terlampir</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              Tersimpan dan siap dicetak dalam lampiran laporan kinerja kedinasan.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setIsPhotoZoomed(true)}
+                              className="text-[11px] font-semibold text-blue-600 hover:underline mt-0.5 inline-block"
+                            >
+                              Klik untuk memperbesar foto
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Catatan Lapangan / Keterangan Bebas */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Keterangan / Catatan Tugas (Sesuai Keinginan Pengguna — Otomatis Masuk Lapor Bulanan):
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Dinas luar menghadiri rapat/penugasan khusus, nomor surat tugas, atau catatan lainnya"
+                      value={formData.notes}
+                      onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
+                      className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                </>
+              )}
 
               {/* Form Action Buttons */}
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
@@ -2032,7 +2527,13 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                   className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg transition-all shadow-md"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{editingTask ? 'Simpan Perubahan Tugas' : 'Simpan Tugas Harian'}</span>
+                  <span>
+                    {editingTask
+                      ? 'Simpan Perubahan Tugas'
+                      : computedTargetDates.length > 1
+                      ? `Simpan ke ${computedTargetDates.length} Tanggal (Otomatis Lapor Bulanan)`
+                      : 'Simpan Tugas Harian'}
+                  </span>
                 </button>
               </div>
             </form>

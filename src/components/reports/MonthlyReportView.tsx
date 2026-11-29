@@ -6,6 +6,8 @@ import {
   getTaskClassification, 
   getClassificationInfo, 
   isTaskInMonth, 
+  isExternalOrOtherTask,
+  formatIndonesianDate,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from '../../utils/taskClassification';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
@@ -1837,13 +1839,14 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                 filteredDisplayTasks.map((t, idx) => {
                   const classification = getTaskClassification(effectiveRole, t.category, t.taskType);
                   const isPokok = classification === 'pokok';
+                  const isExternal = isExternalOrOtherTask(t.category);
                   return (
                     <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-2.5 px-3 text-center font-mono text-slate-500 text-[11px]">
                         {idx + 1}
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-700 font-medium whitespace-nowrap">
-                        {t.date}
+                        {isExternal ? formatIndonesianDate(t.date) : t.date}
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold border ${
@@ -1852,32 +1855,38 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}>
                           {isPokok ? <Target className="w-3 h-3 text-blue-600" /> : <BookmarkCheck className="w-3 h-3 text-amber-600" />}
-                          <span>{isPokok ? 'Tugas Pokok' : 'Tugas Tambahan'}</span>
+                          <span>{isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tugas Tambahan'}</span>
                         </span>
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-bold text-slate-900 block leading-snug">{t.title}</span>
-                        <span className="text-[11px] text-slate-600 block mt-0.5 leading-relaxed">{t.description}</span>
-                        {t.notes && (
+                        {!isExternal && t.description && (
+                          <span className="text-[11px] text-slate-600 block mt-0.5 leading-relaxed">{t.description}</span>
+                        )}
+                        {!isExternal && t.notes && (
                           <span className="text-[10.5px] text-slate-500 italic block mt-0.5">Catatan: {t.notes}</span>
                         )}
                         {t.photoUrl && (
                           <span className="text-[10px] text-blue-600 font-semibold inline-block mt-0.5">📷 Lampiran foto bukti tersedia</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700 font-medium">{t.location}</td>
+                      <td className="py-2.5 px-3 text-slate-700 font-medium">{t.location || '-'}</td>
                       <td className="py-2.5 px-3 text-center text-slate-600 whitespace-nowrap font-mono text-[11px]">
-                        {t.timeStart} - {t.timeEnd} WIB
+                        {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd} WIB`}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-800 font-semibold">{t.volumeUnit}</td>
+                      <td className="py-2.5 px-3 text-slate-800 font-semibold">{isExternal ? '-' : t.volumeUnit}</td>
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          t.status === 'selesai' 
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                        }`}>
-                          {t.status === 'selesai' ? 'Selesai 100%' : 'Dalam Proses'}
-                        </span>
+                        {isExternal ? (
+                          <span className="text-slate-400 font-mono text-[11px]">-</span>
+                        ) : (
+                          <span className={`inline-block px-2.5 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${
+                            t.status === 'selesai' 
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}>
+                            {t.status === 'selesai' ? 'Selesai 100%' : 'Dalam Proses'}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );

@@ -31,8 +31,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   onClose,
   initialRole
 }) => {
-  const { currentRole, effectiveSchoolConfig: schoolConfig, tasks, inventories } = useApp();
-  const effectiveRole = initialRole || currentRole || 'TU';
+  const { currentRole, currentUser, isAdminAuthenticated, effectiveSchoolConfig: schoolConfig, tasks, inventories } = useApp();
+  const restrictedRole: RoleType | null = currentUser?.role || (!isAdminAuthenticated && currentRole ? currentRole : null);
+  const effectiveRole: RoleType = restrictedRole || initialRole || currentRole || 'TU';
 
   const [mode, setMode] = useState<'chat' | 'draft-letter' | 'bast-document' | 'incident-report' | 'sop-advice'>('chat');
   const [userInput, setUserInput] = useState('');

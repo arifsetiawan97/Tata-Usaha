@@ -1143,7 +1143,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     kalibrasi_presisi: 'Kalibrasi Presisi Neraca & Mikroskop',
     pembuatan_reagen: 'Pembuatan Larutan Reagen Biologi',
     peragaan_sains: 'Pendampingan Kit Peraga Sains / KIR',
-    penataan_spesimen: 'Penataan Preparat & Spesimen Awetan'
+    penataan_spesimen: 'Penataan Preparat & Spesimen Awetan',
+    tugas_lainnya: 'Tugas Lainnya (Penugasan Khusus)',
+    dinas_luar: 'Tugas Luar / Dinas Luar'
   };
 
   const getRoleCustomCategories = (role: RoleType): CustomCategory[] =>
@@ -1318,7 +1320,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const syncBatchTasksToMonthlyReports = (savedBatch: TaskLog[], allTasks: TaskLog[]) => {
+    if (!savedBatch || savedBatch.length === 0) return;
+    const seenPairs = new Set<string>();
+    const representativeTasks: TaskLog[] = [];
+    savedBatch.forEach(t => {
+      const parsed = parseTaskMonthYear(t.date);
+      const m = parsed ? parsed.month : 9;
+      const y = parsed ? parsed.year : 2026;
+      const key = `${t.role}|${m}|${y}`;
+      if (!seenPairs.has(key)) {
+        seenPairs.add(key);
+        representativeTasks.push(t);
+      }
+    });
+    representativeTasks.forEach((rep, index) => {
+      setTimeout(() => {
+        autoSyncMonthlyReport(rep, allTasks);
+      }, index * 20);
+    });
+  };
+
   const importTasks = (newTasks: Omit<TaskLog, 'id'>[]) => {
+    if (!newTasks || newTasks.length === 0) return;
     const withIds: TaskLog[] = newTasks.map((t, idx) => ({
       ...t,
       id: `tsk-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1329,8 +1353,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'tasks', records: withIds }).then(res => {
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          setTasks(prev => [...res.data!.savedRecords!, ...prev]);
-          showActionFeedback(true, `${res.data.savedRecords.length} tugas berhasil diimpor & disimpan permanen.`);
+          const savedBatch = res.data!.savedRecords! as TaskLog[];
+          setTasks(prev => {
+            const next = [...savedBatch, ...prev];
+            setTimeout(() => syncBatchTasksToMonthlyReports(savedBatch, next), 0);
+            return next;
+          });
+          showActionFeedback(true, `${res.data.savedRecords.length} tugas berhasil disimpan permanen & disinkronkan ke Lapor Bulanan.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor data tugas.'));
         }
@@ -1338,7 +1367,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (storageService.getAdminToken()) {
       const next = [...withIds, ...tasks];
       persistDirectAdminState({ tasks: next }, 'Impor Tugas').then(ok => {
-        if (ok) setTasks(next);
+        if (ok) {
+          setTasks(next);
+          setTimeout(() => syncBatchTasksToMonthlyReports(withIds, next), 0);
+        }
       });
     }
   };

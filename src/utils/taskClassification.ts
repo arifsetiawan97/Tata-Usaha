@@ -9,6 +9,10 @@ export interface TaskClassificationInfo {
   description: string;
 }
 
+export function isExternalOrOtherTask(category?: string): boolean {
+  return category === 'dinas_luar' || category === 'tugas_lainnya';
+}
+
 export function getTaskClassification(
   role: RoleType, 
   category: TaskCategory, 
@@ -17,6 +21,11 @@ export function getTaskClassification(
 ): TaskTypeClassification {
   if (explicitType === 'pokok' || explicitType === 'tambahan') {
     return explicitType;
+  }
+
+  // 0. Universal custom/external tasks default to tugas tambahan
+  if (isExternalOrOtherTask(category)) {
+    return 'tambahan';
   }
 
   // 1. Check passed customCategories list
@@ -346,4 +355,44 @@ export function getLocalTodayStr(): string {
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+const FULL_INDO_MONTH_NAMES = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+/**
+ * Formats YYYY-MM-DD (or DD-MM-YYYY) into clean Indonesian date text e.g. "26 November 2026"
+ */
+export function formatIndonesianDate(dateStr?: string): string {
+  if (!dateStr) return '-';
+  const clean = String(dateStr).split('T')[0].trim();
+  if (!clean) return '-';
+
+  // Already contains a textual month name
+  if (/[a-zA-Z]{3,}/.test(clean)) {
+    return clean;
+  }
+
+  const parts = clean.split(/[-/.]/).map(p => p.trim());
+  if (parts.length === 3) {
+    let y = 0;
+    let m = 0;
+    let d = 0;
+    if (parts[0].length === 4) {
+      y = parseInt(parts[0], 10);
+      m = parseInt(parts[1], 10);
+      d = parseInt(parts[2], 10);
+    } else if (parts[2].length === 4) {
+      d = parseInt(parts[0], 10);
+      m = parseInt(parts[1], 10);
+      y = parseInt(parts[2], 10);
+    }
+    if (!isNaN(y) && !isNaN(m) && !isNaN(d) && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${d} ${FULL_INDO_MONTH_NAMES[m - 1]} ${y}`;
+    }
+  }
+
+  return clean;
 }

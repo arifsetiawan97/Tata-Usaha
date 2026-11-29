@@ -156,12 +156,17 @@ export type TaskCategoryLabIPA =
   | 'peragaan_sains'
   | 'penataan_spesimen';
 
+export type TaskCategoryCommon =
+  | 'tugas_lainnya'
+  | 'dinas_luar';
+
 export type TaskCategory = 
   | TaskCategoryPenjaga 
   | TaskCategoryTU 
   | TaskCategoryService 
   | TaskCategoryPerpus 
   | TaskCategoryLabIPA
+  | TaskCategoryCommon
   | (string & {});
 
 export interface CustomCategory {

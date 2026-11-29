@@ -3,6 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
+import { TASK_PRESETS, TaskPresetItem } from '../../data/taskPresets';
+import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
 import { 
   FlaskConical, 
   Microscope, 
@@ -27,7 +29,8 @@ import {
   Wrench,
   Flame,
   ZoomIn,
-  X
+  X,
+  Briefcase
 } from 'lucide-react';
 
 export const LabIpaView: React.FC = () => {
@@ -38,6 +41,7 @@ export const LabIpaView: React.FC = () => {
   const [singleDeleteTaskId, setSingleDeleteTaskId] = useState<string | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('template');
+  const [selectedPreset, setSelectedPreset] = useState<TaskPresetItem | null>(null);
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
@@ -45,6 +49,9 @@ export const LabIpaView: React.FC = () => {
 
   const filteredTasks = labTasks.filter(t => {
     if (activeCategory === 'semua') return true;
+    if (activeCategory === 'tugas_lainnya') {
+      return t.category === 'tugas_lainnya' || t.category === 'dinas_luar';
+    }
     return t.category === activeCategory;
   });
 
@@ -88,6 +95,7 @@ export const LabIpaView: React.FC = () => {
   const k3Tasks = labTasks.filter(t => t.category === 'k3_laboratorium').length;
   const jadwalLabTasks = labTasks.filter(t => t.category === 'jadwal_lab').length;
   const perbaikanTasks = labTasks.filter(t => t.category === 'perbaikan_alat').length;
+  const otherTasks = labTasks.filter(t => t.category === 'tugas_lainnya' || t.category === 'dinas_luar').length;
 
   const labInventories = inventories.filter(i => i.role === 'LAB_IPA');
   const invBaik = labInventories.filter(i => i.kondisi === 'Baik').length;
@@ -95,13 +103,24 @@ export const LabIpaView: React.FC = () => {
 
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
+    setSelectedPreset(null);
     setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
 
   const handleAddNewWithMode = (mode: 'template' | 'manual') => {
     setEditingTask(null);
+    setSelectedPreset(null);
     setModalInitialMode(mode);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleOpenTugasLainnya = () => {
+    const preset = TASK_PRESETS['LAB_IPA']?.find(p => p.category === 'dinas_luar') ||
+      TASK_PRESETS['LAB_IPA']?.find(p => p.category === 'tugas_lainnya') || null;
+    setEditingTask(null);
+    setSelectedPreset(preset);
+    setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
 
@@ -129,6 +148,16 @@ export const LabIpaView: React.FC = () => {
           >
             <Sparkles className="w-4 h-4 text-teal-200" />
             <span>Template Otomatis (1-Klik)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenTugasLainnya}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            title="Catat Tugas Lainnya / Dinas Luar pada tanggal tertentu (mis. 25, 26) atau minggu ke-1..5"
+          >
+            <Briefcase className="w-4 h-4" />
+            <span>Tugas Lainnya / Dinas Luar</span>
           </button>
 
           <button
@@ -299,6 +328,19 @@ export const LabIpaView: React.FC = () => {
         >
           Kalibrasi & Perbaikan ({perbaikanTasks})
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveCategory('tugas_lainnya')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all ${
+            activeCategory === 'tugas_lainnya'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
+          }`}
+        >
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>Tugas Lainnya / Dinas Luar ({otherTasks})</span>
+        </button>
       </div>
 
       {/* TASKS LIST HEADER & CONTROLS */}
@@ -384,64 +426,83 @@ export const LabIpaView: React.FC = () => {
                     className="w-4 h-4 mt-1 rounded text-teal-600 border-slate-300 focus:ring-teal-500 cursor-pointer shrink-0"
                     title="Pilih tugas ini"
                   />
-                  <div className="space-y-2 flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
-                        task.taskType === 'pokok'
-                          ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                          : 'bg-amber-100 text-amber-800 border border-amber-200'
-                      }`}>
-                        {task.taskType === 'pokok' ? '⭐ Tugas Pokok' : '📌 Tugas Tambahan'}
-                      </span>
-
-                      <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                        {task.category.replace('_', ' ').toUpperCase()}
-                      </span>
-
-                      <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                        task.status === 'selesai'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : task.status === 'dalam_proses'
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}>
-                        {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
-                      </span>
+                  {isExternalOrOtherTask(task.category) ? (
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                        <span className="font-semibold text-amber-900 flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                          <span>{formatIndonesianDate(task.date)}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-medium text-slate-800 flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                          <span>Lokasi: {task.location || '-'}</span>
+                        </span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                        {task.title}
+                      </h3>
                     </div>
+                  ) : (
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          task.taskType === 'pokok'
+                            ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                            : 'bg-amber-100 text-amber-800 border border-amber-200'
+                        }`}>
+                          {task.taskType === 'pokok' ? '⭐ Tugas Pokok' : '📌 Tugas Tambahan'}
+                        </span>
 
-                    <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                      {task.title}
-                    </h3>
+                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                          {task.category.replace('_', ' ').toUpperCase()}
+                        </span>
 
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {task.description}
-                    </p>
+                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          task.status === 'selesai'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : task.status === 'dalam_proses'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}>
+                          {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
+                        </span>
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-[11.5px] text-slate-500 pt-1 border-t border-slate-100">
-                      <div className="flex items-center gap-1">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{task.date}</span>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                        {task.title}
+                      </h3>
+
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {task.description}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-[11.5px] text-slate-500 pt-1 border-t border-slate-100">
+                        <div className="flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{task.date}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{task.timeStart} - {task.timeEnd} WIB</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="truncate max-w-[200px]">{task.location}</span>
+                        </div>
+                        <div className="flex items-center gap-1 font-semibold text-teal-700">
+                          <Tag className="w-3.5 h-3.5" />
+                          <span>Vol: {task.volumeUnit}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{task.timeStart} - {task.timeEnd} WIB</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="truncate max-w-[200px]">{task.location}</span>
-                      </div>
-                      <div className="flex items-center gap-1 font-semibold text-teal-700">
-                        <Tag className="w-3.5 h-3.5" />
-                        <span>Vol: {task.volumeUnit}</span>
-                      </div>
+
+                      {task.notes && (
+                        <div className="p-2 bg-teal-50/50 rounded-lg text-teal-900 text-[11px] border border-teal-100/80">
+                          <span className="font-semibold">Catatan Praktikum & K3:</span> {task.notes}
+                        </div>
+                      )}
                     </div>
-
-                    {task.notes && (
-                      <div className="p-2 bg-teal-50/50 rounded-lg text-teal-900 text-[11px] border border-teal-100/80">
-                        <span className="font-semibold">Catatan Praktikum & K3:</span> {task.notes}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 {/* Photo & Actions */}
@@ -461,11 +522,11 @@ export const LabIpaView: React.FC = () => {
                         <ZoomIn className="w-4 h-4 mr-1" /> Lihat
                       </div>
                     </button>
-                  ) : (
+                  ) : !isExternalOrOtherTask(task.category) ? (
                     <span className="text-[10.5px] text-slate-400 italic bg-slate-50 px-2 py-1 rounded">
                       Tanpa foto
                     </span>
-                  )}
+                  ) : null}
 
                   <div className="flex items-center gap-1.5">
                     <button
@@ -594,10 +655,12 @@ export const LabIpaView: React.FC = () => {
         onClose={() => {
           setIsTaskModalOpen(false);
           setEditingTask(null);
+          setSelectedPreset(null);
         }}
         role="LAB_IPA"
         editingTask={editingTask}
         initialMode={modalInitialMode}
+        initialPreset={selectedPreset}
       />
     </div>
   );

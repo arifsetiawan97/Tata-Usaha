@@ -162,6 +162,26 @@ export const TASK_PRESETS: Record<RoleType, TaskPresetItem[]> = {
       timeStart: '09:00',
       timeEnd: '11:30',
       notes: 'Tanda terima ekspedisi surat dinas terlampir lengkap.'
+    },
+    {
+      category: 'dinas_luar',
+      title: 'Pendampingan Pramuka LT II Tahun 2026',
+      description: '',
+      location: 'SMPN 17 Batang Hari',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
+    },
+    {
+      category: 'tugas_lainnya',
+      title: 'Kegiatan Tugas Lainnya / Penugasan Khusus',
+      description: '',
+      location: 'Lokasi Kegiatan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
     }
   ],
   TU: [
@@ -394,6 +414,26 @@ export const TASK_PRESETS: Record<RoleType, TaskPresetItem[]> = {
       timeStart: '09:00',
       timeEnd: '12:00',
       notes: 'Berita acara disahkan Kepala Sekolah, Komite/Perwakilan Orang Tua, dan Notulis TU.'
+    },
+    {
+      category: 'dinas_luar',
+      title: 'Rapat Koordinasi / Dinas Luar Kedinasan',
+      description: '',
+      location: 'Kantor Dinas Pendidikan / Instansi Tujuan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
+    },
+    {
+      category: 'tugas_lainnya',
+      title: 'Kegiatan Tugas Lainnya / Kepanitiaan Khusus',
+      description: '',
+      location: 'Lokasi Kegiatan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
     }
   ],
   SERVICE: [
@@ -486,6 +526,26 @@ export const TASK_PRESETS: Record<RoleType, TaskPresetItem[]> = {
       timeStart: '14:00',
       timeEnd: '14:45',
       notes: 'Pasokan air bersih untuk wudhu dan toilet terjamin aman lancar.'
+    },
+    {
+      category: 'dinas_luar',
+      title: 'Kegiatan Dinas Luar / Pengambilan Logistik Sekolah',
+      description: '',
+      location: 'Lokasi Tujuan Dinas Luar',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
+    },
+    {
+      category: 'tugas_lainnya',
+      title: 'Kegiatan Tugas Lainnya / Penugasan Khusus',
+      description: '',
+      location: 'Lokasi Kegiatan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
     }
   ],
   PERPUS: [
@@ -598,6 +658,26 @@ export const TASK_PRESETS: Record<RoleType, TaskPresetItem[]> = {
       timeStart: '14:00',
       timeEnd: '15:30',
       notes: 'Laporan statistik telah diserahkan kepada Kepala Sekolah dan Koordinator Kurikulum.'
+    },
+    {
+      category: 'dinas_luar',
+      title: 'Kegiatan Dinas Luar / Bimtek Perpustakaan',
+      description: '',
+      location: 'Dinas Perpustakaan / Instansi Tujuan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
+    },
+    {
+      category: 'tugas_lainnya',
+      title: 'Kegiatan Tugas Lainnya / Literasi Khusus',
+      description: '',
+      location: 'Lokasi Kegiatan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
     }
   ],
   LAB_IPA: [
@@ -710,6 +790,26 @@ export const TASK_PRESETS: Record<RoleType, TaskPresetItem[]> = {
       timeStart: '13:30',
       timeEnd: '15:00',
       notes: 'Semua neraca seimbang tepat pada garis nol skala utama.'
+    },
+    {
+      category: 'dinas_luar',
+      title: 'Kegiatan Dinas Luar / Pendampingan Lomba Sains',
+      description: '',
+      location: 'Lokasi Kegiatan Dinas Luar',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
+    },
+    {
+      category: 'tugas_lainnya',
+      title: 'Kegiatan Tugas Lainnya / Penugasan Khusus Lab IPA',
+      description: '',
+      location: 'Lokasi Kegiatan',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: ''
     }
   ]
 };

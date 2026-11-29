@@ -8,7 +8,9 @@ import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
 import {
   getTaskClassification,
   isTaskInMonth,
-  isTaskInYear
+  isTaskInYear,
+  isExternalOrOtherTask,
+  formatIndonesianDate
 } from '../../utils/taskClassification';
 import {
   Printer,
@@ -1482,36 +1484,45 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                         </tr>
                       </thead>
                       <tbody>
-                        {(filteredOtherRows as any[]).map((task, idx) => (
-                          <tr key={task.id}>
-                            <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
-                              {idx + 1}
-                            </td>
-                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
-                              {formatDateShort(task.date)}
-                            </td>
-                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
-                              {task.timeStart ? `${task.timeStart}${task.timeEnd ? ` - ${task.timeEnd}` : ''}` : '-'}
-                            </td>
-                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                              <p className="font-semibold">{task.title}</p>
-                              <p className="text-[11px] text-slate-500 print:text-black">
-                                {getCategoryLabel(task.category, effectiveRole)}
-                              </p>
-                              {task.description && (
-                                <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
-                                  {task.description}
-                                </p>
-                              )}
-                            </td>
-                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                              {task.location || '-'}
-                            </td>
-                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">
-                              {formatStatusLabel(task.status)}
-                            </td>
-                          </tr>
-                        ))}
+                        {(filteredOtherRows as any[]).map((task, idx) => {
+                          const isExternal = isExternalOrOtherTask(task.category);
+                          return (
+                            <tr key={task.id}>
+                              <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
+                                {isExternal ? formatIndonesianDate(task.date) : formatDateShort(task.date)}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
+                                {isExternal
+                                  ? '-'
+                                  : task.timeStart
+                                    ? `${task.timeStart}${task.timeEnd ? ` - ${task.timeEnd}` : ''}`
+                                    : '-'}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                <p className="font-semibold">{task.title}</p>
+                                {!isExternal && (
+                                  <p className="text-[11px] text-slate-500 print:text-black">
+                                    {getCategoryLabel(task.category, effectiveRole)}
+                                  </p>
+                                )}
+                                {!isExternal && task.description && (
+                                  <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
+                                    {task.description}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                {task.location || '-'}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">
+                                {isExternal ? '-' : formatStatusLabel(task.status)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   )}
