@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { KopSurat } from '../common/KopSurat';
 import {
   BERITA_ACARA_TEMPLATES,
-  BeritaAcaraTemplateDef
+  BeritaAcaraTemplateDef,
+  summarizeQuantityColumn
 } from '../../data/beritaAcaraTemplates';
 import {
   BeritaAcaraSignatory,
@@ -39,7 +40,8 @@ import {
   Edit3,
   Plus,
   ArrowUpDown,
-  Users
+  Users,
+  Calculator
 } from 'lucide-react';
 
 const LEGACY_BA_STORAGE_KEY = 'siops_tu_berita_acara_history';
@@ -97,6 +99,11 @@ export const BeritaAcaraManager: React.FC = () => {
   const [isEditingTitleInline, setIsEditingTitleInline] = useState<boolean>(false);
   const [tempDocHeading, setTempDocHeading] = useState<string>('');
   const [tempDocSubHeading, setTempDocSubHeading] = useState<string>('');
+  const [quickItemName, setQuickItemName] = useState<string>('');
+  const [quickItemSpec, setQuickItemSpec] = useState<string>('');
+  const [quickItemQty, setQuickItemQty] = useState<string>('');
+  const [quickItemCondition, setQuickItemCondition] = useState<string>('Baik');
+  const [quickItemLocation, setQuickItemLocation] = useState<string>('');
 
   const legacyLocalCount = useMemo(() => {
     try {
@@ -267,6 +274,10 @@ export const BeritaAcaraManager: React.FC = () => {
   const handlePullTuInventories = () => {
     const tuItems = inventories.filter(item => item.role === 'TU');
     if (tuItems.length === 0) {
+      if (inventories.length > 0) {
+        handlePullAllInventories();
+        return;
+      }
       showToast('Belum ada data inventaris pada layanan Tata Usaha.');
       return;
     }
@@ -278,6 +289,50 @@ export const BeritaAcaraManager: React.FC = () => {
       .join('\n');
     handleFieldChange('daftarBarang', formattedLines);
     showToast(`${tuItems.length} barang inventaris Tata Usaha berhasil dimuat ke daftar BAST.`);
+  };
+
+  const handlePullAllInventories = () => {
+    if (inventories.length === 0) {
+      showToast('Belum ada data inventaris sekolah yang tercatat.');
+      return;
+    }
+    const formattedLines = inventories
+      .map(
+        it =>
+          `${it.namaBarang} | ${it.merkModel || it.kodeBarang || '-'} | ${it.jumlah} ${it.satuan} | ${it.kondisi} | ${it.lokasiPenyimpanan || '-'}`
+      )
+      .join('\n');
+    handleFieldChange('daftarBarang', formattedLines);
+    showToast(`${inventories.length} barang inventaris sekolah berhasil dimuat ke daftar BAST.`);
+  };
+
+  const handleQuickAddQuantityItem = (fieldKey: string) => {
+    const nama = quickItemName.trim();
+    const qtyRaw = quickItemQty.trim();
+    if (!nama || !qtyRaw) {
+      showToast('Isi minimal Nama Barang dan Jumlah terlebih dahulu.');
+      return;
+    }
+    const spek = quickItemSpec.trim() || '-';
+    const kondisi = quickItemCondition.trim() || 'Baik';
+    const lokasi = quickItemLocation.trim() || '-';
+
+    let newLine = '';
+    if (fieldKey === 'daftarBarang') {
+      newLine = `${nama} | ${spek} | ${qtyRaw} | ${kondisi} | ${lokasi}`;
+    } else if (fieldKey === 'daftarItem' || fieldKey === 'daftarAset') {
+      newLine = `${nama} | ${spek} | ${qtyRaw} | ${kondisi}`;
+    } else {
+      newLine = `${nama} | ${qtyRaw} | ${kondisi}`;
+    }
+
+    const existing = String(currentValues[fieldKey] || '').trim();
+    const updated = existing ? `${existing}\n${newLine}` : newLine;
+    handleFieldChange(fieldKey, updated);
+    setQuickItemName('');
+    setQuickItemSpec('');
+    setQuickItemQty('');
+    setQuickItemLocation('');
   };
 
   const buildSafeFilename = (ext: string) => {
@@ -680,16 +735,28 @@ export const BeritaAcaraManager: React.FC = () => {
                     {activeTemplate.description}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {activeTemplate.id === 'bast_barang' && (
-                    <button
-                      type="button"
-                      onClick={handlePullTuInventories}
-                      className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold rounded-md flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Boxes className="w-3 h-3" />
-                      <span>Ambil Inventaris TU</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={handlePullTuInventories}
+                        className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold rounded-md flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Boxes className="w-3 h-3" />
+                        <span>Ambil Inventaris TU</span>
+                      </button>
+                      {inventories.some(item => item.role !== 'TU') && (
+                        <button
+                          type="button"
+                          onClick={handlePullAllInventories}
+                          className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold rounded-md flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Boxes className="w-3 h-3" />
+                          <span>Semua Inventaris</span>
+                        </button>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -759,14 +826,27 @@ export const BeritaAcaraManager: React.FC = () => {
                 {activeTemplate.fields.map(field => {
                   const val = currentValues[field.key] ?? '';
                   const colSpanClass = field.halfWidth ? 'sm:col-span-1' : 'sm:col-span-2';
+                  const qtyColMap: Record<string, number> = {
+                    daftarBarang: 3,
+                    daftarItem: 3,
+                    daftarAset: 3,
+                    berkasDiserahkan: 2
+                  };
+                  const qtyColIdx = qtyColMap[field.key];
+                  const isQtyListField = typeof qtyColIdx === 'number';
+                  const liveQtySummary =
+                    isQtyListField && effectiveGeneratedDoc.tables[0]
+                      ? summarizeQuantityColumn(effectiveGeneratedDoc.tables[0].rows, qtyColIdx)
+                      : null;
+
                   return (
-                    <div key={field.key} className={`${colSpanClass} space-y-1`}>
+                    <div key={field.key} className={`${colSpanClass} space-y-1.5`}>
                       <label className="block text-[11px] font-semibold text-slate-700">
                         {field.label}
                       </label>
                       {field.type === 'textarea' ? (
                         <textarea
-                          rows={3}
+                          rows={isQtyListField ? 4 : 3}
                           value={val}
                           onChange={e => handleFieldChange(field.key, e.target.value)}
                           placeholder={field.placeholder}
@@ -798,6 +878,87 @@ export const BeritaAcaraManager: React.FC = () => {
                           className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-600/30 focus:border-sky-600 text-slate-900 bg-white tabular-nums"
                         />
                       )}
+
+                      {isQtyListField && liveQtySummary && (
+                        <div className="space-y-2 pt-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <Calculator className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              <span>
+                                Total Jumlah Otomatis ({liveQtySummary.itemCount} item terhitung):
+                              </span>
+                            </span>
+                            <span className="font-bold tabular-nums text-emerald-950 text-xs">
+                              {liveQtySummary.displayText}
+                            </span>
+                          </div>
+
+                          {/* Tambah Item Cepat */}
+                          <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                            <div className="text-[10.5px] font-semibold text-slate-700">
+                              Tambah Baris Item Cepat (Otomatis Dihitung ke Total)
+                            </div>
+                            <div className="grid grid-cols-12 gap-1.5">
+                              <input
+                                type="text"
+                                value={quickItemName}
+                                onChange={e => setQuickItemName(e.target.value)}
+                                placeholder="Nama (mis. Kursi / Meja)"
+                                className="col-span-6 sm:col-span-4 px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                value={quickItemQty}
+                                onChange={e => setQuickItemQty(e.target.value)}
+                                placeholder="Jml (mis. 10)"
+                                className="col-span-6 sm:col-span-2 px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-900 tabular-nums"
+                              />
+                              {field.key !== 'berkasDiserahkan' && (
+                                <input
+                                  type="text"
+                                  value={quickItemSpec}
+                                  onChange={e => setQuickItemSpec(e.target.value)}
+                                  placeholder={field.key === 'daftarBarang' ? 'Merk / Spek' : 'Kode / Tahun'}
+                                  className="col-span-6 sm:col-span-3 px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-900"
+                                />
+                              )}
+                              <input
+                                type="text"
+                                value={quickItemCondition}
+                                onChange={e => setQuickItemCondition(e.target.value)}
+                                placeholder="Kondisi"
+                                className={`${
+                                  field.key === 'berkasDiserahkan' ? 'col-span-8 sm:col-span-3' : 'col-span-6 sm:col-span-3'
+                                } px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-900`}
+                              />
+                              {field.key === 'daftarBarang' && (
+                                <input
+                                  type="text"
+                                  value={quickItemLocation}
+                                  onChange={e => setQuickItemLocation(e.target.value)}
+                                  placeholder="Lokasi / Keterangan"
+                                  className="col-span-8 sm:col-span-9 px-2 py-1 text-[11px] border border-slate-300 rounded bg-white text-slate-900"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAddQuantityItem(field.key)}
+                                className={`${
+                                  field.key === 'daftarBarang'
+                                    ? 'col-span-4 sm:col-span-3'
+                                    : field.key === 'berkasDiserahkan'
+                                    ? 'col-span-4 sm:col-span-3'
+                                    : 'col-span-12'
+                                } px-2 py-1 bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-semibold rounded inline-flex items-center justify-center gap-1 cursor-pointer`}
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Tambah</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {field.helperText && (
                         <p className="text-[10.5px] text-slate-500 leading-snug">
                           {field.helperText}

@@ -115,17 +115,129 @@ function formatSignatoryName(raw: string | undefined): string {
   return formatOfficialNameWithDegree(clean);
 }
 
+export interface QuantitySummaryResult {
+  total: number;
+  formattedTotal: string;
+  unitLabel: string;
+  displayText: string;
+  itemCount: number;
+}
+
+export function parseQuantityCell(raw: string | undefined): { value: number; unit: string; hasNumber: boolean } {
+  const text = String(raw || '').trim();
+  if (!text || text === '-') return { value: 0, unit: '', hasNumber: false };
+
+  let match = text.match(/^\s*(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  if (!match) {
+    match = text.match(/(\d+(?:[.,]\d+)?)\s*([^\d]*)$/);
+  }
+  if (!match) return { value: 0, unit: '', hasNumber: false };
+
+  let numStr = match[1];
+  if (/^\d{1,3}(\.\d{3})+$/.test(numStr)) {
+    numStr = numStr.replace(/\./g, '');
+  } else {
+    numStr = numStr.replace(',', '.');
+  }
+
+  const num = parseFloat(numStr);
+  if (!Number.isFinite(num)) return { value: 0, unit: '', hasNumber: false };
+
+  const unit = (match[2] || '').trim();
+  return { value: num, unit, hasNumber: true };
+}
+
+export function summarizeQuantityColumn(rows: string[][], qtyColIndex: number): QuantitySummaryResult {
+  let total = 0;
+  let itemCount = 0;
+  let rowsWithUnit = 0;
+  const unitDisplayMap = new Map<string, string>();
+
+  rows.forEach(row => {
+    const parsed = parseQuantityCell(row[qtyColIndex]);
+    if (parsed.hasNumber) {
+      total += parsed.value;
+      itemCount += 1;
+      if (parsed.unit) {
+        rowsWithUnit += 1;
+        const key = parsed.unit.toLowerCase();
+        if (!unitDisplayMap.has(key)) {
+          unitDisplayMap.set(key, parsed.unit);
+        }
+      }
+    }
+  });
+
+  const formattedTotal = Number.isInteger(total)
+    ? total.toLocaleString('id-ID')
+    : total.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+
+  const singleUnit =
+    unitDisplayMap.size === 1 && itemCount > 0 && rowsWithUnit === itemCount
+      ? Array.from(unitDisplayMap.values())[0]
+      : '';
+
+  const displayText =
+    itemCount === 0
+      ? '-'
+      : singleUnit
+      ? `${formattedTotal} ${singleUnit}`
+      : formattedTotal;
+
+  return {
+    total,
+    formattedTotal,
+    unitLabel: singleUnit,
+    displayText,
+    itemCount
+  };
+}
+
 /**
  * Parse baris teks multi-kolom (dipisah tanda "|" atau ";") menjadi array sel yang rapi.
+ * Mendukung input ringkas (mis. "Kursi | 10" atau "Kursi 10") agar kolom jumlah tetap terisi otomatis.
  */
-function parseStructuredLines(rawText: string, expectedCols: number, fallbackCols: string[]): string[][] {
+function parseStructuredLines(
+  rawText: string,
+  expectedCols: number,
+  fallbackCols: string[],
+  quantityColOffset?: number
+): string[][] {
   const lines = (rawText || '')
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean);
   if (lines.length === 0) return [fallbackCols];
+
   return lines.map((line, idx) => {
     const parts = line.split(/\s*[|;]\s*/).map(p => p.trim());
+
+    if (typeof quantityColOffset === 'number' && quantityColOffset >= 1 && expectedCols >= quantityColOffset + 1) {
+      // Contoh input tanpa tanda "|": "Kursi 10" atau "Kursi 10 Unit"
+      if (parts.length === 1) {
+        const inlineMatch = parts[0].match(
+          /^(.+?)\s+(\d+(?:[.,]\d+)?(?:\s*(?:unit|buah|pcs|set|eksemplar|eks|paket|rim|lembar|pasang|lusin|box|dus|odner|bundel))?)$/i
+        );
+        if (inlineMatch) {
+          const row = Array.from({ length: expectedCols }, () => '-');
+          row[0] = inlineMatch[1].trim();
+          row[quantityColOffset] = inlineMatch[2].trim();
+          return [String(idx + 1), ...row];
+        }
+      }
+
+      // Contoh input singkat: "Kursi | 10" atau "Kursi | 10 Unit | Baik"
+      if (parts.length >= 2 && parts.length <= quantityColOffset + 1 && parseQuantityCell(parts[1]).hasNumber) {
+        const row = Array.from({ length: expectedCols }, () => '-');
+        row[0] = parts[0] || '-';
+        row[quantityColOffset] = parts[1] || '-';
+        if (parts[2] && quantityColOffset + 1 < expectedCols) {
+          row[quantityColOffset + 1] = parts[2];
+        }
+        return [String(idx + 1), ...row];
+      }
+    }
+
     const row = Array.from({ length: expectedCols }, (_, cIdx) => parts[cIdx] || '-');
     return [String(idx + 1), ...row];
   });
@@ -437,8 +549,10 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const rows = parseStructuredLines(
         v.daftarBarang,
         5,
-        ['1', '-', '-', '-', '-', '-']
+        ['1', '-', '-', '-', '-', '-'],
+        2
       );
+      const qtySummary = summarizeQuantityColumn(rows, 3);
 
       const witnesses: { nama: string; jabatan: string }[] = [];
       if (v.saksi1Nama?.trim()) witnesses.push({ nama: formatSignatoryName(v.saksi1Nama), jabatan: 'Saksi I' });
@@ -484,7 +598,14 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
               { header: 'Lokasi / Ket.', align: 'left', widthPercent: 17 }
             ],
             rows,
-            footerRow: ['TOTAL', `${rows.length} Jenis Barang`, 'Telah Diperiksa & Sesuai', '-', 'Lengkap', 'Siap Digunakan']
+            footerRow: [
+              'TOTAL',
+              `${rows.length} Jenis Barang`,
+              'Telah Diperiksa & Sesuai',
+              qtySummary.displayText,
+              'Lengkap',
+              'Siap Digunakan'
+            ]
           }
         ],
         closingParagraph: 'Sejak ditandatanganinya Berita Acara Serah Terima ini, tanggung jawab pengelolaan, pemeliharaan, dan pencatatan pada Kartu Inventaris Barang (KIB/KIR) beralih kepada PIHAK KEDUA. Demikian Berita Acara ini dibuat dalam rangkap secukupnya untuk dipergunakan sebagaimana mestinya.',
@@ -584,7 +705,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const dt = formatOfficialIndonesianOpeningDate(v.tanggal);
       const place = getPlaceName(config);
       const kepsek = getKepsekInfo(config);
-      const rows = parseStructuredLines(v.berkasDiserahkan, 3, ['1', '-', '-', '-']);
+      const rows = parseStructuredLines(v.berkasDiserahkan, 3, ['1', '-', '-', '-'], 1);
+      const qtySummary = summarizeQuantityColumn(rows, 2);
 
       return {
         templateId: 'serah_terima_jabatan',
@@ -623,7 +745,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
               { header: 'Volume / Jumlah', align: 'center', widthPercent: 20 },
               { header: 'Keterangan / Kondisi', align: 'left', widthPercent: 24 }
             ],
-            rows
+            rows,
+            footerRow: ['TOTAL', `${rows.length} Jenis Berkas / Kelengkapan`, qtySummary.displayText, 'Lengkap & Sesuai']
           }
         ],
         closingParagraph: 'Terhitung mulai tanggal penandatanganan Berita Acara ini, seluruh hak, kewajiban, dan tanggung jawab jabatan sebagaimana dimaksud beralih sepenuhnya kepada PIHAK KEDUA. Demikian Berita Acara ini dibuat dengan penuh tanggung jawab.',
@@ -1077,7 +1200,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const dt = formatOfficialIndonesianOpeningDate(v.tanggal);
       const place = getPlaceName(config);
       const kepsek = getKepsekInfo(config);
-      const rows = parseStructuredLines(v.daftarItem, 4, ['1', '-', '-', '-', '-']);
+      const rows = parseStructuredLines(v.daftarItem, 4, ['1', '-', '-', '-', '-'], 2);
+      const qtySummary = summarizeQuantityColumn(rows, 3);
 
       const witnesses: { nama: string; jabatan: string }[] = [];
       if (v.saksi1Nama?.trim()) witnesses.push({ nama: formatSignatoryName(v.saksi1Nama), jabatan: 'Saksi I' });
@@ -1107,7 +1231,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
               { header: 'Jumlah', align: 'center', widthPercent: 14 },
               { header: 'Kondisi / Alasan', align: 'left', widthPercent: 33 }
             ],
-            rows
+            rows,
+            footerRow: ['TOTAL', `${rows.length} Jenis Objek`, '-', qtySummary.displayText, 'Dimusnahkan / Dihapuskan']
           }
         ],
         closingParagraph: 'Seluruh objek sebagaimana tercantum di atas telah selesai dimusnahkan/dihapuskan disaksikan oleh saksi-saksi. Berita Acara ini menjadi bukti sah mutasi/penghapusan aset dan arsip di lingkungan satuan pendidikan.',
@@ -1292,7 +1417,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const dt = formatOfficialIndonesianOpeningDate(v.tanggal);
       const place = getPlaceName(config);
       const kepsek = getKepsekInfo(config);
-      const rows = parseStructuredLines(v.daftarAset, 4, ['1', '-', '-', '-', '-']);
+      const rows = parseStructuredLines(v.daftarAset, 4, ['1', '-', '-', '-', '-'], 2);
+      const qtySummary = summarizeQuantityColumn(rows, 3);
       const witnesses = v.saksi1Nama?.trim()
         ? [{ nama: formatSignatoryName(v.saksi1Nama), jabatan: 'Saksi Kejadian' }]
         : undefined;
@@ -1321,7 +1447,8 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
               { header: 'Jumlah', align: 'center', widthPercent: 13 },
               { header: 'Kondisi / Keterangan', align: 'left', widthPercent: 30 }
             ],
-            rows
+            rows,
+            footerRow: ['TOTAL', `${rows.length} Jenis Terdampak`, '-', qtySummary.displayText, 'Dilaporkan / Tindak Lanjut']
           }
         ],
         detailSectionTitle: 'Tindak Lanjut Penanganan:',
