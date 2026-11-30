@@ -142,7 +142,7 @@ export function calculateAnnualPerformanceSummary(
       pokokText = realPokok
         .map((t) =>
           isExternalOrOtherTask(t.category)
-            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}`
+            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${t.petugas ? ` (${t.petugas})` : ''}`
             : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
         )
         .join('; ');
@@ -162,7 +162,7 @@ export function calculateAnnualPerformanceSummary(
       tambahanText = realTambahan
         .map((t) =>
           isExternalOrOtherTask(t.category)
-            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}`
+            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${t.petugas ? ` (${t.petugas})` : ''}`
             : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
         )
         .join('; ');

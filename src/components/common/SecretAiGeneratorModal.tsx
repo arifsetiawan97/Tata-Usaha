@@ -29,14 +29,20 @@ import {
   ArrowRight,
   Ban,
   CalendarDays,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Copy,
+  Users
 } from 'lucide-react';
 import { 
   buildMonthCalendarDays, 
   checkIndonesianHoliday, 
   DayCalendarInfo 
 } from '../../utils/holidayHelper';
-import { isExternalOrOtherTask } from '../../utils/taskClassification';
+import { 
+  isExternalOrOtherTask,
+  getWorkplaceLocationOptions,
+  getExternalLocationOptions
+} from '../../utils/taskClassification';
 
 interface SecretAiGeneratorModalProps {
   isOpen: boolean;
@@ -68,6 +74,7 @@ export interface EditableTaskTemplate {
   specificDates?: number[]; // tanggal spesifik dlm bulan (1..31), misal [25, 26]
   specificWeeks?: number[]; // minggu ke- (1..5), misal [1, 2]
   overrideDay?: boolean; // jika true, menggantikan tugas rutin di tanggal tersebut (mis. Dinas Luar seharian)
+  executorName?: string; // Nama pelaksana / penerima surat tugas
   notes?: string;
 }
 
@@ -483,6 +490,24 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     return JSON.parse(JSON.stringify(DEFAULT_TEMPLATES_BY_ROLE[initialEffectiveRole] || DEFAULT_TEMPLATES_BY_ROLE.PENJAGA));
   });
 
+  // Quick Multi-Task/Surat Same-Date Batch Entry (misal: tgl 28 buat 3 surat sekaligus)
+  const [showSameDateBatch, setShowSameDateBatch] = useState<boolean>(false);
+  const [batchDate, setBatchDate] = useState<number>(28);
+  const [batchKind, setBatchKind] = useState<'tempat_kerja' | 'dinas_luar'>('tempat_kerja');
+  const [batchOverrideDay, setBatchOverrideDay] = useState<boolean>(false);
+  const [batchRows, setBatchRows] = useState<Array<{ title: string; location: string; executorName: string }>>([
+    { title: '', location: '', executorName: '' },
+    { title: '', location: '', executorName: '' },
+    { title: '', location: '', executorName: '' },
+  ]);
+
+  const workplaceLocationOptions = useMemo(() => getWorkplaceLocationOptions(targetRole), [targetRole]);
+  const externalLocationOptions = useMemo(
+    () => getExternalLocationOptions(schoolConfig.kabupatenKota),
+    [schoolConfig.kabupatenKota]
+  );
+  const activeRoleOperatorName = schoolConfig.operatorProfiles?.[targetRole]?.nama || 'Petugas Layanan Operasional';
+
   // Sinkronkan targetRole & template saat modal dibuka atau akun aktif berubah
   useEffect(() => {
     if (!isOpen) return;
@@ -694,6 +719,76 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     setExpandedScheduleTaskId(newId);
   };
 
+  // Duplicate template (memudahkan pembuatan cepat di tanggal yang sama)
+  const handleDuplicateTemplate = (tpl: EditableTaskTemplate) => {
+    const cloned: EditableTaskTemplate = {
+      ...JSON.parse(JSON.stringify(tpl)),
+      id: `dup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      enabled: true,
+    };
+    setTaskTemplates(prev => {
+      const idx = prev.findIndex(x => x.id === tpl.id);
+      if (idx === -1) return [...prev, cloned];
+      const next = [...prev];
+      next.splice(idx + 1, 0, cloned);
+      return next;
+    });
+    showModalNotice('Baris tugas berhasil diduplikasi. Silakan bedakan judul surat, lokasi, dan nama pelaksananya.', true);
+  };
+
+  // Batch add multiple tasks/surat on the same date (e.g., 3 surat on tanggal 28)
+  const handleApplySameDateBatch = () => {
+    const validRows = batchRows.filter(r => r.title.trim().length > 0);
+    if (validRows.length === 0) {
+      showModalNotice('Isi minimal 1 judul surat/kegiatan pada daftar buat cepat.', false);
+      return;
+    }
+    const isExternalBatch = batchKind === 'dinas_luar';
+    const defaultCat: TaskCategory = isExternalBatch
+      ? 'dinas_luar'
+      : targetRole === 'TU'
+      ? 'surat_keluar'
+      : targetRole === 'PENJAGA'
+      ? 'antar_surat'
+      : targetRole === 'SERVICE'
+      ? 'kebersihan_kantor'
+      : targetRole === 'PERPUS'
+      ? 'administrasi_perpus'
+      : 'jadwal_lab';
+    const fallbackLoc = isExternalBatch ? '-' : (workplaceLocationOptions[0] || 'Lingkungan Sekolah');
+
+    const nowBase = Date.now();
+    const created: EditableTaskTemplate[] = validRows.map((row, i) => ({
+      id: `batch-${nowBase}-${i}`,
+      enabled: true,
+      title: row.title.trim(),
+      description: isExternalBatch ? '' : `Pembuatan / pelaksanaan: ${row.title.trim()}`,
+      taskType: isExternalBatch ? 'tambahan' : 'pokok',
+      category: defaultCat,
+      location: row.location.trim() || fallbackLoc,
+      volumeUnit: isExternalBatch ? '' : '1 berkas / kegiatan',
+      baseTimeStart: isExternalBatch ? '' : '08:30',
+      baseTimeEnd: isExternalBatch ? '' : '10:00',
+      isTimeRandomized: !isExternalBatch,
+      jitterMinutes: 8,
+      scheduleMode: 'specific_dates',
+      specificDates: [batchDate],
+      specificDays: [1, 2, 3, 4, 5, 6],
+      overrideDay: batchOverrideDay,
+      executorName: row.executorName.trim() || activeRoleOperatorName,
+      notes: '',
+    }));
+
+    setTaskTemplates(prev => [...prev, ...created]);
+    setBatchRows([
+      { title: '', location: '', executorName: '' },
+      { title: '', location: '', executorName: '' },
+      { title: '', location: '', executorName: '' },
+    ]);
+    setShowSameDateBatch(false);
+    showModalNotice(`Berhasil menambahkan ${created.length} tugas/surat sekaligus untuk Tanggal ${batchDate}.`, true);
+  };
+
   // Delete template
   const handleDeleteTemplate = (id: string) => {
     setTaskTemplates(prev => prev.filter(t => t.id !== id));
@@ -865,8 +960,9 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
         const hasDayOverride = matchingOverrideTemplates.length > 0;
 
         enabledTemplates.forEach((tpl) => {
-          // Jika tanggal ini ditandai Dinas Luar Penuh (overrideDay), lewati tugas rutin non-override pada tanggal tersebut
-          if (hasDayOverride && !tpl.overrideDay) {
+          const isSpecialSchedule = tpl.scheduleMode === 'specific_dates' || tpl.scheduleMode === 'specific_weeks';
+          // Jika tanggal ini ditandai Dinas Luar Penuh (overrideDay), lewati tugas rutin harian, namun tetap izinkan semua entri jadwal tanggal/minggu khusus
+          if (hasDayOverride && !tpl.overrideDay && !isSpecialSchedule) {
             return;
           }
 
@@ -906,6 +1002,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
           const isExternal = isExternalOrOtherTask(tpl.category);
 
+          const resolvedExecutor = tpl.executorName?.trim() || petugasName;
+
           if (isExternal) {
             generatedTasks.push({
               role: targetRole,
@@ -919,7 +1017,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
               timeEnd: '',
               status: 'selesai',
               volumeUnit: '',
-              petugas: petugasName,
+              petugas: resolvedExecutor,
               notes: ''
             });
             return;
@@ -950,7 +1048,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             timeEnd,
             status: 'selesai',
             volumeUnit: tpl.volumeUnit,
-            petugas: petugasName,
+            petugas: resolvedExecutor,
             notes: tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.'
           });
         });
@@ -1465,6 +1563,19 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setShowSameDateBatch(prev => !prev)}
+                      className={`px-3 py-1 text-[11px] font-bold rounded-lg flex items-center gap-1 shadow-xs transition cursor-pointer border ${
+                        showSameDateBatch
+                          ? 'bg-indigo-700 text-white border-indigo-800'
+                          : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300'
+                      }`}
+                      title="Buat cepat beberapa surat atau kegiatan pada 1 tanggal yang sama (mis. tgl 28 sebanyak 3 surat)"
+                    >
+                      <CalendarDays className="w-3.5 h-3.5" />
+                      <span>Buat Cepat Banyak Tugas / Surat (1 Tanggal)</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleAddDinasLuarTask}
                       className="px-3 py-1 text-[11px] font-bold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1 shadow-xs transition cursor-pointer"
                       title="Tambah tugas luar / dinas luar pada tanggal 25, 26 atau minggu ke-1 dst. dengan keterangan bebas"
@@ -1482,6 +1593,141 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Datalists Lokasi Kontekstual */}
+                <datalist id="ai-gen-workplace-locs">
+                  {workplaceLocationOptions.map(loc => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+                <datalist id="ai-gen-external-locs">
+                  {externalLocationOptions.map(loc => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+
+                {/* Panel Buat Cepat Banyak Surat/Tugas di 1 Tanggal (mis. Tgl 28 x 3 Surat) */}
+                {showSameDateBatch && (
+                  <div className="mb-4 p-4 bg-indigo-50/70 border-2 border-indigo-200 rounded-2xl space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                          <CalendarDays className="w-4 h-4 text-indigo-600" />
+                          <span>Buat Cepat Banyak Surat / Tugas di 1 Tanggal (Misal Tanggal 28 × 3 Surat)</span>
+                        </h4>
+                        <p className="text-[11px] text-indigo-800/80">
+                          Pilih tanggal 1 kali, lalu isi beberapa baris yang dibedakan judul surat/kegiatan, tempat lokasi, dan nama yang menjalankan tugas.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSameDateBatch(false)}
+                        className="text-slate-500 hover:text-slate-800 p-1 rounded cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-indigo-950 mb-1">
+                          Tanggal Pelaksanaan:
+                        </label>
+                        <select
+                          value={batchDate}
+                          onChange={(e) => setBatchDate(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg font-bold text-slate-900"
+                        >
+                          {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
+                            <option key={d} value={d}>Tanggal {d} {MONTH_NAMES[selectedMonth - 1]}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10.5px] font-bold text-indigo-950 mb-1">
+                          Jenis &amp; Penyesuaian Lokasi:
+                        </label>
+                        <select
+                          value={batchKind}
+                          onChange={(e) => setBatchKind(e.target.value as 'tempat_kerja' | 'dinas_luar')}
+                          className="w-full px-2.5 py-1.5 bg-white border border-indigo-300 rounded-lg font-semibold text-slate-900"
+                        >
+                          <option value="tempat_kerja">Pembuatan Surat / Tugas di Tempat Kerja</option>
+                          <option value="dinas_luar">Dinas Luar / Tugas Lainnya (Luar Sekolah)</option>
+                        </select>
+                      </div>
+                      <div className="flex items-end">
+                        <label className="flex items-center gap-2 text-[11px] font-semibold text-indigo-950 bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5 cursor-pointer w-full">
+                          <input
+                            type="checkbox"
+                            checked={batchOverrideDay}
+                            onChange={(e) => setBatchOverrideDay(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded text-indigo-600"
+                          />
+                          <span>Gantikan tugas rutin tgl ini</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      {batchRows.map((row, rIdx) => (
+                        <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-xl border border-indigo-100">
+                          <span className="sm:col-span-1 text-[11px] font-bold text-indigo-700 text-center">
+                            #{rIdx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={row.title}
+                            onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, title: e.target.value } : it))}
+                            placeholder={`Judul surat / kegiatan ke-${rIdx + 1}...`}
+                            className="sm:col-span-4 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                          />
+                          <input
+                            type="text"
+                            list={batchKind === 'dinas_luar' ? 'ai-gen-external-locs' : 'ai-gen-workplace-locs'}
+                            value={row.location}
+                            onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, location: e.target.value } : it))}
+                            placeholder={batchKind === 'dinas_luar' ? 'Lokasi dinas luar...' : 'Lokasi tempat kerja...'}
+                            className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={row.executorName}
+                            onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, executorName: e.target.value } : it))}
+                            placeholder={`Nama pelaksana (${activeRoleOperatorName})`}
+                            className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setBatchRows(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== rIdx) : prev)}
+                            className="sm:col-span-1 p-1.5 text-slate-400 hover:text-rose-600 rounded flex justify-center cursor-pointer"
+                            title="Hapus baris"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setBatchRows(prev => [...prev, { title: '', location: '', executorName: '' }])}
+                        className="px-3 py-1.5 text-xs font-bold text-indigo-800 bg-white hover:bg-indigo-100 border border-indigo-300 rounded-lg flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah 1 Baris Lagi</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleApplySameDateBatch}
+                        className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs cursor-pointer"
+                      >
+                        Tambahkan {batchRows.filter(r => r.title.trim()).length || batchRows.length} Surat/Tugas ke Tgl {batchDate}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-3">
                   {taskTemplates.map((tpl, index) => {
@@ -1544,6 +1790,15 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
                             <button
                               type="button"
+                              onClick={() => handleDuplicateTemplate(tpl)}
+                              className="p-1 text-slate-400 hover:text-indigo-600 rounded transition cursor-pointer"
+                              title="Duplikat baris ini untuk membuat surat/kegiatan lain di tanggal yang sama"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleDeleteTemplate(tpl.id)}
                               className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
                               title="Hapus tugas"
@@ -1554,17 +1809,33 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                         </div>
 
                         {isExternal ? (
-                          <div className="pt-1 border-t border-amber-200/70 text-xs">
-                            <label className="text-[10px] font-semibold text-amber-900 block mb-0.5">
-                              Tempat / Lokasi Kegiatan:
-                            </label>
-                            <input
-                              type="text"
-                              value={tpl.location}
-                              onChange={(e) => updateTemplateField(tpl.id, 'location', e.target.value)}
-                              placeholder="Contoh: SMPN 17 Batang Hari"
-                              className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
-                            />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-amber-200/70 text-xs">
+                            <div>
+                              <label className="text-[10px] font-semibold text-amber-900 block mb-0.5">
+                                Tempat / Lokasi Dinas Luar:
+                              </label>
+                              <input
+                                type="text"
+                                list="ai-gen-external-locs"
+                                value={tpl.location}
+                                onChange={(e) => updateTemplateField(tpl.id, 'location', e.target.value)}
+                                placeholder="Contoh: SMPN 17 Batang Hari"
+                                className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-semibold text-amber-900 flex items-center gap-1 mb-0.5">
+                                <Users className="w-3 h-3" />
+                                <span>Nama Yang Menjalankan Tugas / Penerima Surat:</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={tpl.executorName ?? ''}
+                                onChange={(e) => updateTemplateField(tpl.id, 'executorName', e.target.value)}
+                                placeholder={`Default: ${activeRoleOperatorName}`}
+                                className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
+                              />
+                            </div>
                           </div>
                         ) : (
                           <>
@@ -1572,9 +1843,10 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-100">
                               {/* Lokasi & Area */}
                               <div>
-                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Lokasi Pelaksanaan</label>
+                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Lokasi Pelaksanaan (Tempat Kerja)</label>
                                 <input
                                   type="text"
+                                  list="ai-gen-workplace-locs"
                                   value={tpl.location}
                                   onChange={(e) => updateTemplateField(tpl.id, 'location', e.target.value)}
                                   className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
@@ -1633,11 +1905,24 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               </div>
                             </div>
 
-                            {/* Uraian Deskripsi & Keterangan Bebas (Sesuai Keinginan Pengguna) */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-2 mt-2 border-t border-slate-100">
+                            {/* Pelaksana, Uraian Deskripsi & Keterangan Bebas */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-2 mt-2 border-t border-slate-100">
+                              <div>
+                                <label className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 mb-0.5">
+                                  <Users className="w-3 h-3" />
+                                  <span>Pelaksana / Pembuat Surat</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tpl.executorName ?? ''}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'executorName', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium"
+                                  placeholder={`Default: ${activeRoleOperatorName}`}
+                                />
+                              </div>
                               <div>
                                 <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                                  Uraian Tugas / Deskripsi Bebas (Opsional, otomatis jika kosong)
+                                  Uraian Tugas / Deskripsi Bebas (Opsional)
                                 </label>
                                 <input
                                   type="text"
@@ -1649,7 +1934,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               </div>
                               <div>
                                 <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                                  Keterangan / Catatan Tambahan (Tercatat di Lapor Bulanan)
+                                  Keterangan / Catatan Tambahan
                                 </label>
                                 <input
                                   type="text"

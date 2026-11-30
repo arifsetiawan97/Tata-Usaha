@@ -3,11 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
-import { TASK_PRESETS, TaskPresetItem } from '../../data/taskPresets';
+import { TaskPresetItem } from '../../data/taskPresets';
 import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
 import { 
   BookOpen, 
-  Library, 
   BookMarked, 
   Boxes, 
   QrCode, 
@@ -16,21 +15,15 @@ import {
   Clock, 
   AlertCircle, 
   BarChart3, 
-  Sparkles,
-  MapPin,
-  Calendar,
-  Trash2,
-  Edit,
-  FileCheck2,
-  PieChart,
-  Tag,
-  PenTool,
-  RotateCcw,
-  BookCopy,
-  Users,
-  Search,
-  ZoomIn,
-  X,
+  MapPin, 
+  Calendar, 
+  Trash2, 
+  Edit, 
+  Tag, 
+  BookCopy, 
+  Users, 
+  ZoomIn, 
+  X, 
   Briefcase
 } from 'lucide-react';
 
@@ -125,10 +118,17 @@ export const PerpusView: React.FC = () => {
   };
 
   const handleOpenTugasLainnya = () => {
-    const preset = TASK_PRESETS['PERPUS']?.find(p => p.category === 'dinas_luar') ||
-      TASK_PRESETS['PERPUS']?.find(p => p.category === 'tugas_lainnya') || null;
     setEditingTask(null);
-    setSelectedPreset(preset);
+    setSelectedPreset({
+      category: 'dinas_luar',
+      title: '',
+      description: '',
+      location: '',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: '',
+    });
     setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
@@ -147,16 +147,16 @@ export const PerpusView: React.FC = () => {
           </p>
         </div>
 
-        {/* Dual Action Buttons: Template vs Manual */}
+        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => handleAddNewWithMode('template')}
+            onClick={() => handleAddNewWithMode('manual')}
             className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
-            title="Pilih pekerjaan dinas standar perpustakaan dan otomatis isi form"
+            title="Catat jurnal tugas harian perpustakaan"
           >
-            <Sparkles className="w-4 h-4 text-purple-200" />
-            <span>Template Otomatis (1-Klik)</span>
+            <Plus className="w-4 h-4" />
+            <span>Tambah Tugas Harian</span>
           </button>
 
           <button
@@ -167,16 +167,6 @@ export const PerpusView: React.FC = () => {
           >
             <Briefcase className="w-4 h-4" />
             <span>Tugas Lainnya / Dinas Luar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleAddNewWithMode('manual')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all border border-slate-700 shadow-sm cursor-pointer"
-            title="Ketik formulir pekerjaan secara manual dan bebas"
-          >
-            <PenTool className="w-4 h-4 text-amber-300" />
-            <span>Input Manual Bebas</span>
           </button>
         </div>
       </div>
@@ -475,15 +465,15 @@ export const PerpusView: React.FC = () => {
             <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-slate-700">Belum ada tugas perpustakaan</h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              Gunakan tombol Template Otomatis (1-Klik) untuk memilih pekerjaan perpustakaan siap pakai.
+              Catat kegiatan harian perpustakaan beserta lokasi dan nama pelaksana / penerima surat tugas.
             </p>
             <button
               type="button"
-              onClick={() => handleAddNewWithMode('template')}
-              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white font-semibold text-xs rounded-lg hover:bg-purple-700"
+              onClick={() => handleAddNewWithMode('manual')}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white font-semibold text-xs rounded-lg hover:bg-purple-700 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>Gunakan Template Pekerjaan</span>
+              <Plus className="w-4 h-4" />
+              <span>Catat Tugas Harian</span>
             </button>
           </div>
         ) : (
@@ -520,6 +510,11 @@ export const PerpusView: React.FC = () => {
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                         {task.title}
                       </h3>
+                      {task.petugas && (
+                        <p className="text-[11px] font-medium text-amber-900">
+                          Penerima Surat / Yang Dinas Luar: <span className="font-bold">{task.petugas}</span>
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-2 flex-1 min-w-0">
@@ -572,6 +567,11 @@ export const PerpusView: React.FC = () => {
                           <Tag className="w-3.5 h-3.5" />
                           <span>Vol: {task.volumeUnit}</span>
                         </div>
+                        {task.petugas && (
+                          <div className="flex items-center gap-1 font-medium text-slate-600">
+                            <span>Pelaksana / Pembuat Surat: {task.petugas}</span>
+                          </div>
+                        )}
                       </div>
 
                       {task.notes && (

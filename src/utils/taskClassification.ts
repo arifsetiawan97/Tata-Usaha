@@ -396,3 +396,94 @@ export function formatIndonesianDate(dateStr?: string): string {
 
   return clean;
 }
+
+const WORKPLACE_LOCATIONS_BY_ROLE: Record<RoleType, string[]> = {
+  TU: [
+    'Ruang TU (Meja Pelayanan)',
+    'Ruang TU (Meja Kepegawaian)',
+    'Ruang TU (Meja Kesiswaan)',
+    'Ruang TU (Meja BOS/SPJ)',
+    'Ruang Kepala Sekolah',
+    'Ruang Arsip Surat & Dokumen',
+    'Lab Komputer (ANBK / Dapodik)',
+    'Lobi Pelayanan Utama Sekolah',
+    'Ruang Guru',
+    'Gudang Berkas Ijazah'
+  ],
+  PENJAGA: [
+    'Pintu Gerbang Utama Depan',
+    'Pos Keamanan Gerbang',
+    'Zebra Cross Penyeberangan Jalan',
+    'Selasar Gedung Kelas A-B-C',
+    'Halaman & Lapangan Upacara',
+    'Gardu MCB & Panel Listrik',
+    'Area Parkir Kendaraan Guru/Tamu',
+    'Pagar Keliling Belakang',
+    'Gudang Sarpras Sekolah',
+    'Kantin & Selasar Barat'
+  ],
+  SERVICE: [
+    'Toilet Siswa Putra Blok A',
+    'Toilet Siswa Putri Blok B',
+    'Toilet Guru & Tenaga Kependidikan',
+    'Ruang Kepala Sekolah & Tamu',
+    'Ruang Guru & Tata Usaha',
+    'Selasar Koridor Kelas',
+    'Lapangan Upacara & Taman Sekolah',
+    'Ruang UKS & Musholla',
+    'Tempat Pembuangan Sampah (TPS)',
+    'Area Tandon Puncak & Pompa Air'
+  ],
+  PERPUS: [
+    'Meja Layanan Sirkulasi Perpustakaan',
+    'Ruang Pengolahan Koleksi Baru',
+    'Lorong Rak Buku Teks Pelajaran',
+    'Lorong Rak Koleksi Fiksi & Sastra',
+    'Area Baca Lesehan & Pojok GLS',
+    'Display Rekomendasi Buku Lobi',
+    'Ruang Restorasi & Preservasi',
+    'Meja Komputer Katalog OPAC',
+    'Lemari Buku Referensi & Ensiklopedia',
+    'Pojok Literasi Tematik'
+  ],
+  LAB_IPA: [
+    'Ruang Laboratorium IPA',
+    'Meja Praktikum Siswa 1-6',
+    'Meja Demonstrasi Guru',
+    'Ruang Preparasi Laboran',
+    'Lemari Alat Optik & Mikroskop',
+    'Lemari Khusus Bahan Kimia B3',
+    'Wastafel & Rak Pengering Alat Gelas',
+    'Dinding APAR & Kotak P3K',
+    'Area Bak Filtrasi Netralisasi Limbah',
+    'Meja Kalibrasi Neraca Ohaus'
+  ]
+};
+
+export function getWorkplaceLocationOptions(role: RoleType): string[] {
+  return WORKPLACE_LOCATIONS_BY_ROLE[role] || WORKPLACE_LOCATIONS_BY_ROLE.TU;
+}
+
+export function getExternalLocationOptions(kabupatenKota?: string): string[] {
+  const daerah = kabupatenKota?.trim();
+  const base = daerah
+    ? [
+        `Dinas Pendidikan dan Kebudayaan ${daerah}`,
+        `Kantor Bupati / Pemda ${daerah}`,
+        `Kantor BKPSDM ${daerah}`
+      ]
+    : [
+        'Dinas Pendidikan dan Kebudayaan',
+        'Kantor Bupati / Pemerintah Daerah',
+        'Kantor BKPSDM / BKN'
+      ];
+  return [
+    ...base,
+    'SMPN / Sekolah Tujuan (Luar Sekolah)',
+    'Kantor Camat / Kecamatan',
+    'Aula / Gedung Serbaguna Daerah',
+    'Kantor Kementerian Agama / Instansi Terkait',
+    'Balai Guru Penggerak / LPMP'
+  ];
+}
+

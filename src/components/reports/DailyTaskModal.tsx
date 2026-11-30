@@ -1,8 +1,15 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TaskLog, RoleType, TaskCategory } from '../../types';
-import { TASK_PRESETS, parseTasksCsv, exportTasksToCsv, TaskPresetItem } from '../../data/taskPresets';
-import { getLocalTodayStr, getTaskClassification, isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
+import { parseTasksCsv, exportTasksToCsv, TaskPresetItem } from '../../data/taskPresets';
+import {
+  getLocalTodayStr,
+  getTaskClassification,
+  isExternalOrOtherTask,
+  formatIndonesianDate,
+  getWorkplaceLocationOptions,
+  getExternalLocationOptions
+} from '../../utils/taskClassification';
 import { initialSchoolConfig } from '../../data/initialData';
 import { 
   downloadDailyTaskExcelTemplate, 
@@ -70,7 +77,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     nip: '-',
     jabatan: 'Operator'
   };
-  const rolePresets = TASK_PRESETS[role] || [];
   const currentRoleTupoksi = tupoksiDefinitions[role] || { tupoksiList: [], tugasTambahanList: [] };
 
   const todayStr = getLocalTodayStr();
@@ -92,15 +98,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   const [activeTab, setActiveTab] = useState<'form' | 'import'>(
     initialMode === 'import' ? 'import' : 'form'
   );
-
-  // Sub-mode for Form: 'template' vs 'manual'
-  const [inputMode, setInputMode] = useState<'template' | 'manual'>(
-    initialMode === 'manual' || editingTask ? 'manual' : 'template'
-  );
-
-  // Filter templates by category
-  const [templateCategoryFilter, setTemplateCategoryFilter] = useState<string>('semua');
-  const [templateSearch, setTemplateSearch] = useState<string>('');
 
   const getInitialCategory = (): TaskCategory => {
     if (editingTask) return editingTask.category;
@@ -197,7 +194,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           petugas: editingTask.petugas,
           notes: editingTask.notes || ''
         });
-        setInputMode('manual');
       } else if (initialPreset) {
         setFormData({
           date: todayStr,
@@ -214,8 +210,11 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           petugas: operator.nama,
           notes: initialPreset.notes || ''
         });
-        setInputMode(initialPreset.category === 'dinas_luar' || initialPreset.category === 'tugas_lainnya' ? 'manual' : 'template');
-        setAppliedPresetNotice(initialPreset.title);
+        if (isExternalOrOtherTask(initialPreset.category)) {
+          setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Tugas Lainnya aktif — isi Tanggal, Tempat Lokasi Dinas Luar, Nama Kegiatan, dan Nama Penerima Surat.');
+        } else {
+          setAppliedPresetNotice(initialPreset.title);
+        }
       } else {
         const cat = getInitialCategory();
         setFormData({
@@ -233,7 +232,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           petugas: operator.nama,
           notes: ''
         });
-        setInputMode(initialMode === 'manual' ? 'manual' : 'template');
+        setAppliedPresetNotice(null);
       }
     }
   }, [isOpen, editingTask, initialPreset]);
@@ -254,24 +253,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   // Hidden file inputs
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Filtered Presets
-  const filteredPresets = rolePresets.filter(p => {
-    if (templateCategoryFilter !== 'semua') {
-      if (templateCategoryFilter === 'dinas_luar') {
-        if (p.category !== 'dinas_luar' && p.category !== 'tugas_lainnya') return false;
-      } else if (p.category !== templateCategoryFilter) {
-        return false;
-      }
-    }
-    if (templateSearch.trim()) {
-      const q = templateSearch.toLowerCase();
-      return p.title.toLowerCase().includes(q) || 
-             p.description.toLowerCase().includes(q) || 
-             p.category.toLowerCase().includes(q);
-    }
-    return true;
-  });
 
   // Watermark Stamper Function
   const applyOfficialWatermark = (dataUrl: string): Promise<string> => {
@@ -409,23 +390,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Apply a selected preset
-  const handleApplyPreset = (p: TaskPresetItem) => {
-    setFormData(prev => ({
-      ...prev,
-      category: p.category,
-      taskType: getTaskClassification(role, p.category),
-      title: p.title,
-      description: p.description,
-      location: p.location,
-      volumeUnit: p.volumeUnit,
-      timeStart: p.timeStart,
-      timeEnd: p.timeEnd,
-      notes: p.notes || prev.notes
-    }));
-    setAppliedPresetNotice(p.title);
-  };
-
   // Quick pick from official Tupoksi or Tugas Tambahan list
   const handlePickFromTupoksi = (text: string, type: 'pokok' | 'tambahan') => {
     setFormData(prev => ({
@@ -455,7 +419,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       petugas: operator.nama,
       notes: ''
     });
-    setInputMode('manual');
+    setAppliedPresetNotice(null);
   };
 
   // Handler to add custom service category on the fly
@@ -516,7 +480,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           status: d.status || prev.status
         }));
         setAppliedPresetNotice(`✨ Tugas dinas berhasil dirumuskan secara baku oleh AI!`);
-        setInputMode('manual');
         setShowAiDraftBox(false);
         setAiPromptInput('');
       }
@@ -570,9 +533,11 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     e.preventDefault();
     if (!formData.title.trim()) return;
 
+    const normalizedPetugas = formData.petugas.trim() || operator.nama;
     const payload = isExternalTask
       ? {
           ...formData,
+          petugas: normalizedPetugas,
           taskType: 'tambahan' as const,
           description: '',
           volumeUnit: '',
@@ -581,7 +546,10 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           status: 'selesai' as const,
           notes: ''
         }
-      : formData;
+      : {
+          ...formData,
+          petugas: normalizedPetugas
+        };
 
     if (editingTask) {
       updateTask(editingTask.id, payload);
@@ -685,22 +653,24 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   // Download Sample Template CSV (Full Excel Indonesian Compatibility)
   const handleDownloadSampleCsv = () => {
-    const sampleTasks: any[] = rolePresets.map((p, idx) => ({
-      id: `sample-${idx + 1}`,
-      role,
-      date: todayStr,
-      category: p.category,
-      taskType: getTaskClassification(role, p.category),
-      title: p.title,
-      description: p.description,
-      location: p.location,
-      timeStart: p.timeStart,
-      timeEnd: p.timeEnd,
-      status: 'selesai',
-      volumeUnit: p.volumeUnit,
-      petugas: operator.nama,
-      notes: p.notes || ''
-    }));
+    const sampleTasks: any[] = [
+      {
+        id: 'sample-1',
+        role,
+        date: todayStr,
+        category: getInitialCategory(),
+        taskType: getTaskClassification(role, getInitialCategory()),
+        title: 'Pelaksanaan tugas operasional harian sesuai layanan',
+        description: 'Melaksanakan kegiatan operasional sesuai standar layanan satuan pendidikan.',
+        location: getWorkplaceLocationOptions(role)[0] || 'Lingkungan Sekolah',
+        timeStart: '07:30',
+        timeEnd: '09:00',
+        status: 'selesai',
+        volumeUnit: '1 kegiatan',
+        petugas: operator.nama,
+        notes: ''
+      }
+    ];
 
     const csvContent = exportTasksToCsv(sampleTasks);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -848,19 +818,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     );
   };
 
-  // Helper chip presets for Manual Mode (Comprehensive Field Locations)
-  const tuLocationChips = [
-    'Ruang TU (Meja Kepegawaian)',
-    'Ruang TU (Meja Kesiswaan)',
-    'Ruang TU (Meja BOS/SPJ)',
-    'Ruang Kepala Sekolah',
-    'Ruang Arsip Surat',
-    'Lab Komputer (ANBK)',
-    'Lobi Pelayanan Utama',
-    'Dinas Pendidikan Kota/Kab',
-    'Kantor BKN / BKPSDM',
-    'Gudang Berkas Ijazah'
-  ];
   const tuVolumeChips = [
     '1 berkas dinas',
     '4 berkas ASN',
@@ -874,18 +831,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     '24 arsip digital PDF'
   ];
 
-  const penjagaLocationChips = [
-    'Pintu Gerbang Utama Depan',
-    'Zebra Cross Penyeberangan Jalan',
-    'Pos Keamanan Gerbang',
-    'Selasar Gedung Kelas A-B-C',
-    'Halaman & Lapangan Upacara',
-    'Gardu MCB & Panel Listrik',
-    'Area Parkir Kendaraan Guru/Tamu',
-    'Pagar Keliling Belakang',
-    'Gudang Sarpras Sekolah',
-    'Kantin & Selasar Barat'
-  ];
   const penjagaVolumeChips = [
     '1 sesi buka/tutup gerbang',
     '24 ruang kelas aman terkunci',
@@ -899,18 +844,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     '2 sesi penataan parkir rapi'
   ];
 
-  const serviceLocationChips = [
-    'Toilet Siswa Putra Blok A',
-    'Toilet Siswa Putri Blok B',
-    'Toilet Guru & Tenaga Kependidikan',
-    'Ruang Kepala Sekolah & Tamu',
-    'Ruang Guru & Tata Usaha',
-    'Selasar Koridor Kelas',
-    'Lapangan Upacara & Olahraga',
-    'Ruang UKS & Musholla',
-    'Tempat Pembuangan Sampah (TPS)',
-    'Area Tandon Puncak & Pompa Air'
-  ];
   const serviceVolumeChips = [
     '8 bilik toilet higienis',
     '4 ruang kerja pimpinan & staf',
@@ -924,18 +857,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     '40 meter saluran selokan dibersihkan'
   ];
 
-  const perpusLocationChips = [
-    'Meja Layanan Sirkulasi',
-    'Ruang Pengolahan Koleksi Baru',
-    'Lorong Rak Buku Teks Pelajaran',
-    'Lorong Rak Koleksi Fiksi & Sastra',
-    'Area Baca Lesehan & Pojok GLS',
-    'Display Rekomendasi Buku Lobi',
-    'Ruang Restorasi & Preservasi',
-    'Meja Komputer Katalog OPAC',
-    'Lemari Buku Referensi & Ensiklopedia',
-    'Pojok Literasi Tematik'
-  ];
   const perpusVolumeChips = [
     '80 eksemplar buku teks pelajaran',
     '45 transaksi peminjaman & kembali',
@@ -949,18 +870,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     '6 lembar suket bebas pustaka'
   ];
 
-  const labIpaLocationChips = [
-    'Meja Praktikum Siswa 1-6',
-    'Meja Demonstrasi Guru',
-    'Ruang Preparasi Laboran',
-    'Lemari Alat Optik & Mikroskop',
-    'Lemari Khusus Bahan Kimia B3',
-    'Wastafel & Rak Pengering Alat Gelas',
-    'Dinding APAR & Kotak P3K',
-    'Area Bak Filtrasi Netralisasi Limbah',
-    'Lemari Kit Mekanika & Listrik',
-    'Meja Kalibrasi Neraca Ohaus'
-  ];
   const labIpaVolumeChips = [
     '16 unit mikroskop disterilkan',
     '8 set kit mekanika/optik siap pakai',
@@ -974,11 +883,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     '12 preparat biologi tersimpan rapi'
   ];
 
-  const currentLocationChips = 
-    role === 'TU' ? tuLocationChips : 
-    role === 'PENJAGA' ? penjagaLocationChips : 
-    role === 'SERVICE' ? serviceLocationChips :
-    role === 'PERPUS' ? perpusLocationChips : labIpaLocationChips;
+  const currentLocationChips = getWorkplaceLocationOptions(role);
+  const currentExternalLocationChips = getExternalLocationOptions(schoolConfig.kabupatenKota);
 
   const currentVolumeChips = 
     role === 'TU' ? tuVolumeChips : 
@@ -1022,7 +928,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>Input Tugas (Template & Manual)</span>
+              <span>Input Tugas Harian</span>
             </button>
             <button
               type="button"
@@ -1193,612 +1099,52 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               )}
             </div>
           ) : (
-            /* FORM INPUT TAB: WITH PROMINENT TEMPLATE VS MANUAL TOGGLE */
+            /* FORM INPUT TAB (TANPA DAFTAR TEMPLATE PEKERJAAN) */
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* MODE SELECTOR BANNER */}
-              <div className="p-3 bg-gradient-to-r from-slate-100 via-blue-50 to-indigo-50 border border-blue-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div>
-                  <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Mode Pengisian Tugas:</span>
-                  </span>
-                  <p className="text-[11px] text-slate-500">
-                    {inputMode === 'template' 
-                      ? 'Pilih dari daftar pekerjaan standar dinas (1-klik langsung terisi)' 
-                      : 'Ketik bebas formulir secara manual sesuai kebutuhan lapangan'}
-                  </p>
+              {/* BARIS AKSI CEPAT: DINAS LUAR & KOSONGKAN FORM */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-slate-700">
+                  <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>Isi langsung rincian tugas, nama pelaksana / pembuat surat tugas, dan titik lokasi pelaksanaan.</span>
                 </div>
-
-                <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-blue-200 shadow-2xs self-start sm:self-auto shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setInputMode('template')}
-                    className={`flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-                      inputMode === 'template'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Template Otomatis</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setInputMode('manual')}
-                    className={`flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-bold transition-all ${
-                      inputMode === 'manual'
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <PenTool className="w-3.5 h-3.5" />
-                    <span>Input Manual Bebas</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* TEMPLATE PICKER SECTION (Visible in Template Mode) */}
-              {inputMode === 'template' && (
-                <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2.5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-blue-900 flex items-center gap-1">
-                      <Tag className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Daftar Template Pekerjaan Standar {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga' : role === 'PERPUS' ? 'Perpustakaan' : role === 'LAB_IPA' ? 'Laboratorium IPA' : 'Kebersihan'}:</span>
-                    </label>
-                    <span className="text-[10px] text-blue-700 font-medium">
-                      Tersedia {filteredPresets.length} dari {rolePresets.length} template
-                    </span>
-                  </div>
-
-                  {/* Search box for templates */}
-                  <div className="relative">
-                    <input
-                      type="text"
-                      placeholder="Cari template (contoh: buka pintu, gerbang, patroli, sapras)..."
-                      value={templateSearch}
-                      onChange={(e) => setTemplateSearch(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-white border border-blue-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 shadow-2xs"
-                    />
-                    {templateSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setTemplateSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Template Dropdown */}
-                  <select
-                    onChange={(e) => {
-                      const selected = filteredPresets.find(p => p.title === e.target.value);
-                      if (selected) {
-                        handleApplyPreset(selected);
-                      }
-                    }}
-                    value=""
-                    className="w-full px-3 py-2 text-xs bg-white border border-blue-300 rounded-lg text-slate-900 font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500 shadow-2xs"
-                  >
-                    <option value="" disabled>-- Klik di sini untuk memilih pekerjaan dinas siap pakai --</option>
-                    {filteredPresets.map((p, idx) => (
-                      <option key={idx} value={p.title}>
-                        [{p.category.toUpperCase().replace('_', ' ')}] {p.title}
-                      </option>
-                    ))}
-                    {filteredPresets.length === 0 && (
-                      <option disabled value="">Tidak ada template yang cocok dengan pencarian/filter</option>
-                    )}
-                  </select>
-
-                  {/* Quick-Pill Category Filters */}
-                  <div className="flex items-center gap-1 overflow-x-auto pb-1 text-[11px] pt-1">
-                    <span className="text-[10.5px] font-semibold text-slate-500 shrink-0">Filter:</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isExternalTask && (
                     <button
                       type="button"
-                      onClick={() => setTemplateCategoryFilter('semua')}
-                      className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                        templateCategoryFilter === 'semua'
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                      }`}
+                      onClick={() => {
+                        setFormData(prev => ({
+                          ...prev,
+                          category: 'dinas_luar',
+                          taskType: 'tambahan',
+                          title: '',
+                          description: '',
+                          location: '',
+                          volumeUnit: '',
+                          timeStart: '',
+                          timeEnd: '',
+                          notes: ''
+                        }));
+                        setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Lainnya aktif — isi Tanggal, Tempat Lokasi Dinas Luar, Nama Kegiatan, dan Nama Penerima Surat.');
+                        setDateMode('multi_dates');
+                        setSelectedDates([25, 26]);
+                      }}
+                      className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 text-[11px] font-bold rounded-md border border-amber-300 transition-all flex items-center gap-1 cursor-pointer"
                     >
-                      Semua ({rolePresets.length})
+                      <Briefcase className="w-3 h-3 text-amber-700" />
+                      <span>Dinas Luar / Tugas Lainnya</span>
                     </button>
-
-                    {role === 'PENJAGA' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('keamanan')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'keamanan' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Keamanan & Pintu
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('pengawasan_anak')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'pengawasan_anak' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Pengawasan Siswa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('inspeksi_malam')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'inspeksi_malam' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Ronda Malam
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('protokoler_tamu')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'protokoler_tamu' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Tamu & Parkir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('perbaikan_sapras')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'perbaikan_sapras' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Sapras Ringan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('lingkungan')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'lingkungan' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Lingkungan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('antar_surat')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'antar_surat' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Antar Surat
-                        </button>
-                      </>
-                    )}
-
-                    {role === 'TU' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('kepegawaian')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'kepegawaian' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Kepegawaian
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('siswa')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'siswa' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Kesiswaan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('keuangan_bos')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'keuangan_bos' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Keuangan BOS
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('sapras')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'sapras' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Sapras
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('dapodik')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'dapodik' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Dapodik
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('surat_masuk')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'surat_masuk' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Persuratan
-                        </button>
-                      </>
-                    )}
-
-                    {role === 'SERVICE' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('kebersihan_wc')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'kebersihan_wc' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Toilet & WC
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('kebersihan_kantor')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'kebersihan_kantor' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Ruang Kantor
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('kebersihan_halaman')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'kebersihan_halaman' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Halaman
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('kebersihan_sampah')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'kebersihan_sampah' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Kelola Sampah
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('sanitasi_disinfeksi')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'sanitasi_disinfeksi' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Sanitasi & UKS
-                        </button>
-                      </>
-                    )}
-                    {role === 'PERPUS' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('katalogisasi_buku')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'katalogisasi_buku' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Katalogisasi
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('sirkulasi_peminjaman')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'sirkulasi_peminjaman' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Sirkulasi
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('layanan_literasi')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'layanan_literasi' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Literasi
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('perawatan_buku')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'perawatan_buku' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Perawatan
-                        </button>
-                      </>
-                    )}
-
-                    {role === 'LAB_IPA' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('persiapan_praktikum')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'persiapan_praktikum' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Persiapan Praktikum
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('pemeliharaan_alat')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'pemeliharaan_alat' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Alat Gelas
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('inventaris_bahan')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'inventaris_bahan' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          Reagen Kimia
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTemplateCategoryFilter('k3_laboratorium')}
-                          className={`px-2 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
-                            templateCategoryFilter === 'k3_laboratorium' ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          K3 Lab
-                        </button>
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setTemplateCategoryFilter('dinas_luar')}
-                      className={`px-2 py-0.5 rounded text-[10.5px] font-bold whitespace-nowrap transition-colors ${
-                        templateCategoryFilter === 'dinas_luar'
-                          ? 'bg-amber-600 text-white'
-                          : 'bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100'
-                      }`}
-                    >
-                      📌 Tugas Luar / Lainnya
-                    </button>
-                  </div>
-
-                  {/* 1-Click Popular Template Quick Picks */}
-                  <div className="pt-1.5 border-t border-blue-200/60">
-                    <p className="text-[10px] font-semibold text-slate-500 mb-1.5 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-amber-500" />
-                      <span>Rekomendasi Pekerjaan Cepat (Klik 1x untuk Terapkan):</span>
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {role === 'PENJAGA' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.title.toLowerCase().includes('buka dan tutup'));
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all flex items-center gap-1 shadow-2xs"
-                          >
-                            <span>🚪 Buka & Tutup Pintu Gerbang (SOP Harian)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.title.toLowerCase().includes('membuka pintu gerbang'));
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all flex items-center gap-1"
-                          >
-                            <span>🌅 Buka Pintu Pagi Hari</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.title.toLowerCase().includes('menutup dan mengunci'));
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all flex items-center gap-1"
-                          >
-                            <span>🔒 Tutup Pintu Sore Hari</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.title.toLowerCase().includes('patroli keamanan'));
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all flex items-center gap-1"
-                          >
-                            <span>🛡️ Patroli Malam</span>
-                          </button>
-                        </>
-                      )}
-
-                      {role === 'TU' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'kepegawaian');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
-                          >
-                            📋 Kepegawaian GTK
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'siswa');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            🎓 Kesiswaan & PIP
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'surat_masuk');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            ✉️ Agenda Surat Masuk
-                          </button>
-                        </>
-                      )}
-
-                      {role === 'SERVICE' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'kebersihan_wc');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
-                          >
-                            🚽 Pembersihan Toilet & WC
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'kebersihan_kantor');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            🧹 Pel Lantai & Ruang Kantor
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'kebersihan_sampah');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            🗑️ Angkut Sampah ke TPS
-                          </button>
-                        </>
-                      )}
-
-                      {role === 'PERPUS' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'sirkulasi_peminjaman');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
-                          >
-                            📚 Sirkulasi Buku
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'katalogisasi_buku');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            🏷️ Katalogisasi DDC
-                          </button>
-                        </>
-                      )}
-
-                      {role === 'LAB_IPA' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'persiapan_praktikum');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-blue-100 active:scale-95 text-blue-900 text-[11px] font-semibold rounded-md border border-blue-300 transition-all"
-                          >
-                            🔬 Persiapan Praktikum
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const p = rolePresets.find(x => x.category === 'pemeliharaan_alat');
-                              if (p) handleApplyPreset(p);
-                            }}
-                            className="px-2 py-1 bg-white hover:bg-blue-100 active:scale-95 text-slate-800 text-[11px] font-medium rounded-md border border-slate-200 transition-all"
-                          >
-                            🧪 Cuci Alat Gelas
-                          </button>
-                        </>
-                      )}
-
-                      {/* Universal Tugas Lainnya / Dinas Luar 1-click button */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormData(prev => ({
-                            ...prev,
-                            category: 'dinas_luar',
-                            taskType: 'tambahan',
-                            title: '',
-                            description: '',
-                            location: '',
-                            volumeUnit: '',
-                            timeStart: '',
-                            timeEnd: '',
-                            notes: ''
-                          }));
-                          setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Lainnya aktif — isi Tanggal, Tempat Lokasi, dan Nama Kegiatan.');
-                          setDateMode('multi_dates');
-                          setSelectedDates([25, 26]);
-                        }}
-                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-900 text-[11px] font-bold rounded-md border border-amber-300 transition-all flex items-center gap-1 shadow-2xs"
-                      >
-                        <Briefcase className="w-3 h-3 text-amber-700" />
-                        <span>📌 Tugas Lainnya / Dinas Luar (Tgl / Minggu Khusus)</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* MANUAL MODE HELPER BAR (Visible in Manual Mode) */}
-              {inputMode === 'manual' && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-1.5 text-slate-700">
-                    <Info className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Mode Input Manual Aktif. Anda dapat mengetik judul, keterangan, dan jadwal tugas secara bebas.</span>
-                  </div>
+                  )}
                   <button
                     type="button"
                     onClick={handleResetToManual}
-                    className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-md border border-rose-200 transition-colors shrink-0"
+                    className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-md border border-rose-200 transition-colors cursor-pointer"
                     title="Kosongkan formulir untuk mulai baru"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>Kosongkan Form</span>
                   </button>
                 </div>
-              )}
+              </div>
 
               {/* APPLIED PRESET NOTIFICATION BANNER */}
               {appliedPresetNotice && (
@@ -2043,7 +1389,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               </div>
 
               {isExternalTask ? (
-                /* FORM RINGKAS KHUSUS KEGIATAN DINAS LUAR / TUGAS LAINNYA (Hanya Tanggal, Tempat Lokasi, Nama Kegiatan) */
+                /* FORM RINGKAS KHUSUS KEGIATAN DINAS LUAR / TUGAS LAINNYA (Tanggal, Tempat Lokasi Dinas Luar, Nama Kegiatan, Nama Penerima Surat) */
                 <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-3.5">
                   <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 pb-2">
                     <div className="flex items-center gap-2 text-amber-950 font-bold text-xs">
@@ -2051,22 +1397,46 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                       <span>Kegiatan Dinas Luar / Tugas Lainnya</span>
                     </div>
                     <span className="text-[10px] font-semibold text-amber-800 bg-white px-2 py-0.5 rounded-full border border-amber-200">
-                      Tanggal · Tempat Lokasi · Nama Kegiatan
+                      Tanggal · Lokasi Dinas Luar · Kegiatan · Penerima Surat
                     </span>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      Tempat / Lokasi Kegiatan:
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-800">
+                        Tempat / Lokasi Titik Dinas Luar:
+                      </label>
+                      <span className="text-[10px] text-amber-700 font-medium">Titik Lokasi Dinas Luar</span>
+                    </div>
                     <input
                       type="text"
+                      list="external-location-preset-options"
                       required
                       placeholder="Contoh: SMPN 17 Batang Hari"
                       value={formData.location}
                       onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
                       className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-900"
                     />
+                    <datalist id="external-location-preset-options">
+                      {currentExternalLocationChips.map((chip, idx) => (
+                        <option key={idx} value={chip} />
+                      ))}
+                    </datalist>
+                    <select
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setFormData(prev => ({ ...prev, location: e.target.value }));
+                          e.target.value = '';
+                        }
+                      }}
+                      defaultValue=""
+                      className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-amber-200 rounded-md text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-amber-500"
+                    >
+                      <option value="" disabled>-- Pilihan Cepat Titik Tempat Dinas Luar --</option>
+                      {currentExternalLocationChips.map((chip, idx) => (
+                        <option key={idx} value={chip}>📍 {chip}</option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
@@ -2083,6 +1453,29 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     />
                   </div>
 
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-800">
+                        Nama Penerima Surat / Yang Melaksanakan Dinas Luar:
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, petugas: operator.nama }))}
+                        className="text-[10px] font-semibold text-amber-800 hover:underline cursor-pointer"
+                      >
+                        Isi Nama Akun ({operator.nama})
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ketik nama penerima surat tugas / yang melaksanakan dinas luar..."
+                      value={formData.petugas}
+                      onChange={(e) => setFormData(prev => ({ ...prev, petugas: e.target.value }))}
+                      className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
+                    />
+                  </div>
+
                   <div className="p-2.5 bg-white border border-amber-200 rounded-lg text-[11px] text-slate-700 space-y-0.5">
                     <span className="block text-[10px] font-bold uppercase text-amber-800">
                       Pratinjau Tampilan di Jurnal & Lapor Bulanan:
@@ -2094,6 +1487,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                       lokasi {formData.location.trim() || '...'}
                       {' · '}
                       kegiatan {formData.title.trim() || '...'}
+                      {' · '}
+                      penerima/pelaksana: {formData.petugas.trim() || operator.nama}
                     </p>
                   </div>
                 </div>
@@ -2179,19 +1574,44 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     )}
                   </div>
 
-                  {/* Judul Kegiatan */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Judul Kegiatan Tugas Harian:
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ketik judul kegiatan atau pilih dari template..."
-                      value={formData.title}
-                      onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
-                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"
-                    />
+                  {/* Nama Pelaksana / Pembuat Surat Tugas & Judul Kegiatan */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Nama Pelaksana / Pembuat Surat Tugas:
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setFormData(prev => ({ ...prev, petugas: operator.nama }))}
+                          className="text-[10px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Akun Aktif
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ketik nama pelaksana atau pembuat surat..."
+                        value={formData.petugas}
+                        onChange={(e) => setFormData(prev => ({ ...prev, petugas: e.target.value }))}
+                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Judul Kegiatan Tugas Harian:
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ketik judul kegiatan atau surat tugas..."
+                        value={formData.title}
+                        onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
+                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold text-slate-900"
+                      />
+                    </div>
                   </div>
 
                   {/* Uraian Rincian Pekerjaan */}
@@ -2235,15 +1655,15 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-xs font-semibold text-slate-700">
-                          Lokasi / Titik Pelaksanaan:
+                          Lokasi / Titik Pelaksanaan (Tempat Kerja):
                         </label>
-                        <span className="text-[10px] text-slate-400">Pilihan / Ketik</span>
+                        <span className="text-[10px] text-slate-400">Tempat Kerja</span>
                       </div>
                       <input
                         type="text"
                         list="location-preset-options"
                         required
-                        placeholder="Ketik atau pilih lokasi di lapangan..."
+                        placeholder="Ketik atau pilih lokasi di tempat kerja..."
                         value={formData.location}
                         onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
                         className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
@@ -2265,7 +1685,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                         defaultValue=""
                         className="w-full mt-1.5 px-2 py-1 text-[11px] bg-white border border-slate-200 rounded-md text-slate-600 focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                       >
-                        <option value="" disabled>-- Pilihan Cepat Titik Lokasi Lapangan --</option>
+                        <option value="" disabled>-- Pilihan Cepat Lokasi di Tempat Kerja --</option>
                         {currentLocationChips.map((chip, idx) => (
                           <option key={idx} value={chip}>📍 {chip}</option>
                         ))}

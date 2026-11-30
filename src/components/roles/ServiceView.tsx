@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
-import { TASK_PRESETS, TaskPresetItem } from '../../data/taskPresets';
+import { TaskPresetItem } from '../../data/taskPresets';
 import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
 import { 
   Sparkles, 
@@ -24,7 +24,6 @@ import {
   Trees,
   Flower2,
   Camera,
-  PenTool,
   X,
   Briefcase
 } from 'lucide-react';
@@ -112,10 +111,17 @@ export const ServiceView: React.FC = () => {
   };
 
   const handleOpenTugasLainnya = () => {
-    const preset = TASK_PRESETS['SERVICE']?.find(p => p.category === 'dinas_luar') ||
-      TASK_PRESETS['SERVICE']?.find(p => p.category === 'tugas_lainnya') || null;
     setEditingTask(null);
-    setSelectedPreset(preset);
+    setSelectedPreset({
+      category: 'dinas_luar',
+      title: '',
+      description: '',
+      location: '',
+      volumeUnit: '',
+      timeStart: '',
+      timeEnd: '',
+      notes: '',
+    });
     setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
@@ -134,16 +140,16 @@ export const ServiceView: React.FC = () => {
           </p>
         </div>
 
-        {/* Dual Action Buttons */}
+        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => handleAddNewWithMode('template')}
+            onClick={() => handleAddNewWithMode('manual')}
             className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
-            title="Pilih template tugas otomatis"
+            title="Catat jurnal tugas harian layanan kebersihan"
           >
-            <Sparkles className="w-4 h-4 text-emerald-200" />
-            <span>Template Otomatis (1-Klik)</span>
+            <Plus className="w-4 h-4" />
+            <span>Tambah Tugas Harian</span>
           </button>
 
           <button
@@ -154,16 +160,6 @@ export const ServiceView: React.FC = () => {
           >
             <Briefcase className="w-4 h-4" />
             <span>Tugas Lainnya / Dinas Luar</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleAddNewWithMode('manual')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-xs sm:text-sm font-semibold rounded-lg transition-all border border-slate-700 shadow-sm cursor-pointer"
-            title="Input manual bebas"
-          >
-            <PenTool className="w-4 h-4 text-amber-300" />
-            <span>Input Manual Bebas</span>
           </button>
         </div>
       </div>
@@ -416,17 +412,10 @@ export const ServiceView: React.FC = () => {
             <div className="mt-3 flex items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => handleAddNewWithMode('template')}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs"
-              >
-                + Pilih Template Tugas
-              </button>
-              <button
-                type="button"
                 onClick={() => handleAddNewWithMode('manual')}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg border border-slate-200"
+                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs cursor-pointer"
               >
-                + Input Manual Bebas
+                + Catat Tugas Harian
               </button>
             </div>
           </div>
@@ -466,6 +455,11 @@ export const ServiceView: React.FC = () => {
                         <h4 className="text-sm font-bold text-slate-900">
                           {task.title}
                         </h4>
+                        {task.petugas && (
+                          <p className="text-[11px] font-medium text-amber-900">
+                            Penerima Surat / Yang Dinas Luar: <span className="font-bold">{task.petugas}</span>
+                          </p>
+                        )}
                         {task.photoUrl && (
                           <div className="pt-1">
                             <button
@@ -514,8 +508,8 @@ export const ServiceView: React.FC = () => {
                           <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
                             Volume: {task.volumeUnit}
                           </span>
-                          <span className="text-slate-500">
-                            Petugas: {task.petugas}
+                          <span className="text-slate-600 font-medium">
+                            Pelaksana / Pembuat Surat: {task.petugas}
                           </span>
                           {task.notes && (
                             <span className="italic text-slate-500">

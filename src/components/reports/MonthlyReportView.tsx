@@ -1789,6 +1789,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                 <th className="py-2.5 px-3 w-24">Tanggal</th>
                 <th className="py-2.5 px-3 w-32">Klasifikasi Tugas</th>
                 <th className="py-2.5 px-3">Uraian Pekerjaan / Kegiatan Kedinasan</th>
+                <th className="py-2.5 px-3">Pelaksana / Penerima Surat</th>
                 <th className="py-2.5 px-3">Lokasi</th>
                 <th className="py-2.5 px-3 text-center whitespace-nowrap">Waktu</th>
                 <th className="py-2.5 px-3">Volume</th>
@@ -1798,7 +1799,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredDisplayTasks.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 px-4 text-center">
+                  <td colSpan={9} className="py-8 px-4 text-center">
                     <div className="max-w-lg mx-auto space-y-3">
                       <p className="text-slate-600 font-semibold text-xs">
                         Belum ada catatan tugas harian operasional yang terdaftar untuk periode Bulan {MONTH_NAMES[selectedMonth - 1]} {selectedYear}.
@@ -1870,6 +1871,14 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                           <span className="text-[10px] text-blue-600 font-semibold inline-block mt-0.5">📷 Lampiran foto bukti tersedia</span>
                         )}
                       </td>
+                      <td className="py-2.5 px-3 text-slate-800 font-medium">
+                        <span className="block">{t.petugas || '-'}</span>
+                        {t.petugas && (
+                          <span className={`text-[10px] font-semibold ${isExternal ? 'text-amber-700' : 'text-slate-500'}`}>
+                            {isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3 text-slate-700 font-medium">{t.location || '-'}</td>
                       <td className="py-2.5 px-3 text-center text-slate-600 whitespace-nowrap font-mono text-[11px]">
                         {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd} WIB`}
@@ -1902,7 +1911,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                   <td className="py-2.5 px-3 text-xs">
                     <span className="text-blue-900">{tupoksiTasks.length} Pokok</span> · <span className="text-amber-900">{tambahanTasks.length} Tambahan</span>
                   </td>
-                  <td colSpan={4} className="py-2.5 px-3 text-xs">
+                  <td colSpan={5} className="py-2.5 px-3 text-xs">
                     Rekapitulasi {monthTasks.length} Catatan Tugas Harian Terlaksana ({completedCount} tuntas)
                   </td>
                   <td className="py-2.5 px-3 text-center text-xs text-emerald-700">

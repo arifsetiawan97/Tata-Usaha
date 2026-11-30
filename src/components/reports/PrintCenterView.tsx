@@ -1289,6 +1289,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                             Uraian Tugas / Kegiatan
                           </th>
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
+                            Pelaksana / Penerima Surat
+                          </th>
+                          <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
                             Klasifikasi
                           </th>
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
@@ -1307,33 +1310,40 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                             task.taskType,
                             customCategories
                           );
+                          const isExternal = isExternalOrOtherTask(task.category);
                           return (
                             <tr key={task.id} className="hover:bg-slate-50/70">
                               <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
                                 {idx + 1}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
-                                {formatDateShort(task.date)}
+                                {isExternal ? formatIndonesianDate(task.date) : formatDateShort(task.date)}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 <p className="font-semibold text-slate-900 print:text-black">
                                   {task.title}
                                 </p>
-                                {task.description && (
+                                {!isExternal && task.description && (
                                   <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
                                     {task.description}
                                   </p>
                                 )}
                               </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                <span className="font-medium text-slate-900 print:text-black">
+                                  {task.petugas || '-'}
+                                </span>
+                              </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5 whitespace-nowrap">
-                                {cls === 'pokok' ? 'Tugas Pokok' : 'Tugas Tambahan'} (
-                                {getCategoryLabel(task.category, effectiveRole)})
+                                {isExternal
+                                  ? 'Dinas Luar / Lainnya'
+                                  : `${cls === 'pokok' ? 'Tugas Pokok' : 'Tugas Tambahan'} (${getCategoryLabel(task.category, effectiveRole)})`}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 {task.location || '-'}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-semibold whitespace-nowrap">
-                                {formatStatusLabel(task.status)}
+                                {isExternal ? '-' : formatStatusLabel(task.status)}
                               </td>
                             </tr>
                           );
@@ -1476,6 +1486,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                             Kategori &amp; Uraian Kegiatan
                           </th>
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
+                            Pelaksana / Penerima Surat
+                          </th>
+                          <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
                             Lokasi
                           </th>
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-center">
@@ -1513,6 +1526,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                                     {task.description}
                                   </p>
                                 )}
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-medium">
+                                {task.petugas || '-'}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 {task.location || '-'}
