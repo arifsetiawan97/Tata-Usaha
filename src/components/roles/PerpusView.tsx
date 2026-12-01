@@ -27,7 +27,6 @@ import {
   Edit, 
   Tag, 
   BookCopy, 
-  Users, 
   ZoomIn, 
   X, 
   Briefcase
@@ -38,11 +37,7 @@ export const PerpusView: React.FC = () => {
     tasks, 
     deleteTask, 
     deleteMultipleTasks,
-    inventories, 
-    setRoleSubTab, 
-    libraryBooks, 
-    libraryMembers,
-    libraryMemberStats 
+    inventories
   } = useApp();
   const [activeCategory, setActiveCategory] = useState<string>('semua');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -184,75 +179,6 @@ export const PerpusView: React.FC = () => {
             <Briefcase className="w-4 h-4" />
             <span>Tugas Lainnya / Dinas Luar</span>
           </button>
-        </div>
-      </div>
-
-      {/* QUICK ACCESS TO BOOK INVENTORY & LIBRARY MEMBERS */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Card 1: Inventaris Buku & Pengadaan Bulanan */}
-        <div className="bg-gradient-to-br from-emerald-900 to-teal-950 text-white p-5 rounded-2xl shadow-sm border border-emerald-800/40 relative overflow-hidden flex flex-col justify-between">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                Inventarisasi Koleksi
-              </span>
-              <BookOpen className="w-5 h-5 text-emerald-400" />
-            </div>
-            <h3 className="font-bold text-base text-white">
-              Pendataan Buku & Pengadaan Bulanan
-            </h3>
-            <p className="text-xs text-emerald-100/70 leading-relaxed">
-              Pemisah buku masuk tiap bulan, tracking buku baru yang dibeli sekolah, template 1-klik, dan cetak Berita Acara resmi.
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-emerald-800/60 flex items-center justify-between">
-            <span className="text-xs text-emerald-200 font-semibold">
-              {libraryBooks?.length || 0} judul terdaftar
-            </span>
-            <button
-              type="button"
-              onClick={() => setRoleSubTab('PERPUS', 'buku')}
-              className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-bold rounded-xl text-xs transition shadow-sm cursor-pointer"
-            >
-              Buka Inventaris Buku &rarr;
-            </button>
-          </div>
-        </div>
-
-        {/* Card 2: Jumlah Anggota Perpustakaan */}
-        <div className="bg-gradient-to-br from-blue-900 to-indigo-950 text-white p-5 rounded-2xl shadow-sm border border-blue-800/40 relative overflow-hidden flex flex-col justify-between">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                Data Pemustaka
-              </span>
-              <Users className="w-5 h-5 text-blue-400" />
-            </div>
-            <h3 className="font-bold text-base text-white">
-              Jumlah Anggota Perpustakaan
-            </h3>
-            <p className="text-xs text-blue-100/70 leading-relaxed">
-              Pendataan terpisah pemustaka: Guru ({Math.max(libraryMemberStats?.guruPendidik || 0, libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'GURU').length)}), Staff ({Math.max(libraryMemberStats?.staffTendik || 0, libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'STAFF').length)}), dan Siswa ({Math.max((libraryMemberStats?.siswaLaki || 0) + (libraryMemberStats?.siswaPerempuan || 0), libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'SISWA').length)}), dilengkapi cetak kartu anggota.
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-blue-800/60 flex items-center justify-between">
-            <span className="text-xs text-blue-200 font-semibold">
-              Total {
-                Math.max(libraryMemberStats?.guruPendidik || 0, libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'GURU').length) +
-                Math.max(libraryMemberStats?.staffTendik || 0, libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'STAFF').length) +
-                Math.max((libraryMemberStats?.siswaLaki || 0) + (libraryMemberStats?.siswaPerempuan || 0), libraryMembers.filter(m => String(m.tipeAnggota).toUpperCase() === 'SISWA').length)
-              } anggota
-            </span>
-            <button
-              type="button"
-              onClick={() => setRoleSubTab('PERPUS', 'anggota')}
-              className="px-3.5 py-1.5 bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-slate-950 font-bold rounded-xl text-xs transition shadow-sm cursor-pointer"
-            >
-              Kelola Anggota &rarr;
-            </button>
-          </div>
         </div>
       </div>
 

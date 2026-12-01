@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { TaskLog, RoleType, TaskCategory } from '../../types';
-import { parseTasksCsv, exportTasksToCsv, TaskPresetItem } from '../../data/taskPresets';
+import { TaskPresetItem } from '../../data/taskPresets';
 import {
   getLocalTodayStr,
   getTaskClassification,
@@ -12,20 +12,13 @@ import {
 } from '../../utils/taskClassification';
 import { initialSchoolConfig } from '../../data/initialData';
 import { 
-  downloadDailyTaskExcelTemplate, 
-  parseDailyTaskExcelFile 
-} from '../../utils/excelHelper';
-import { 
   X, 
   Upload, 
   Check, 
-  Download, 
-  FileSpreadsheet, 
   Sparkles,
   Camera,
   Smartphone,
   Image as ImageIcon,
-  PenTool,
   RotateCcw,
   ZoomIn,
   AlertCircle,
@@ -50,7 +43,7 @@ interface DailyTaskModalProps {
   onClose: () => void;
   role: RoleType;
   editingTask?: TaskLog | null;
-  initialMode?: 'template' | 'manual' | 'import';
+  initialMode?: 'template' | 'manual';
   initialPreset?: TaskPresetItem | null;
 }
 
@@ -93,11 +86,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   const [aiPromptInput, setAiPromptInput] = useState('');
   const [isDraftingAi, setIsDraftingAi] = useState(false);
   const [isGeneratingAiDescription, setIsGeneratingAiDescription] = useState(false);
-
-  // Primary tab: form vs import
-  const [activeTab, setActiveTab] = useState<'form' | 'import'>(
-    initialMode === 'import' ? 'import' : 'form'
-  );
 
   const getInitialCategory = (): TaskCategory => {
     if (editingTask) return editingTask.category;
@@ -276,10 +264,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   const [applyWatermark, setApplyWatermark] = useState<boolean>(true);
   const [isPhotoZoomed, setIsPhotoZoomed] = useState<boolean>(false);
-  const [importStatus, setImportStatus] = useState<string>('');
-  const [parsedExcelTasks, setParsedExcelTasks] = useState<Omit<TaskLog, 'id'>[]>([]);
-  const [isParsingExcel, setIsParsingExcel] = useState(false);
-  const [excelFileName, setExcelFileName] = useState('');
 
   // Live Camera state
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState<boolean>(false);
@@ -632,108 +616,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     onClose();
   };
 
-  // Download Native Microsoft Excel (.xlsx) Template with Columns & Guide
-  const handleDownloadExcelTemplate = () => {
-    downloadDailyTaskExcelTemplate(role);
-  };
-
-  // Handle Excel (.xlsx, .xls, .csv) File Upload & Auto-Parsing for Tasks
-  const handleExcelFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      setIsParsingExcel(true);
-      setExcelFileName(file.name);
-      setImportStatus(`Membaca dan memetakan kolom dari ${file.name}...`);
-
-      const parsed = await parseDailyTaskExcelFile(file, role);
-      if (parsed.length > 0) {
-        setParsedExcelTasks(parsed);
-        setImportStatus(`Berhasil membaca ${parsed.length} tugas harian dari berkas "${file.name}". Periksa pratinjau di bawah dan klik "Simpan & Masukkan ke Jurnal Tugas".`);
-      } else {
-        setParsedExcelTasks([]);
-        setImportStatus('Tidak ada data tugas valid yang ditemukan pada berkas Excel.');
-      }
-    } catch (err) {
-      console.error('Error parsing task excel:', err);
-      setImportStatus('Format berkas tidak valid. Pastikan format .xlsx, .xls, atau .csv');
-    } finally {
-      setIsParsingExcel(false);
-      e.target.value = '';
-    }
-  };
-
-  // Commit Parsed Excel Tasks
-  const handleCommitParsedExcelTasks = () => {
-    if (parsedExcelTasks.length === 0) return;
-    importTasks(parsedExcelTasks);
-    setImportStatus(`Sukses mengimpor ${parsedExcelTasks.length} tugas ke jurnal harian!`);
-    setTimeout(() => {
-      onClose();
-      setParsedExcelTasks([]);
-      setExcelFileName('');
-      setImportStatus('');
-    }, 1000);
-  };
-
-  // CSV Import
-  const handleCsvImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const content = event.target?.result as string;
-          const parsed = parseTasksCsv(content, role);
-          if (parsed.length > 0) {
-            importTasks(parsed);
-            setImportStatus(`Berhasil mengimpor ${parsed.length} tugas ke daftar harian!`);
-            setTimeout(() => {
-              onClose();
-            }, 1200);
-          } else {
-            setImportStatus('Tidak ada data valid yang ditemukan pada berkas CSV.');
-          }
-        } catch (err) {
-          setImportStatus('Format berkas CSV tidak sesuai.');
-        }
-      };
-      reader.readAsText(file);
-    }
-  };
-
-  // Download Sample Template CSV (Full Excel Indonesian Compatibility)
-  const handleDownloadSampleCsv = () => {
-    const sampleTasks: any[] = [
-      {
-        id: 'sample-1',
-        role,
-        date: todayStr,
-        category: getInitialCategory(),
-        taskType: getTaskClassification(role, getInitialCategory()),
-        title: 'Pelaksanaan tugas operasional harian sesuai layanan',
-        description: 'Melaksanakan kegiatan operasional sesuai standar layanan satuan pendidikan.',
-        location: getWorkplaceLocationOptions(role)[0] || 'Lingkungan Sekolah',
-        timeStart: '07:30',
-        timeEnd: '09:00',
-        status: 'selesai',
-        volumeUnit: '1 kegiatan',
-        petugas: operator.nama,
-        notes: ''
-      }
-    ];
-
-    const csvContent = exportTasksToCsv(sampleTasks);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Template_Impor_Tugas_Harian_Excel_${role.toLowerCase()}_${todayStr}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
   // Render Category Select Options (All expanded categories + ready-to-use additional tasks)
   const renderCategoryOptions = () => {
     const roleCustomCats = customCategories.filter(c => c.role === role);
@@ -969,190 +851,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           </button>
         </div>
 
-        {/* Tab switch: Form Input vs CSV Import */}
-        {!editingTask && (
-          <div className="flex border-b border-slate-200 px-4 sm:px-6 pt-2 gap-3 text-xs bg-slate-50/70 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('form')}
-              className={`pb-2 px-2 font-bold transition-colors border-b-2 flex items-center gap-1.5 ${
-                activeTab === 'form' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span>Input Tugas Harian</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('import')}
-              className={`pb-2 px-2 font-bold transition-colors border-b-2 flex items-center gap-1.5 ${
-                activeTab === 'import' ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Impor Berkas CSV / Excel</span>
-            </button>
-          </div>
-        )}
-
         {/* CONTENT CONTAINER */}
         <div className="overflow-y-auto p-4 sm:p-6 space-y-4">
-          {/* Excel / CSV Import Tab */}
-          {activeTab === 'import' && !editingTask ? (
-            <div className="space-y-4 text-xs">
-              {/* Template Download Box */}
-              <div className="p-4 bg-emerald-50/80 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 text-emerald-950 font-bold text-xs sm:text-sm">
-                    <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-                    <span>Format Templat Excel Resmi Tugas Harian ({role})</span>
-                  </div>
-                  <p className="text-emerald-800 text-[11px] leading-relaxed">
-                    Unduh format Microsoft Excel resmi yang sudah dilengkapi kolom-kolom: Tanggal, Waktu, Judul Kegiatan, Uraian Rincian Pekerjaan, Lokasi, Volume Satuan, Kategori, dan Petunjuk.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleDownloadExcelTemplate}
-                    className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition-colors shadow-xs cursor-pointer whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Unduh Templat Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadSampleCsv}
-                    className="flex items-center gap-1 px-3 py-2 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>CSV</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Upload Dropzone */}
-              <div className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-6 text-center bg-slate-50/60 transition-colors">
-                <FileSpreadsheet className="w-9 h-9 text-blue-600 mx-auto mb-2 opacity-90" />
-                <p className="text-sm font-bold text-slate-800">Unggah Berkas Excel Tugas Harian (.xlsx / .xls / .csv)</p>
-                <p className="text-[11px] text-slate-500 mt-0.5 mb-3">Kolom otomatis dipetakan ke formulir jurnal tugas operasional</p>
-                
-                <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs">
-                  <Upload className="w-4 h-4" />
-                  <span>{isParsingExcel ? 'Membaca Berkas Excel...' : 'Pilih Berkas Excel / CSV'}</span>
-                  <input 
-                    type="file" 
-                    accept=".xlsx, .xls, .csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel" 
-                    onChange={handleExcelFileUpload} 
-                    className="hidden" 
-                  />
-                </label>
-                {excelFileName && (
-                  <p className="text-[11px] text-slate-600 mt-2 font-mono">
-                    Berkas aktif: <strong>{excelFileName}</strong>
-                  </p>
-                )}
-              </div>
-
-              {/* Status Message */}
-              {importStatus && (
-                <div className={`p-3 rounded-lg text-xs font-semibold border flex items-center gap-2 ${
-                  importStatus.includes('Sukses') || importStatus.includes('Berhasil')
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-blue-50 border-blue-200 text-blue-900'
-                }`}>
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{importStatus}</span>
-                </div>
-              )}
-
-              {/* Parsed Excel Tasks Preview */}
-              {parsedExcelTasks.length > 0 && (
-                <div className="space-y-2 border border-blue-200 rounded-xl p-3 bg-blue-50/30">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
-                      <Check className="w-4 h-4 text-blue-700" />
-                      Pratinjau Data ({parsedExcelTasks.length} tugas terbaca dari Excel):
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      Tugas Pokok: {parsedExcelTasks.filter(t => t.taskType === 'pokok').length} · 
-                      Tugas Tambahan: {parsedExcelTasks.filter(t => t.taskType === 'tambahan').length}
-                    </span>
-                  </div>
-
-                  <div className="max-h-56 overflow-y-auto border border-slate-200 rounded-lg bg-white shadow-2xs">
-                    <table className="w-full text-left text-[11px] divide-y divide-slate-100">
-                      <thead className="bg-slate-50 sticky top-0 text-slate-700 font-bold">
-                        <tr>
-                          <th className="py-2 px-2.5 text-center w-8">No</th>
-                          <th className="py-2 px-2.5">Tanggal & Waktu</th>
-                          <th className="py-2 px-2.5">Judul Kegiatan</th>
-                          <th className="py-2 px-2.5">Lokasi</th>
-                          <th className="py-2 px-2.5">Volume</th>
-                          <th className="py-2 px-2.5 text-center">Jenis</th>
-                          <th className="py-2 px-2.5 text-center">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {parsedExcelTasks.map((t, idx) => {
-                          const isExt = isExternalOrOtherTask(t.category);
-                          return (
-                            <tr key={idx} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 px-2.5 text-center text-slate-400">{idx + 1}</td>
-                              <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[10px]">
-                                {isExt ? formatIndonesianDate(t.date) : (
-                                  <>
-                                    {t.date}<br/>{t.timeStart} - {t.timeEnd}
-                                  </>
-                                )}
-                              </td>
-                              <td className="py-1.5 px-2.5 font-bold text-slate-900">
-                                {t.title}
-                                {!isExt && t.description && (
-                                  <div className="text-[10px] text-slate-500 font-normal line-clamp-1">{t.description}</div>
-                                )}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-slate-600">{t.location}</td>
-                              <td className="py-1.5 px-2.5 text-slate-700 font-semibold">{isExt ? '-' : t.volumeUnit}</td>
-                              <td className="py-1.5 px-2.5 text-center">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  isExt
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : t.taskType === 'pokok'
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}>
-                                  {isExt ? 'Dinas Luar' : t.taskType === 'pokok' ? 'Pokok' : 'Tambahan'}
-                                </span>
-                              </td>
-                              <td className="py-1.5 px-2.5 text-center">
-                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                  {isExt ? '-' : t.status}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={handleCommitParsedExcelTasks}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>Simpan & Masukkan ke Jurnal Tugas ({parsedExcelTasks.length} Kegiatan)</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            /* FORM INPUT TAB (TANPA DAFTAR TEMPLATE PEKERJAAN) */
-            <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
               {/* BARIS AKSI CEPAT: DINAS LUAR & KOSONGKAN FORM */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-1.5 text-slate-700">
@@ -2102,7 +1803,6 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 </button>
               </div>
             </form>
-          )}
         </div>
       </div>
 

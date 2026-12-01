@@ -35,12 +35,11 @@ import {
   Database,
   Briefcase,
   Camera,
-  X,
-  ScrollText
+  X
 } from 'lucide-react';
 
 export const TUView: React.FC = () => {
-  const { tasks, deleteTask, deleteMultipleTasks, inventories, setRoleSubTab } = useApp();
+  const { tasks, deleteTask, deleteMultipleTasks, inventories } = useApp();
   const [activeCategory, setActiveCategory] = useState<string>('semua');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
@@ -165,16 +164,6 @@ export const TUView: React.FC = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setRoleSubTab('TU', 'berita_acara')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-            title="Buat Berita Acara & Surat Resmi TU (Surat Pengantar Berobat, Rapat Sekolah & Orang Tua, Kelulusan, BAST, dll.)"
-          >
-            <ScrollText className="w-4 h-4" />
-            <span>Berita Acara &amp; Surat TU</span>
-          </button>
-
           <button
             type="button"
             onClick={() => handleAddNewWithMode('manual')}
