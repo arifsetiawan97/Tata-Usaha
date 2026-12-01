@@ -847,7 +847,8 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
                     </td>
                     <td>
                       <b>${t.title}</b>
-                      ${t.petugas ? `<br><small style="color: ${isExternal ? '#92400e' : '#334155'};">${isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}: <b>${t.petugas}</b></small>` : ''}
+                      ${(t.jenisSurat || t.penerimaSurat) ? `<br><small style="color: #1e3a8a; font-weight: bold;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</small>` : ''}
+                      ${t.petugas ? `<br><small style="color: ${isExternal ? '#92400e' : '#334155'};">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></small>` : ''}
                       ${!isExternal && t.description ? `<br><small style="color: #475569;">${t.description}</small>` : ''}
                       ${!isExternal && t.notes ? `<br><small style="color: #64748b; font-style: italic;">Ket: ${t.notes}</small>` : ''}
                     </td>

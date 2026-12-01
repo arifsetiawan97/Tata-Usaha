@@ -127,7 +127,21 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     volumeUnit: editingTask ? editingTask.volumeUnit : initialPreset ? initialPreset.volumeUnit : '',
     photoUrl: editingTask?.photoUrl || '',
     petugas: editingTask ? editingTask.petugas : operator.nama,
+    jenisSurat: editingTask?.jenisSurat || '',
+    penerimaSurat: editingTask?.penerimaSurat || '',
     notes: editingTask?.notes || initialPreset?.notes || ''
+  });
+
+  const [jenisSuratChoice, setJenisSuratChoice] = useState<'' | 'Surat Tugas' | 'Surat Izin' | 'Surat Lainnya'>(() => {
+    const val = editingTask?.jenisSurat?.trim() || '';
+    if (!val) return '';
+    if (val === 'Surat Tugas' || val === 'Surat Izin') return val;
+    return 'Surat Lainnya';
+  });
+  const [customJenisSurat, setCustomJenisSurat] = useState<string>(() => {
+    const val = editingTask?.jenisSurat?.trim() || '';
+    if (!val || val === 'Surat Tugas' || val === 'Surat Izin' || val === 'Surat Lainnya') return '';
+    return val;
   });
 
   const [appliedPresetNotice, setAppliedPresetNotice] = useState<string | null>(null);
@@ -179,6 +193,19 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       setSelectedWeekDays([1, 2, 3, 4, 5]);
 
       if (editingTask) {
+        const existingLetter = editingTask.jenisSurat?.trim() || '';
+        setJenisSuratChoice(
+          !existingLetter
+            ? ''
+            : existingLetter === 'Surat Tugas' || existingLetter === 'Surat Izin'
+            ? existingLetter
+            : 'Surat Lainnya'
+        );
+        setCustomJenisSurat(
+          !existingLetter || existingLetter === 'Surat Tugas' || existingLetter === 'Surat Izin' || existingLetter === 'Surat Lainnya'
+            ? ''
+            : existingLetter
+        );
         setFormData({
           date: editingTask.date,
           category: editingTask.category,
@@ -192,9 +219,13 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           volumeUnit: editingTask.volumeUnit,
           photoUrl: editingTask.photoUrl || '',
           petugas: editingTask.petugas,
+          jenisSurat: existingLetter,
+          penerimaSurat: editingTask.penerimaSurat || '',
           notes: editingTask.notes || ''
         });
       } else if (initialPreset) {
+        setJenisSuratChoice('');
+        setCustomJenisSurat('');
         setFormData({
           date: todayStr,
           category: initialPreset.category,
@@ -208,15 +239,19 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           volumeUnit: initialPreset.volumeUnit,
           photoUrl: '',
           petugas: operator.nama,
+          jenisSurat: '',
+          penerimaSurat: '',
           notes: initialPreset.notes || ''
         });
         if (isExternalOrOtherTask(initialPreset.category)) {
-          setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Tugas Lainnya aktif — isi Tanggal, Tempat Lokasi Dinas Luar, Nama Kegiatan, dan Nama Penerima Surat.');
+          setAppliedPresetNotice('Mode Kegiatan Dinas Luar / Tugas Lainnya aktif — isi Tanggal, Tempat Lokasi Dinas Luar, Nama Kegiatan, Jenis Surat, dan Penerima Surat.');
         } else {
           setAppliedPresetNotice(initialPreset.title);
         }
       } else {
         const cat = getInitialCategory();
+        setJenisSuratChoice('');
+        setCustomJenisSurat('');
         setFormData({
           date: todayStr,
           category: cat,
@@ -230,6 +265,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           volumeUnit: '',
           photoUrl: '',
           petugas: operator.nama,
+          jenisSurat: '',
+          penerimaSurat: '',
           notes: ''
         });
         setAppliedPresetNotice(null);
@@ -396,7 +433,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       ...prev,
       taskType: type,
       title: text,
-      description: prev.description ? prev.description : `Pelaksanaan tugas ${type === 'pokok' ? 'pokok kedinasan' : 'tambahan'}: ${text}`
+      description: role === 'PERPUS' ? '' : (prev.description ? prev.description : `Pelaksanaan tugas ${type === 'pokok' ? 'pokok kedinasan' : 'tambahan'}: ${text}`)
     }));
     setAppliedPresetNotice(`${type === 'pokok' ? 'Tugas Pokok' : 'Tugas Tambahan'}: ${text.substring(0, 45)}...`);
   };
@@ -404,6 +441,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   // Reset form to blank manual state
   const handleResetToManual = () => {
     const cat = getInitialCategory();
+    setJenisSuratChoice('');
+    setCustomJenisSurat('');
     setFormData({
       date: todayStr,
       category: cat,
@@ -417,6 +456,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       volumeUnit: '',
       photoUrl: '',
       petugas: operator.nama,
+      jenisSurat: '',
+      penerimaSurat: '',
       notes: ''
     });
     setAppliedPresetNotice(null);
@@ -470,7 +511,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         setFormData(prev => ({
           ...prev,
           title: d.title || prev.title,
-          description: d.description || prev.description,
+          description: role === 'PERPUS' ? '' : (d.description || prev.description),
           location: d.location || prev.location,
           volumeUnit: d.volumeUnit || prev.volumeUnit,
           timeStart: d.timeStart || prev.timeStart,
@@ -534,10 +575,18 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     if (!formData.title.trim()) return;
 
     const normalizedPetugas = formData.petugas.trim() || operator.nama;
+    const resolvedJenisSurat =
+      jenisSuratChoice === 'Surat Lainnya'
+        ? (customJenisSurat.trim() || 'Surat Lainnya')
+        : jenisSuratChoice;
+    const resolvedPenerimaSurat = formData.penerimaSurat.trim();
+
     const payload = isExternalTask
       ? {
           ...formData,
           petugas: normalizedPetugas,
+          jenisSurat: resolvedJenisSurat,
+          penerimaSurat: resolvedPenerimaSurat,
           taskType: 'tambahan' as const,
           description: '',
           volumeUnit: '',
@@ -548,7 +597,10 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         }
       : {
           ...formData,
-          petugas: normalizedPetugas
+          description: role === 'PERPUS' ? '' : formData.description,
+          petugas: normalizedPetugas,
+          jenisSurat: resolvedJenisSurat,
+          penerimaSurat: resolvedPenerimaSurat
         };
 
     if (editingTask) {
@@ -1453,10 +1505,49 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     />
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/90 border border-amber-200 rounded-lg p-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-800 mb-1">
+                        Jenis Surat (Opsional):
+                      </label>
+                      <select
+                        value={jenisSuratChoice}
+                        onChange={(e) => setJenisSuratChoice(e.target.value as '' | 'Surat Tugas' | 'Surat Izin' | 'Surat Lainnya')}
+                        className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
+                      >
+                        <option value="">-- Tidak Membuat Surat --</option>
+                        <option value="Surat Tugas">Surat Tugas</option>
+                        <option value="Surat Izin">Surat Izin</option>
+                        <option value="Surat Lainnya">Surat Lainnya (Ketik Jenis Surat)</option>
+                      </select>
+                      {jenisSuratChoice === 'Surat Lainnya' && (
+                        <input
+                          type="text"
+                          placeholder="Ketik nama jenis surat lainnya (misal: Surat Keterangan / Undangan)..."
+                          value={customJenisSurat}
+                          onChange={(e) => setCustomJenisSurat(e.target.value)}
+                          className="w-full mt-1.5 px-3 py-1.5 text-xs bg-amber-50/50 border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-900"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-800 mb-1">
+                        Penerima Surat (Atas Nama):
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Zubaidi, S.Ag."
+                        value={formData.penerimaSurat}
+                        onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
+                        className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block text-xs font-semibold text-slate-800">
-                        Nama Penerima Surat / Yang Melaksanakan Dinas Luar:
+                        Nama Pelaksana / Pembuat Surat:
                       </label>
                       <button
                         type="button"
@@ -1469,7 +1560,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     <input
                       type="text"
                       required
-                      placeholder="Ketik nama penerima surat tugas / yang melaksanakan dinas luar..."
+                      placeholder="Ketik nama petugas pelaksana / pembuat surat..."
                       value={formData.petugas}
                       onChange={(e) => setFormData(prev => ({ ...prev, petugas: e.target.value }))}
                       className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
@@ -1487,8 +1578,10 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                       lokasi {formData.location.trim() || '...'}
                       {' · '}
                       kegiatan {formData.title.trim() || '...'}
+                      {jenisSuratChoice ? ` · ${jenisSuratChoice === 'Surat Lainnya' ? (customJenisSurat.trim() || 'Surat Lainnya') : jenisSuratChoice}` : ''}
+                      {formData.penerimaSurat.trim() ? ` (Penerima Surat: ${formData.penerimaSurat.trim()})` : ''}
                       {' · '}
-                      penerima/pelaksana: {formData.petugas.trim() || operator.nama}
+                      pelaksana: {formData.petugas.trim() || operator.nama}
                     </p>
                   </div>
                 </div>
@@ -1614,41 +1707,93 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Uraian Rincian Pekerjaan */}
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-slate-700">
-                        Uraian Rincian Pekerjaan / Langkah Pelaksanaan:
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handleAiGenerateDescription}
-                        disabled={isGeneratingAiDescription}
-                        className="text-[11px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-                        title="Uraian rincian pekerjaan diisi otomatis oleh kecerdasan AI menyesuaikan judul kegiatan tugas harian"
-                      >
-                        {isGeneratingAiDescription ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
-                            <span>Menuliskan rincian...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                            <span>✨ Tulis Rincian Otomatis (AI)</span>
-                          </>
-                        )}
-                      </button>
+                  {/* Pembuatan Surat: Jenis Surat & Penerima Surat */}
+                  <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-indigo-950">
+                        Pembuatan Surat Kedinasan (Opsional)
+                      </span>
+                      <span className="text-[10px] font-medium text-indigo-700">
+                        Surat Tugas · Surat Izin · Surat Lainnya
+                      </span>
                     </div>
-                    <textarea
-                      rows={3}
-                      required
-                      placeholder="Jelaskan langkah kerja, alat/sistem yang digunakan, dan hasil kerja yang dicapai (atau klik '✨ Tulis Rincian Otomatis (AI)' untuk dirumuskan langsung)..."
-                      value={formData.description}
-                      onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed text-slate-800"
-                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Jenis Surat:
+                        </label>
+                        <select
+                          value={jenisSuratChoice}
+                          onChange={(e) => setJenisSuratChoice(e.target.value as '' | 'Surat Tugas' | 'Surat Izin' | 'Surat Lainnya')}
+                          className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-900"
+                        >
+                          <option value="">-- Tidak Ada / Tugas Operasional Biasa --</option>
+                          <option value="Surat Tugas">Surat Tugas</option>
+                          <option value="Surat Izin">Surat Izin</option>
+                          <option value="Surat Lainnya">Surat Lainnya (Isi Nama Surat)</option>
+                        </select>
+                        {jenisSuratChoice === 'Surat Lainnya' && (
+                          <input
+                            type="text"
+                            placeholder="Ketik jenis surat lainnya (misal: Surat Keterangan / Dispensasi)..."
+                            value={customJenisSurat}
+                            onChange={(e) => setCustomJenisSurat(e.target.value)}
+                            className="w-full mt-1.5 px-3 py-1.5 text-xs bg-white border border-indigo-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-medium text-slate-900"
+                          />
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Penerima Surat (Atas Nama):
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Zubaidi, S.Ag."
+                          value={formData.penerimaSurat}
+                          onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
+                          className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-900"
+                        />
+                      </div>
+                    </div>
                   </div>
+
+                  {/* Uraian Rincian Pekerjaan (disembunyikan khusus layanan Perpustakaan) */}
+                  {role !== 'PERPUS' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Uraian Rincian Pekerjaan / Langkah Pelaksanaan:
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleAiGenerateDescription}
+                          disabled={isGeneratingAiDescription}
+                          className="text-[11px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
+                          title="Uraian rincian pekerjaan diisi otomatis oleh kecerdasan AI menyesuaikan judul kegiatan tugas harian"
+                        >
+                          {isGeneratingAiDescription ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                              <span>Menuliskan rincian...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                              <span>✨ Tulis Rincian Otomatis (AI)</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={3}
+                        required
+                        placeholder="Jelaskan langkah kerja, alat/sistem yang digunakan, dan hasil kerja yang dicapai (atau klik '✨ Tulis Rincian Otomatis (AI)' untuk dirumuskan langsung)..."
+                        value={formData.description}
+                        onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+                        className="w-full p-2.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 leading-relaxed text-slate-800"
+                      />
+                    </div>
+                  )}
 
                   {/* Lokasi & Volume Unit */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

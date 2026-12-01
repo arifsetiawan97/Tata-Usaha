@@ -1635,8 +1635,18 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
                 bold: true,
                 size: 19,
                 subtext: isExternal
-                  ? (t.petugas ? `Penerima Surat / Dinas Luar: ${t.petugas}` : undefined)
-                  : [t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : '', t.description, t.notes ? `Ket: ${t.notes}` : ''].filter(Boolean).join(' — ') || undefined
+                  ? [
+                      t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                      t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : '',
+                      t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : ''
+                    ].filter(Boolean).join(' · ') || undefined
+                  : [
+                      t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                      t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : '',
+                      t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : '',
+                      t.description,
+                      t.notes ? `Ket: ${t.notes}` : ''
+                    ].filter(Boolean).join(' — ') || undefined
               }),
               createBodyCell(isExternal ? (t.location || '-') : (t.location || 'Lingkungan Sekolah'), taskWidths[4], { size: 18 }),
               createBodyCell(isExternal ? '-' : `${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`, taskWidths[5], { align: AlignmentType.CENTER, size: 18 }),

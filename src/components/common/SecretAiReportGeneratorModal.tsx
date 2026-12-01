@@ -45,6 +45,8 @@ interface SecretTaskTemplate {
   volumeUnit: string;
   description: string;
   executorName?: string;
+  jenisSurat?: string;
+  penerimaSurat?: string;
   notes?: string;
   // Pengacak Jam: rentang jam mulai & rentang durasi / jam selesai
   startHourMin: string; // e.g. "06:45"
@@ -468,10 +470,10 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
   const [batchDate, setBatchDate] = useState<number>(28);
   const [batchKind, setBatchKind] = useState<'tempat_kerja' | 'dinas_luar'>('tempat_kerja');
   const [batchOverrideDay, setBatchOverrideDay] = useState<boolean>(false);
-  const [batchRows, setBatchRows] = useState<Array<{ title: string; location: string; executorName: string }>>([
-    { title: '', location: '', executorName: '' },
-    { title: '', location: '', executorName: '' },
-    { title: '', location: '', executorName: '' },
+  const [batchRows, setBatchRows] = useState<Array<{ title: string; location: string; executorName: string; jenisSurat: string; penerimaSurat: string }>>([
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
   ]);
 
   const workplaceLocationOptions = useMemo(() => getWorkplaceLocationOptions(targetRole), [targetRole]);
@@ -627,8 +629,10 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
       taskType: isExternalBatch ? 'tambahan' : 'pokok',
       location: row.location.trim() || fallbackLoc,
       volumeUnit: isExternalBatch ? '' : '1 berkas / kegiatan',
-      description: isExternalBatch ? '' : `Pembuatan / pelaksanaan: ${row.title.trim()}`,
+      description: isExternalBatch || targetRole === 'PERPUS' ? '' : `Pembuatan / pelaksanaan: ${row.title.trim()}`,
       executorName: row.executorName.trim() || activeRoleOperatorName,
+      jenisSurat: row.jenisSurat.trim(),
+      penerimaSurat: row.penerimaSurat.trim(),
       notes: '',
       startHourMin: '08:30',
       startHourMax: '09:15',
@@ -643,9 +647,9 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
 
     setTaskTemplates(prev => [...prev, ...created]);
     setBatchRows([
-      { title: '', location: '', executorName: '' },
-      { title: '', location: '', executorName: '' },
-      { title: '', location: '', executorName: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
     ]);
     setShowSameDateBatch(false);
     setModalNotice(null);
@@ -755,6 +759,8 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
           const isExternal = isExternalOrOtherTask(template.category);
 
           const resolvedExecutor = template.executorName?.trim() || petugasName;
+          const resolvedJenisSurat = template.jenisSurat?.trim() || '';
+          const resolvedPenerimaSurat = template.penerimaSurat?.trim() || '';
 
           if (isExternal) {
             newGeneratedTasks.push({
@@ -770,6 +776,8 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
               status: 'selesai',
               volumeUnit: '',
               petugas: resolvedExecutor,
+              jenisSurat: resolvedJenisSurat,
+              penerimaSurat: resolvedPenerimaSurat,
               notes: ''
             });
             return;
@@ -789,13 +797,15 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
             category: template.category as TaskCategory,
             taskType: template.taskType,
             title: template.title,
-            description: template.description,
+            description: targetRole === 'PERPUS' ? '' : template.description,
             location: template.location,
             timeStart,
             timeEnd,
             status: 'selesai',
             volumeUnit: template.volumeUnit,
             petugas: resolvedExecutor,
+            jenisSurat: resolvedJenisSurat,
+            penerimaSurat: resolvedPenerimaSurat,
             notes: template.notes?.trim()
               ? template.notes.trim()
               : 'Tercatat otomatis melalui sistem kecerdasan operasional berkala dengan status 100% terlaksana.'
@@ -1239,12 +1249,29 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                     {batchRows.map((row, rIdx) => (
                       <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-indigo-100">
                         <span className="sm:col-span-1 text-[11px] font-bold text-indigo-700 text-center">#{rIdx + 1}</span>
+                        <select
+                          value={row.jenisSurat}
+                          onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, jenisSurat: e.target.value } : it))}
+                          className="sm:col-span-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-[11px] font-semibold"
+                        >
+                          <option value="">Jenis Surat (Opt)</option>
+                          <option value="Surat Tugas">Surat Tugas</option>
+                          <option value="Surat Izin">Surat Izin</option>
+                          <option value="Surat Lainnya">Surat Lainnya</option>
+                        </select>
                         <input
                           type="text"
                           value={row.title}
                           onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, title: e.target.value } : it))}
                           placeholder={`Judul surat / kegiatan ke-${rIdx + 1}...`}
-                          className="sm:col-span-4 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium"
+                          className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-medium"
+                        />
+                        <input
+                          type="text"
+                          value={row.penerimaSurat}
+                          onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, penerimaSurat: e.target.value } : it))}
+                          placeholder="Penerima surat (mis. Zubaidi, S.Ag.)"
+                          className="sm:col-span-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs"
                         />
                         <input
                           type="text"
@@ -1252,14 +1279,14 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                           value={row.location}
                           onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, location: e.target.value } : it))}
                           placeholder={batchKind === 'dinas_luar' ? 'Lokasi dinas luar...' : 'Lokasi tempat kerja...'}
-                          className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs"
+                          className="sm:col-span-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs"
                         />
                         <input
                           type="text"
                           value={row.executorName}
                           onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, executorName: e.target.value } : it))}
-                          placeholder={`Nama pelaksana (${activeRoleOperatorName})`}
-                          className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs"
+                          placeholder={`Pelaksana (${activeRoleOperatorName})`}
+                          className="sm:col-span-1 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs"
                         />
                         <button
                           type="button"
@@ -1276,7 +1303,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setBatchRows(prev => [...prev, { title: '', location: '', executorName: '' }])}
+                      onClick={() => setBatchRows(prev => [...prev, { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' }])}
                       className="px-3 py-1.5 text-xs font-bold text-indigo-800 bg-white hover:bg-indigo-100 border border-indigo-300 rounded-lg flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1375,7 +1402,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                         <div>
                           <span className="flex items-center gap-1 text-[10px] font-semibold text-amber-900 mb-0.5">
                             <Users className="w-3 h-3" />
-                            <span>Nama Yang Menjalankan Tugas / Penerima Surat:</span>
+                            <span>Nama Yang Menjalankan Tugas / Pelaksana:</span>
                           </span>
                           <input
                             type="text"
@@ -1383,6 +1410,27 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                             onChange={(e) => handleUpdateTemplate(template.id, { executorName: e.target.value })}
                             className="w-full text-[11px] p-1.5 bg-white border border-amber-300 rounded-md font-medium text-slate-900"
                             placeholder={`Default: ${activeRoleOperatorName}`}
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-semibold text-amber-900 mb-0.5">Jenis Surat (Opsional):</span>
+                          <input
+                            type="text"
+                            list="ai-rpt-letter-types"
+                            value={template.jenisSurat ?? ''}
+                            onChange={(e) => handleUpdateTemplate(template.id, { jenisSurat: e.target.value })}
+                            className="w-full text-[11px] p-1.5 bg-white border border-amber-300 rounded-md font-medium text-slate-900"
+                            placeholder="Surat Tugas / Surat Izin / Lainnya..."
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-semibold text-amber-900 mb-0.5">Penerima Surat (Atas Nama):</span>
+                          <input
+                            type="text"
+                            value={template.penerimaSurat ?? ''}
+                            onChange={(e) => handleUpdateTemplate(template.id, { penerimaSurat: e.target.value })}
+                            className="w-full text-[11px] p-1.5 bg-white border border-amber-300 rounded-md font-medium text-slate-900"
+                            placeholder="Contoh: Zubaidi, S.Ag."
                           />
                         </div>
                       </div>
@@ -1459,7 +1507,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                         </div>
 
                         {/* Pelaksana, Uraian, Keterangan */}
-                        <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                        <div className={`mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-1 ${targetRole === 'PERPUS' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2.5 text-xs`}>
                           <div>
                             <span className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 mb-0.5">
                               <Users className="w-3 h-3" />
@@ -1473,16 +1521,18 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                               placeholder={`Default: ${activeRoleOperatorName}`}
                             />
                           </div>
-                          <div>
-                            <span className="block text-[10px] font-semibold text-slate-500 mb-0.5">Uraian Tugas / Deskripsi Bebas:</span>
-                            <input
-                              type="text"
-                              value={template.description}
-                              onChange={(e) => handleUpdateTemplate(template.id, { description: e.target.value })}
-                              className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
-                              placeholder="Deskripsi tugas sesuai keinginan pengguna..."
-                            />
-                          </div>
+                          {targetRole !== 'PERPUS' && (
+                            <div>
+                              <span className="block text-[10px] font-semibold text-slate-500 mb-0.5">Uraian Tugas / Deskripsi Bebas:</span>
+                              <input
+                                type="text"
+                                value={template.description}
+                                onChange={(e) => handleUpdateTemplate(template.id, { description: e.target.value })}
+                                className="w-full text-[11px] p-1.5 bg-slate-50 border border-slate-200 rounded-md"
+                                placeholder="Deskripsi tugas sesuai keinginan pengguna..."
+                              />
+                            </div>
+                          )}
                           <div>
                             <span className="block text-[10px] font-semibold text-amber-700 mb-0.5">Keterangan / Catatan (Masuk Lapor Bulanan):</span>
                             <input
@@ -1494,8 +1544,37 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                             />
                           </div>
                         </div>
+                        {/* Jenis Surat & Penerima Surat (Opsional) */}
+                        <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div>
+                            <span className="block text-[10px] font-semibold text-indigo-700 mb-0.5">Jenis Surat (Opsional):</span>
+                            <input
+                              type="text"
+                              list="ai-rpt-letter-types"
+                              value={template.jenisSurat ?? ''}
+                              onChange={(e) => handleUpdateTemplate(template.id, { jenisSurat: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-indigo-50/40 border border-indigo-200 rounded-md font-medium"
+                              placeholder="Surat Tugas / Surat Izin / Lainnya..."
+                            />
+                          </div>
+                          <div>
+                            <span className="block text-[10px] font-semibold text-indigo-700 mb-0.5">Penerima Surat (Atas Nama):</span>
+                            <input
+                              type="text"
+                              value={template.penerimaSurat ?? ''}
+                              onChange={(e) => handleUpdateTemplate(template.id, { penerimaSurat: e.target.value })}
+                              className="w-full text-[11px] p-1.5 bg-indigo-50/40 border border-indigo-200 rounded-md font-medium"
+                              placeholder="Contoh: Zubaidi, S.Ag."
+                            />
+                          </div>
+                        </div>
                       </>
                     )}
+                    <datalist id="ai-rpt-letter-types">
+                      <option value="Surat Tugas" />
+                      <option value="Surat Izin" />
+                      <option value="Surat Lainnya" />
+                    </datalist>
 
                     {/* Jadwal Pelaksanaan */}
                     <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-2">

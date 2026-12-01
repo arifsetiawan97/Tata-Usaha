@@ -4,7 +4,13 @@ import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
-import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
+import {
+  isExternalOrOtherTask,
+  formatIndonesianDate,
+  isTaskInMonth,
+  getLocalTodayStr,
+  FULL_INDO_MONTH_NAMES
+} from '../../utils/taskClassification';
 import { 
   FlaskConical, 
   Microscope, 
@@ -35,7 +41,17 @@ export const LabIpaView: React.FC = () => {
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
-  const labTasks = tasks.filter(t => t.role === 'LAB_IPA');
+  const todayStr = getLocalTodayStr();
+  const currentCalendarMonth = Number(todayStr.split('-')[1]) || (new Date().getMonth() + 1);
+  const currentCalendarYear = Number(todayStr.split('-')[0]) || new Date().getFullYear();
+  const [journalMonth, setJournalMonth] = useState<number>(currentCalendarMonth);
+  const [journalYear, setJournalYear] = useState<number>(currentCalendarYear);
+  const [showAllMonths, setShowAllMonths] = useState<boolean>(false);
+
+  const allLabTasks = tasks.filter(t => t.role === 'LAB_IPA');
+  const labTasks = showAllMonths
+    ? allLabTasks
+    : allLabTasks.filter(t => isTaskInMonth(t.date, journalMonth, journalYear));
 
   const filteredTasks = labTasks.filter(t => {
     if (activeCategory === 'semua') return true;
@@ -47,7 +63,7 @@ export const LabIpaView: React.FC = () => {
 
   useEffect(() => {
     setSelectedTaskIds([]);
-  }, [activeCategory]);
+  }, [activeCategory, journalMonth, journalYear, showAllMonths]);
 
   const allFilteredSelected =
     filteredTasks.length > 0 && filteredTasks.every(t => selectedTaskIds.includes(t.id));
@@ -332,7 +348,7 @@ export const LabIpaView: React.FC = () => {
 
       {/* TASKS LIST HEADER & CONTROLS */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2">
             {filteredTasks.length > 0 && (
               <input
@@ -343,13 +359,64 @@ export const LabIpaView: React.FC = () => {
                 title="Pilih semua tugas pada filter ini"
               />
             )}
-            <h3 className="text-sm font-bold text-slate-900">
-              Jurnal Tugas Harian Laboratorium IPA ({filteredTasks.length})
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Jurnal Tugas Harian Laboratorium IPA ({filteredTasks.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {showAllMonths
+                  ? `Menampilkan seluruh arsip (${allLabTasks.length} tugas)`
+                  : `Periode Aktif: ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear} · ${completedTasks} selesai · ${inProgressTasks} dalam proses`}
+              </p>
+            </div>
           </div>
-          <span className="text-xs text-slate-500">
-            {completedTasks} selesai · {inProgressTasks} dalam proses
-          </span>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <select
+              value={journalMonth}
+              disabled={showAllMonths}
+              onChange={(e) => setJournalMonth(Number(e.target.value))}
+              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 disabled:opacity-50"
+            >
+              {FULL_INDO_MONTH_NAMES.map((name, idx) => (
+                <option key={name} value={idx + 1}>{name}</option>
+              ))}
+            </select>
+            <select
+              value={journalYear}
+              disabled={showAllMonths}
+              onChange={(e) => setJournalYear(Number(e.target.value))}
+              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 disabled:opacity-50"
+            >
+              {[currentCalendarYear - 1, currentCalendarYear, currentCalendarYear + 1].map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            {(journalMonth !== currentCalendarMonth || journalYear !== currentCalendarYear || showAllMonths) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllMonths(false);
+                  setJournalMonth(currentCalendarMonth);
+                  setJournalYear(currentCalendarYear);
+                }}
+                className="px-2.5 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold cursor-pointer"
+              >
+                Bulan Ini
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAllMonths(prev => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg font-semibold border cursor-pointer transition-colors ${
+                showAllMonths
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {showAllMonths ? 'Kembali ke Bulan Aktif' : 'Arsip Semua'}
+            </button>
+          </div>
         </div>
 
         {/* Bulk Selection Action Bar */}
@@ -382,9 +449,15 @@ export const LabIpaView: React.FC = () => {
         {filteredTasks.length === 0 ? (
           <div className="bg-white rounded-xl p-12 text-center border border-slate-200">
             <FlaskConical className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-            <h3 className="text-base font-bold text-slate-700">Belum ada tugas operasional lab IPA</h3>
+            <h3 className="text-base font-bold text-slate-700">
+              {showAllMonths
+                ? 'Belum ada tugas operasional lab IPA'
+                : `Belum ada jurnal harian Lab IPA bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}`}
+            </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              Catat kegiatan operasional laboratorium IPA beserta titik lokasi dan nama pelaksana / penerima surat tugas.
+              {!showAllMonths && allLabTasks.length > 0
+                ? 'Memulai bulan baru — jurnal bulan sebelumnya tetap tersimpan aman di Laporan Bulanan & Pusat Cetak.'
+                : 'Catat kegiatan operasional laboratorium IPA beserta titik lokasi, jenis surat, dan penerima surat / pelaksana.'}
             </p>
             <button
               type="button"
@@ -429,9 +502,23 @@ export const LabIpaView: React.FC = () => {
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                         {task.title}
                       </h3>
+                      {(task.jenisSurat || task.penerimaSurat) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {task.jenisSurat && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
+                              {task.jenisSurat}
+                            </span>
+                          )}
+                          {task.penerimaSurat && (
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-200 font-semibold">
+                              Penerima Surat: <span className="font-bold">{task.penerimaSurat}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {task.petugas && (
                         <p className="text-[11px] font-medium text-amber-900">
-                          Penerima Surat / Yang Dinas Luar: <span className="font-bold">{task.petugas}</span>
+                          Pelaksana / Pembuat Surat: <span className="font-bold">{task.petugas}</span>
                         </p>
                       )}
                     </div>
@@ -486,6 +573,16 @@ export const LabIpaView: React.FC = () => {
                           <Tag className="w-3.5 h-3.5" />
                           <span>Vol: {task.volumeUnit}</span>
                         </div>
+                        {task.jenisSurat && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
+                            {task.jenisSurat}
+                          </span>
+                        )}
+                        {task.penerimaSurat && (
+                          <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+                            Penerima Surat: {task.penerimaSurat}
+                          </span>
+                        )}
                         {task.petugas && (
                           <div className="flex items-center gap-1 font-medium text-slate-600">
                             <span>Pelaksana / Pembuat Surat: {task.petugas}</span>

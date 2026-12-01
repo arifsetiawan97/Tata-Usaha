@@ -74,7 +74,9 @@ export interface EditableTaskTemplate {
   specificDates?: number[]; // tanggal spesifik dlm bulan (1..31), misal [25, 26]
   specificWeeks?: number[]; // minggu ke- (1..5), misal [1, 2]
   overrideDay?: boolean; // jika true, menggantikan tugas rutin di tanggal tersebut (mis. Dinas Luar seharian)
-  executorName?: string; // Nama pelaksana / penerima surat tugas
+  executorName?: string; // Nama pelaksana / pembuat surat tugas
+  jenisSurat?: string; // Surat Tugas, Surat Izin, atau Surat Lainnya
+  penerimaSurat?: string; // Penerima surat (atas nama)
   notes?: string;
 }
 
@@ -495,10 +497,10 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
   const [batchDate, setBatchDate] = useState<number>(28);
   const [batchKind, setBatchKind] = useState<'tempat_kerja' | 'dinas_luar'>('tempat_kerja');
   const [batchOverrideDay, setBatchOverrideDay] = useState<boolean>(false);
-  const [batchRows, setBatchRows] = useState<Array<{ title: string; location: string; executorName: string }>>([
-    { title: '', location: '', executorName: '' },
-    { title: '', location: '', executorName: '' },
-    { title: '', location: '', executorName: '' },
+  const [batchRows, setBatchRows] = useState<Array<{ title: string; location: string; executorName: string; jenisSurat: string; penerimaSurat: string }>>([
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+    { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
   ]);
 
   const workplaceLocationOptions = useMemo(() => getWorkplaceLocationOptions(targetRole), [targetRole]);
@@ -762,7 +764,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       id: `batch-${nowBase}-${i}`,
       enabled: true,
       title: row.title.trim(),
-      description: isExternalBatch ? '' : `Pembuatan / pelaksanaan: ${row.title.trim()}`,
+      description: isExternalBatch || targetRole === 'PERPUS' ? '' : `Pembuatan / pelaksanaan: ${row.title.trim()}`,
       taskType: isExternalBatch ? 'tambahan' : 'pokok',
       category: defaultCat,
       location: row.location.trim() || fallbackLoc,
@@ -776,14 +778,16 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       specificDays: [1, 2, 3, 4, 5, 6],
       overrideDay: batchOverrideDay,
       executorName: row.executorName.trim() || activeRoleOperatorName,
+      jenisSurat: row.jenisSurat.trim(),
+      penerimaSurat: row.penerimaSurat.trim(),
       notes: '',
     }));
 
     setTaskTemplates(prev => [...prev, ...created]);
     setBatchRows([
-      { title: '', location: '', executorName: '' },
-      { title: '', location: '', executorName: '' },
-      { title: '', location: '', executorName: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
+      { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
     ]);
     setShowSameDateBatch(false);
     showModalNotice(`Berhasil menambahkan ${created.length} tugas/surat sekaligus untuk Tanggal ${batchDate}.`, true);
@@ -1003,6 +1007,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           const isExternal = isExternalOrOtherTask(tpl.category);
 
           const resolvedExecutor = tpl.executorName?.trim() || petugasName;
+          const resolvedJenisSurat = tpl.jenisSurat?.trim() || '';
+          const resolvedPenerimaSurat = tpl.penerimaSurat?.trim() || '';
 
           if (isExternal) {
             generatedTasks.push({
@@ -1018,6 +1024,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
               status: 'selesai',
               volumeUnit: '',
               petugas: resolvedExecutor,
+              jenisSurat: resolvedJenisSurat,
+              penerimaSurat: resolvedPenerimaSurat,
               notes: ''
             });
             return;
@@ -1032,9 +1040,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             timeEnd = randomized.endStr;
           }
 
-          const resolvedDescription = tpl.description?.trim()
-            ? tpl.description.trim()
-            : `Melaksanakan kegiatan ${tpl.title.toLowerCase()} pada area ${tpl.location} dengan target output ${tpl.volumeUnit}. Kondisi terlaksana aman, tertib, dan terdokumentasi resmi.`;
+          const resolvedDescription =
+            targetRole === 'PERPUS'
+              ? ''
+              : tpl.description?.trim()
+              ? tpl.description.trim()
+              : `Melaksanakan kegiatan ${tpl.title.toLowerCase()} pada area ${tpl.location} dengan target output ${tpl.volumeUnit}. Kondisi terlaksana aman, tertib, dan terdokumentasi resmi.`;
 
           generatedTasks.push({
             role: targetRole,
@@ -1049,6 +1060,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             status: 'selesai',
             volumeUnit: tpl.volumeUnit,
             petugas: resolvedExecutor,
+            jenisSurat: resolvedJenisSurat,
+            penerimaSurat: resolvedPenerimaSurat,
             notes: tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.'
           });
         });
@@ -1675,12 +1688,29 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                           <span className="sm:col-span-1 text-[11px] font-bold text-indigo-700 text-center">
                             #{rIdx + 1}
                           </span>
+                          <select
+                            value={row.jenisSurat}
+                            onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, jenisSurat: e.target.value } : it))}
+                            className="sm:col-span-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold"
+                          >
+                            <option value="">Jenis Surat (Opt)</option>
+                            <option value="Surat Tugas">Surat Tugas</option>
+                            <option value="Surat Izin">Surat Izin</option>
+                            <option value="Surat Lainnya">Surat Lainnya</option>
+                          </select>
                           <input
                             type="text"
                             value={row.title}
                             onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, title: e.target.value } : it))}
                             placeholder={`Judul surat / kegiatan ke-${rIdx + 1}...`}
-                            className="sm:col-span-4 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                            className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium"
+                          />
+                          <input
+                            type="text"
+                            value={row.penerimaSurat}
+                            onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, penerimaSurat: e.target.value } : it))}
+                            placeholder="Penerima surat (mis. Zubaidi, S.Ag.)"
+                            className="sm:col-span-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                           />
                           <input
                             type="text"
@@ -1688,14 +1718,14 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                             value={row.location}
                             onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, location: e.target.value } : it))}
                             placeholder={batchKind === 'dinas_luar' ? 'Lokasi dinas luar...' : 'Lokasi tempat kerja...'}
-                            className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                            className="sm:col-span-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                           />
                           <input
                             type="text"
                             value={row.executorName}
                             onChange={(e) => setBatchRows(prev => prev.map((it, idx) => idx === rIdx ? { ...it, executorName: e.target.value } : it))}
-                            placeholder={`Nama pelaksana (${activeRoleOperatorName})`}
-                            className="sm:col-span-3 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                            placeholder={`Pelaksana (${activeRoleOperatorName})`}
+                            className="sm:col-span-1 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                           />
                           <button
                             type="button"
@@ -1712,7 +1742,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setBatchRows(prev => [...prev, { title: '', location: '', executorName: '' }])}
+                        onClick={() => setBatchRows(prev => [...prev, { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' }])}
                         className="px-3 py-1.5 text-xs font-bold text-indigo-800 bg-white hover:bg-indigo-100 border border-indigo-300 rounded-lg flex items-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -1826,13 +1856,38 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                             <div>
                               <label className="text-[10px] font-semibold text-amber-900 flex items-center gap-1 mb-0.5">
                                 <Users className="w-3 h-3" />
-                                <span>Nama Yang Menjalankan Tugas / Penerima Surat:</span>
+                                <span>Nama Yang Menjalankan Tugas / Pelaksana:</span>
                               </label>
                               <input
                                 type="text"
                                 value={tpl.executorName ?? ''}
                                 onChange={(e) => updateTemplateField(tpl.id, 'executorName', e.target.value)}
                                 placeholder={`Default: ${activeRoleOperatorName}`}
+                                className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-semibold text-amber-900 block mb-0.5">
+                                Jenis Surat (Opsional):
+                              </label>
+                              <input
+                                type="text"
+                                list="ai-gen-letter-types"
+                                value={tpl.jenisSurat ?? ''}
+                                onChange={(e) => updateTemplateField(tpl.id, 'jenisSurat', e.target.value)}
+                                placeholder="Surat Tugas / Surat Izin / Surat Lainnya..."
+                                className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-semibold text-amber-900 block mb-0.5">
+                                Penerima Surat (Atas Nama):
+                              </label>
+                              <input
+                                type="text"
+                                value={tpl.penerimaSurat ?? ''}
+                                onChange={(e) => updateTemplateField(tpl.id, 'penerimaSurat', e.target.value)}
+                                placeholder="Contoh: Zubaidi, S.Ag."
                                 className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-[11px] font-medium text-slate-900"
                               />
                             </div>
@@ -1906,7 +1961,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                             </div>
 
                             {/* Pelaksana, Uraian Deskripsi & Keterangan Bebas */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-2 mt-2 border-t border-slate-100">
+                            <div className={`grid grid-cols-1 ${targetRole === 'PERPUS' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2 text-xs pt-2 mt-2 border-t border-slate-100`}>
                               <div>
                                 <label className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 mb-0.5">
                                   <Users className="w-3 h-3" />
@@ -1920,18 +1975,20 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                                   placeholder={`Default: ${activeRoleOperatorName}`}
                                 />
                               </div>
-                              <div>
-                                <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
-                                  Uraian Tugas / Deskripsi Bebas (Opsional)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={tpl.description || ''}
-                                  onChange={(e) => updateTemplateField(tpl.id, 'description', e.target.value)}
-                                  className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
-                                  placeholder="Deskripsi tugas sesuai keinginan pengguna..."
-                                />
-                              </div>
+                              {targetRole !== 'PERPUS' && (
+                                <div>
+                                  <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
+                                    Uraian Tugas / Deskripsi Bebas (Opsional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={tpl.description || ''}
+                                    onChange={(e) => updateTemplateField(tpl.id, 'description', e.target.value)}
+                                    className="w-full px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                                    placeholder="Deskripsi tugas sesuai keinginan pengguna..."
+                                  />
+                                </div>
+                              )}
                               <div>
                                 <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">
                                   Keterangan / Catatan Tambahan
@@ -1945,8 +2002,41 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                                 />
                               </div>
                             </div>
+                            {/* Jenis Surat & Penerima Surat (Opsional) */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-2 mt-2 border-t border-slate-100">
+                              <div>
+                                <label className="text-[10px] font-semibold text-indigo-700 block mb-0.5">
+                                  Jenis Surat (Opsional: Surat Tugas / Surat Izin / Lainnya)
+                                </label>
+                                <input
+                                  type="text"
+                                  list="ai-gen-letter-types"
+                                  value={tpl.jenisSurat ?? ''}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'jenisSurat', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-indigo-50/40 border border-indigo-200 rounded-lg text-[11px] font-medium"
+                                  placeholder="Kosongkan jika tugas biasa, atau pilih Surat Tugas / Izin..."
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-semibold text-indigo-700 block mb-0.5">
+                                  Penerima Surat (Atas Nama)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tpl.penerimaSurat ?? ''}
+                                  onChange={(e) => updateTemplateField(tpl.id, 'penerimaSurat', e.target.value)}
+                                  className="w-full px-2.5 py-1 bg-indigo-50/40 border border-indigo-200 rounded-lg text-[11px] font-medium"
+                                  placeholder="Contoh: Zubaidi, S.Ag."
+                                />
+                              </div>
+                            </div>
                           </>
                         )}
+                        <datalist id="ai-gen-letter-types">
+                          <option value="Surat Tugas" />
+                          <option value="Surat Izin" />
+                          <option value="Surat Lainnya" />
+                        </datalist>
 
                         {/* Pengaturan Jadwal Waktu Hari (Setiap Hari / Hari Tertentu / Tanggal / Minggu / Rotasi) */}
                         <div className="mt-2.5 pt-2 border-t border-slate-100">

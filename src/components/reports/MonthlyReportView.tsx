@@ -1861,6 +1861,20 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-bold text-slate-900 block leading-snug">{t.title}</span>
+                        {(t.jenisSurat || t.penerimaSurat) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {t.jenisSurat && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+                                {t.jenisSurat}
+                              </span>
+                            )}
+                            {t.penerimaSurat && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-950 border border-amber-200">
+                                Penerima Surat: <strong className="font-bold">{t.penerimaSurat}</strong>
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {!isExternal && t.description && (
                           <span className="text-[11px] text-slate-600 block mt-0.5 leading-relaxed">{t.description}</span>
                         )}
@@ -1873,9 +1887,14 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-slate-800 font-medium">
                         <span className="block">{t.petugas || '-'}</span>
+                        {t.penerimaSurat && (
+                          <span className="block text-[10.5px] font-semibold text-indigo-800 mt-0.5">
+                            Penerima Surat: {t.penerimaSurat}
+                          </span>
+                        )}
                         {t.petugas && (
                           <span className={`text-[10px] font-semibold ${isExternal ? 'text-amber-700' : 'text-slate-500'}`}>
-                            {isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}
+                            Pelaksana / Pembuat Surat
                           </span>
                         )}
                       </td>

@@ -32,6 +32,7 @@ import {
   ScrollText,
   Image as ImageIcon,
   LayoutGrid,
+  LayoutDashboard,
   ChevronRight,
   Printer
 } from 'lucide-react';
@@ -391,9 +392,15 @@ export const Header: React.FC = () => {
       ? 'archive'
       : activeNavTab === 'print_center'
       ? 'print_center'
-      : roleSubTabs[currentRole] || 'tasks';
+      : roleSubTabs[currentRole] || 'overview';
 
   const navItems: NavDestination[] = [
+    {
+      id: 'overview',
+      label: 'Dasbor Layanan',
+      shortLabel: 'Dasbor',
+      icon: LayoutDashboard
+    },
     {
       id: 'tasks',
       label: 'Jurnal Tugas Harian',
@@ -473,10 +480,10 @@ export const Header: React.FC = () => {
 
   // 4 primary tabs for fixed mobile bottom navigation bar + 5th "Menu" drawer tab
   const mobilePrimaryIds: Array<RoleSubTab | 'archive' | 'print_center'> = [
+    'overview',
     'tasks',
     'monthly',
-    'print_center',
-    'archive'
+    'print_center'
   ];
   const mobilePrimaryTabs = navItems.filter(item => mobilePrimaryIds.includes(item.id));
   const mobileSecondaryTabs = navItems.filter(item => !mobilePrimaryIds.includes(item.id));

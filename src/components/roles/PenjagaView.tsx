@@ -4,7 +4,13 @@ import { DailyTaskModal } from '../reports/DailyTaskModal';
 import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
-import { isExternalOrOtherTask, formatIndonesianDate } from '../../utils/taskClassification';
+import {
+  isExternalOrOtherTask,
+  formatIndonesianDate,
+  isTaskInMonth,
+  getLocalTodayStr,
+  FULL_INDO_MONTH_NAMES
+} from '../../utils/taskClassification';
 import { 
   Shield, 
   Wrench, 
@@ -41,7 +47,17 @@ export const PenjagaView: React.FC = () => {
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
-  const penjagaTasks = tasks.filter(t => t.role === 'PENJAGA');
+  const todayStr = getLocalTodayStr();
+  const currentCalendarMonth = Number(todayStr.split('-')[1]) || (new Date().getMonth() + 1);
+  const currentCalendarYear = Number(todayStr.split('-')[0]) || new Date().getFullYear();
+  const [journalMonth, setJournalMonth] = useState<number>(currentCalendarMonth);
+  const [journalYear, setJournalYear] = useState<number>(currentCalendarYear);
+  const [showAllMonths, setShowAllMonths] = useState<boolean>(false);
+
+  const allPenjagaTasks = tasks.filter(t => t.role === 'PENJAGA');
+  const penjagaTasks = showAllMonths
+    ? allPenjagaTasks
+    : allPenjagaTasks.filter(t => isTaskInMonth(t.date, journalMonth, journalYear));
 
   const filteredTasks = penjagaTasks.filter(t => {
     if (activeCategory === 'semua') return true;
@@ -53,7 +69,7 @@ export const PenjagaView: React.FC = () => {
 
   useEffect(() => {
     setSelectedTaskIds([]);
-  }, [activeCategory]);
+  }, [activeCategory, journalMonth, journalYear, showAllMonths]);
 
   const allFilteredSelected =
     filteredTasks.length > 0 && filteredTasks.every(t => selectedTaskIds.includes(t.id));
@@ -376,7 +392,7 @@ export const PenjagaView: React.FC = () => {
 
       {/* Task List */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2">
             {filteredTasks.length > 0 && (
               <input
@@ -387,13 +403,64 @@ export const PenjagaView: React.FC = () => {
                 title="Pilih semua tugas pada filter ini"
               />
             )}
-            <h3 className="text-sm font-bold text-slate-900">
-              Jurnal Tugas Harian Penjaga Sekolah ({filteredTasks.length})
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Jurnal Tugas Harian Penjaga Sekolah ({filteredTasks.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {showAllMonths
+                  ? `Menampilkan seluruh arsip (${allPenjagaTasks.length} tugas)`
+                  : `Periode Aktif: ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear} · ${completedTasks} selesai · ${inProgressTasks} dalam proses`}
+              </p>
+            </div>
           </div>
-          <span className="text-xs text-slate-500">
-            {completedTasks} selesai · {inProgressTasks} dalam proses
-          </span>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <select
+              value={journalMonth}
+              disabled={showAllMonths}
+              onChange={(e) => setJournalMonth(Number(e.target.value))}
+              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 disabled:opacity-50"
+            >
+              {FULL_INDO_MONTH_NAMES.map((name, idx) => (
+                <option key={name} value={idx + 1}>{name}</option>
+              ))}
+            </select>
+            <select
+              value={journalYear}
+              disabled={showAllMonths}
+              onChange={(e) => setJournalYear(Number(e.target.value))}
+              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-semibold text-slate-800 disabled:opacity-50"
+            >
+              {[currentCalendarYear - 1, currentCalendarYear, currentCalendarYear + 1].map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+            {(journalMonth !== currentCalendarMonth || journalYear !== currentCalendarYear || showAllMonths) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllMonths(false);
+                  setJournalMonth(currentCalendarMonth);
+                  setJournalYear(currentCalendarYear);
+                }}
+                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg font-bold cursor-pointer"
+              >
+                Bulan Ini
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAllMonths(prev => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg font-semibold border cursor-pointer transition-colors ${
+                showAllMonths
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {showAllMonths ? 'Kembali ke Bulan Aktif' : 'Arsip Semua'}
+            </button>
+          </div>
         </div>
 
         {/* Bulk Selection Action Bar */}
@@ -426,9 +493,16 @@ export const PenjagaView: React.FC = () => {
         {filteredTasks.length === 0 ? (
           <div className="text-center py-10 bg-white rounded-xl border border-dashed border-slate-300">
             <Shield className="w-8 h-8 text-slate-400 mx-auto mb-2 opacity-60" />
-            <p className="text-xs sm:text-sm text-slate-600 font-medium">
-              Belum ada catatan tugas harian untuk kategori ini.
+            <p className="text-xs sm:text-sm text-slate-700 font-semibold">
+              {showAllMonths
+                ? 'Belum ada catatan tugas harian untuk kategori ini.'
+                : `Belum ada jurnal harian Penjaga Sekolah untuk bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}.`}
             </p>
+            {!showAllMonths && allPenjagaTasks.length > 0 && (
+              <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
+                Memulai bulan baru — jurnal bulan sebelumnya tetap tersimpan aman di Laporan Bulanan &amp; Pusat Cetak.
+              </p>
+            )}
             <div className="mt-3 flex items-center justify-center gap-2">
               <button
                 type="button"
@@ -475,9 +549,23 @@ export const PenjagaView: React.FC = () => {
                         <h4 className="text-sm font-bold text-slate-900">
                           {task.title}
                         </h4>
+                        {(task.jenisSurat || task.penerimaSurat) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {task.jenisSurat && (
+                              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
+                                {task.jenisSurat}
+                              </span>
+                            )}
+                            {task.penerimaSurat && (
+                              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-950 border border-amber-200 font-semibold">
+                                Penerima Surat: <span className="font-bold">{task.penerimaSurat}</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {task.petugas && (
                           <p className="text-[11px] font-medium text-amber-900">
-                            Penerima Surat / Yang Dinas Luar: <span className="font-bold">{task.petugas}</span>
+                            Pelaksana / Pembuat Surat: <span className="font-bold">{task.petugas}</span>
                           </p>
                         )}
                         {task.photoUrl && (
@@ -525,6 +613,16 @@ export const PenjagaView: React.FC = () => {
                         </p>
 
                         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                          {task.jenisSurat && (
+                            <span className="bg-indigo-100 text-indigo-900 border border-indigo-200 px-2 py-0.5 rounded font-bold">
+                              {task.jenisSurat}
+                            </span>
+                          )}
+                          {task.penerimaSurat && (
+                            <span className="bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded font-semibold">
+                              Penerima Surat: {task.penerimaSurat}
+                            </span>
+                          )}
                           <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
                             Volume: {task.volumeUnit}
                           </span>

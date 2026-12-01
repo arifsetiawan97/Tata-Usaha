@@ -1300,9 +1300,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       </td>
                                       <td className="py-1 px-2 border border-slate-300 print:border-black">
                                         <span className="font-semibold text-slate-900 block leading-tight">{task.title}</span>
+                                        {(task.jenisSurat || task.penerimaSurat) && (
+                                          <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-snug">
+                                            {[
+                                              task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                              task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
+                                            ].filter(Boolean).join(' · ')}
+                                          </span>
+                                        )}
                                         {task.petugas && (
                                           <span className={`text-[8.5px] block mt-0.5 leading-snug print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
-                                            {isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}: <strong>{task.petugas}</strong>
+                                            Pelaksana / Pembuat Surat: <strong>{task.petugas}</strong>
                                           </span>
                                         )}
                                         {!isExternal && task.description && (
@@ -1927,9 +1935,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         </td>
                                         <td className="py-1 px-2 border border-slate-300 print:border-black">
                                           <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
+                                          {(t.jenisSurat || t.penerimaSurat) && (
+                                            <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
+                                              {[
+                                                t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                                                t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
+                                              ].filter(Boolean).join(' · ')}
+                                            </span>
+                                          )}
                                           {t.petugas && (
                                             <span className={`text-[8.5px] block mt-0.5 leading-tight print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
-                                              {isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}: <strong>{t.petugas}</strong>
+                                              Pelaksana / Pembuat Surat: <strong>{t.petugas}</strong>
                                             </span>
                                           )}
                                           {!isExternal && t.description && (
@@ -2063,9 +2079,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         </td>
                                         <td className="py-1 px-2 border border-slate-300 print:border-black">
                                           <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
+                                          {(t.jenisSurat || t.penerimaSurat) && (
+                                            <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
+                                              {[
+                                                t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                                                t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
+                                              ].filter(Boolean).join(' · ')}
+                                            </span>
+                                          )}
                                           {t.petugas && (
                                             <span className={`text-[8.5px] block mt-0.5 leading-tight print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
-                                              {isExternal ? 'Penerima Surat / Dinas Luar' : 'Pelaksana / Pembuat Surat'}: <strong>{t.petugas}</strong>
+                                              Pelaksana / Pembuat Surat: <strong>{t.petugas}</strong>
                                             </span>
                                           )}
                                           {!isExternal && t.description && (

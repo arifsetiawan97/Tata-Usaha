@@ -231,7 +231,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           timeEnd: asTrimmedString(record.timeEnd, 16) || '08:00',
           status,
           volumeUnit: asTrimmedString(record.volumeUnit, 200) || '1 kegiatan',
-          petugas: asTrimmedString(record.petugas, 200) || 'Petugas Layanan'
+          petugas: asTrimmedString(record.petugas, 200) || 'Petugas Layanan',
+          jenisSurat: asTrimmedString(record.jenisSurat, 120),
+          penerimaSurat: asTrimmedString(record.penerimaSurat, 200)
         }
       };
     }

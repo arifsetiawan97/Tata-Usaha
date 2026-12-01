@@ -140,11 +140,13 @@ export function calculateAnnualPerformanceSummary(
     let pokokText = 'Belum ada catatan tugas/lapor bulanan pada bulan ini';
     if (realPokok.length > 0) {
       pokokText = realPokok
-        .map((t) =>
-          isExternalOrOtherTask(t.category)
-            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${t.petugas ? ` (${t.petugas})` : ''}`
-            : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
-        )
+        .map((t) => {
+          const letterTag = [t.jenisSurat, t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
+          if (isExternalOrOtherTask(t.category)) {
+            return `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${letterTag ? ` [${letterTag}]` : ''}${t.petugas ? ` (${t.petugas})` : ''}`;
+          }
+          return `${t.title}${letterTag ? ` [${letterTag}]` : ''} (${t.volumeUnit || '1 kegiatan'})`;
+        })
         .join('; ');
     } else if (mReport?.achievements && mReport.achievements.length > 0) {
       pokokText = mReport.achievements.slice(0, 2).join('; ');
@@ -160,11 +162,13 @@ export function calculateAnnualPerformanceSummary(
     let tambahanText = hasActivity ? 'Sesuai catatan operasional bulanan' : '-';
     if (realTambahan.length > 0) {
       tambahanText = realTambahan
-        .map((t) =>
-          isExternalOrOtherTask(t.category)
-            ? `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${t.petugas ? ` (${t.petugas})` : ''}`
-            : `${t.title} (${t.volumeUnit || '1 kegiatan'})`
-        )
+        .map((t) => {
+          const letterTag = [t.jenisSurat, t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
+          if (isExternalOrOtherTask(t.category)) {
+            return `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${letterTag ? ` [${letterTag}]` : ''}${t.petugas ? ` (${t.petugas})` : ''}`;
+          }
+          return `${t.title}${letterTag ? ` [${letterTag}]` : ''} (${t.volumeUnit || '1 kegiatan'})`;
+        })
         .join('; ');
     } else if (mReport?.solutions && mReport.solutions.length > 0 && hasActivity) {
       tambahanText = mReport.solutions[0];

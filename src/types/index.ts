@@ -1,6 +1,6 @@
 export type RoleType = 'TU' | 'PENJAGA' | 'SERVICE' | 'PERPUS' | 'LAB_IPA';
 
-export type RoleSubTab = 'tasks' | 'tupoksi' | 'monthly' | 'annual' | 'inventory' | 'buku' | 'anggota' | 'berita_acara';
+export type RoleSubTab = 'overview' | 'tasks' | 'tupoksi' | 'monthly' | 'annual' | 'inventory' | 'buku' | 'anggota' | 'berita_acara';
 
 export type LibraryBookCategory = 
   | 'Buku Teks Utama' 
@@ -198,6 +198,8 @@ export interface TaskLog {
   volumeUnit: string;
   photoUrl?: string;
   petugas: string;
+  jenisSurat?: string;
+  penerimaSurat?: string;
   notes?: string;
   ownerUserId?: string;
   ownerUsername?: string;

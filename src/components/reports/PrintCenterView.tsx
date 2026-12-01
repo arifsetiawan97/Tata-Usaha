@@ -229,7 +229,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       if (filterClassification !== 'all' && cls !== filterClassification) return false;
       if (filterTaskStatus !== 'all' && (t.status || '').toLowerCase() !== filterTaskStatus) return false;
       if (q) {
-        const hay = `${t.title} ${t.description || ''} ${t.location || ''}`.toLowerCase();
+        const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -374,7 +374,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
         }
         if (filterTaskStatus !== 'all' && (t.status || '').toLowerCase() !== filterTaskStatus) return false;
         if (q) {
-          const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''}`.toLowerCase();
+          const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1323,6 +1323,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                                 <p className="font-semibold text-slate-900 print:text-black">
                                   {task.title}
                                 </p>
+                                {(task.jenisSurat || task.penerimaSurat) && (
+                                  <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
+                                    {[
+                                      task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                      task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
+                                    ].filter(Boolean).join(' · ')}
+                                  </p>
+                                )}
                                 {!isExternal && task.description && (
                                   <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
                                     {task.description}
@@ -1330,9 +1338,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                                 )}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                                <span className="font-medium text-slate-900 print:text-black">
+                                <span className="font-medium text-slate-900 print:text-black block">
                                   {task.petugas || '-'}
                                 </span>
+                                {task.penerimaSurat && (
+                                  <span className="text-[10px] text-slate-600 print:text-black block">
+                                    Penerima Surat: {task.penerimaSurat}
+                                  </span>
+                                )}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5 whitespace-nowrap">
                                 {isExternal
@@ -1516,6 +1529,14 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 <p className="font-semibold">{task.title}</p>
+                                {(task.jenisSurat || task.penerimaSurat) && (
+                                  <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
+                                    {[
+                                      task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                      task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
+                                    ].filter(Boolean).join(' · ')}
+                                  </p>
+                                )}
                                 {!isExternal && (
                                   <p className="text-[11px] text-slate-500 print:text-black">
                                     {getCategoryLabel(task.category, effectiveRole)}
@@ -1528,7 +1549,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                                 )}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-medium">
-                                {task.petugas || '-'}
+                                <span className="block">{task.petugas || '-'}</span>
+                                {task.penerimaSurat && (
+                                  <span className="text-[10px] text-slate-600 print:text-black block">
+                                    Penerima Surat: {task.penerimaSurat}
+                                  </span>
+                                )}
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 {task.location || '-'}

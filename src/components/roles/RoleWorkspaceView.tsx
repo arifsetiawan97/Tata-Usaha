@@ -15,10 +15,14 @@ import {
   Users,
   ScrollText,
   Database,
-  CheckCircle2
+  CheckCircle2,
+  LayoutDashboard
 } from 'lucide-react';
 import { SkeletonLoader } from '../common/SkeletonLoader';
 
+const RoleDashboardView = lazy(() =>
+  import('./RoleDashboardView').then(m => ({ default: m.RoleDashboardView }))
+);
 const PenjagaView = lazy(() => import('./PenjagaView').then(m => ({ default: m.PenjagaView })));
 const TUView = lazy(() => import('./TUView').then(m => ({ default: m.TUView })));
 const ServiceView = lazy(() => import('./ServiceView').then(m => ({ default: m.ServiceView })));
@@ -59,6 +63,11 @@ const ACTIVE_TAB_META: Record<
   RoleSubTab,
   { title: string; description: string; icon: React.ElementType }
 > = {
+  overview: {
+    title: 'Dasbor & Analitik Layanan',
+    description: 'Ringkasan visual kinerja, grafik aktivitas bulanan, distribusi kategori, dan data utama layanan secara real-time.',
+    icon: LayoutDashboard
+  },
   tasks: {
     title: 'Jurnal Tugas Harian',
     description: 'Catat pelaksanaan tugas operasional harian dan pantau progres penyelesaian pekerjaan.',
@@ -114,7 +123,7 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
     isAdminAuthenticated
   } = useApp();
 
-  const currentSubTab = roleSubTabs[role] || 'tasks';
+  const currentSubTab = roleSubTabs[role] || 'overview';
 
   const roleTasks = tasks.filter(t => t.role === role);
   const roleCompletedTasks = roleTasks.filter(t => t.status === 'selesai').length;
@@ -158,7 +167,7 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
     }
   }[role];
 
-  const activeSection = ACTIVE_TAB_META[currentSubTab] || ACTIVE_TAB_META.tasks;
+  const activeSection = ACTIVE_TAB_META[currentSubTab] || ACTIVE_TAB_META.overview;
   const ActiveSectionIcon = activeSection.icon;
   const RoleIcon = roleMeta.icon;
 
@@ -215,8 +224,9 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
       </section>
 
       {/* =================================================================== */}
-      {/* KPI SUMMARY CARDS (Clickable Shortcuts)                             */}
+      {/* KPI SUMMARY CARDS (Clickable Shortcuts on non-dashboard sub-tabs)   */}
       {/* =================================================================== */}
+      {currentSubTab !== 'overview' && (
       <section
         aria-label="Ringkasan Operasional"
         className="no-print grid grid-cols-2 lg:grid-cols-4 gap-3"
@@ -290,12 +300,15 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
           <p className="text-[11px] text-slate-500 mt-0.5">Item terdaftar pada bidang</p>
         </button>
       </section>
+      )}
 
       {/* =================================================================== */}
       {/* DYNAMIC MAIN SECTION CONTENT (Cards & Lists)                        */}
       {/* =================================================================== */}
       <div className="transition-all">
         <Suspense fallback={<SkeletonLoader variant="workspace" theme="light" />}>
+          {currentSubTab === 'overview' && <RoleDashboardView role={role} />}
+
           {currentSubTab === 'tasks' && (
             <div>
               {role === 'PENJAGA' && <PenjagaView />}

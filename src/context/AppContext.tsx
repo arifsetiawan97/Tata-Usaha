@@ -463,11 +463,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [roleSubTabs, setRoleSubTabs] = useState<Record<RoleType, RoleSubTab>>(() => {
     const defaultTabs: Record<RoleType, RoleSubTab> = {
-      TU: 'tasks',
-      PENJAGA: 'tasks',
-      SERVICE: 'tasks',
-      PERPUS: 'tasks',
-      LAB_IPA: 'tasks'
+      TU: 'overview',
+      PENJAGA: 'overview',
+      SERVICE: 'overview',
+      PERPUS: 'overview',
+      LAB_IPA: 'overview'
     };
     const saved = localStorage.getItem(STORAGE_KEYS.SUBTABS);
     if (saved) {
@@ -2475,7 +2475,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setApprovedSchoolHeader((res.data as any).approvedSchoolHeader || null);
     setCurrentUser(loggedInUser);
     setCurrentRole(loggedInUser.role);
-    setRoleSubTab(loggedInUser.role, 'tasks');
+    setRoleSubTab(loggedInUser.role, 'overview');
     setActiveNavTab('dashboard');
     setSessionExpiredNotice(null);
 

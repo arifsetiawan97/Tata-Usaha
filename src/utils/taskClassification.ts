@@ -357,10 +357,31 @@ export function getLocalTodayStr(): string {
   return `${year}-${month}-${day}`;
 }
 
-const FULL_INDO_MONTH_NAMES = [
+export const FULL_INDO_MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
+
+export const LETTER_TYPE_OPTIONS = [
+  'Surat Tugas',
+  'Surat Izin',
+  'Surat Lainnya'
+] as const;
+
+export function formatTaskLetterSummary(task: Pick<TaskLog, 'jenisSurat' | 'penerimaSurat'>): string {
+  const jenis = task.jenisSurat?.trim();
+  const penerima = task.penerimaSurat?.trim();
+  if (jenis && penerima) {
+    return `${jenis} • Penerima Surat: ${penerima}`;
+  }
+  if (jenis) {
+    return jenis;
+  }
+  if (penerima) {
+    return `Penerima Surat: ${penerima}`;
+  }
+  return '';
+}
 
 /**
  * Formats YYYY-MM-DD (or DD-MM-YYYY) into clean Indonesian date text e.g. "26 November 2026"
