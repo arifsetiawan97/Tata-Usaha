@@ -34,11 +34,13 @@ export interface OfficialLetterData {
   kosongkanNomorUrut?: boolean;
   dasar: string;
   judulTugas: string; // "Untuk" pada Surat Tugas
-  penerimaSurat: string; // "Kepada" pada Surat Tugas / Penerima Surat pada Izin & Sakit
+  penerimaSurat: string; // "Kepada" pada Surat Tugas (ringkasan) / Penerima Surat pada Izin & Sakit
+  penerimaList?: string[]; // Daftar penerima tugas (bisa 1, 2, 3, 4, dst. untuk Surat Tugas)
   tempatTugas: string; // "Tempat Tujuan" pada Surat Tugas
   tanggalMulai: string; // YYYY-MM-DD
-  waktu: string; // e.g. "08.00 WIB s/d selesai"
-  keterangan: string; // Keterangan pada Surat Izin / Surat Sakit
+  tanggalSelesai?: string; // Opsional tanggal selesai (untuk rentang hari Surat Izin)
+  waktu: string; // e.g. "08.00 WIB s/d selesai" atau "-"
+  keterangan: string; // Keterangan / "Untuk" pada Surat Izin & Surat Sakit
   pembuatSurat: string; // Pembuat surat (otomatis masuk ke Jurnal Tugas Harian)
   ditetapkanDi: string;
   tanggalPenetapan: string; // YYYY-MM-DD
@@ -82,6 +84,72 @@ export function formatHariTanggalIndoFull(dateStr: string): string {
   const dt = new Date(y, m - 1, d);
   const hari = HARI_INDO[dt.getDay()] || '';
   return `${hari}, ${formatTanggalIndoFull(dateStr)}`;
+}
+
+/**
+ * Format tanggal Surat Izin sesuai contoh PDF:
+ * - Rentang dalam bulan sama -> "Kamis-Sabtu / 08-10 Oktober 2026"
+ * - Rentang beda bulan/tahun -> "Kamis-Senin / 29 Oktober - 02 November 2026"
+ * - 1 hari -> "Kamis / 08 Oktober 2026"
+ */
+export function formatSuratIzinTanggalDisplay(tanggalMulai: string, tanggalSelesai?: string): string {
+  const p1 = String(tanggalMulai || '').split('-').map(Number);
+  if (p1.length !== 3 || !p1[0] || !p1[1] || !p1[2]) return tanggalMulai || '-';
+  const [y1, m1, d1] = p1;
+  const h1 = HARI_INDO[new Date(y1, m1 - 1, d1).getDay()] || '';
+  const dd1 = String(d1).padStart(2, '0');
+  const bln1 = BULAN_INDO[m1 - 1] || '';
+
+  const cleanEnd = String(tanggalSelesai || '').trim();
+  if (!cleanEnd || cleanEnd === tanggalMulai) {
+    return `${h1} / ${dd1} ${bln1} ${y1}`;
+  }
+
+  const p2 = cleanEnd.split('-').map(Number);
+  if (p2.length !== 3 || !p2[0] || !p2[1] || !p2[2]) {
+    return `${h1} / ${dd1} ${bln1} ${y1}`;
+  }
+  const [y2, m2, d2] = p2;
+  const h2 = HARI_INDO[new Date(y2, m2 - 1, d2).getDay()] || '';
+  const dd2 = String(d2).padStart(2, '0');
+  const bln2 = BULAN_INDO[m2 - 1] || '';
+
+  if (y1 === y2 && m1 === m2) {
+    return `${h1}-${h2} / ${dd1}-${dd2} ${bln1} ${y1}`;
+  }
+  if (y1 === y2) {
+    return `${h1}-${h2} / ${dd1} ${bln1} - ${dd2} ${bln2} ${y1}`;
+  }
+  return `${h1}-${h2} / ${dd1} ${bln1} ${y1} - ${dd2} ${bln2} ${y2}`;
+}
+
+/**
+ * Mengembalikan baris tampilan penerima tugas:
+ * - Jika 1 orang -> ["Khoiriyah, S,Hum."]
+ * - Jika >= 2 orang -> ["1. Nama Pertama", "2. Nama Kedua", ...]
+ */
+export function formatRecipientDisplayLines(
+  penerimaList?: string[],
+  fallbackPenerima?: string
+): string[] {
+  const cleaned = (penerimaList || []).map(s => s.trim()).filter(Boolean);
+  if (cleaned.length > 1) {
+    return cleaned.map((nama, idx) => `${idx + 1}. ${nama}`);
+  }
+  if (cleaned.length === 1) {
+    return [cleaned[0]];
+  }
+  const fallback = String(fallbackPenerima || '').trim();
+  return fallback ? [fallback] : [];
+}
+
+export function joinRecipientsPlain(
+  penerimaList?: string[],
+  fallbackPenerima?: string
+): string {
+  const cleaned = (penerimaList || []).map(s => s.trim()).filter(Boolean);
+  if (cleaned.length > 0) return cleaned.join(', ');
+  return String(fallbackPenerima || '').trim();
 }
 
 // Full A4 DXA Dimensions (210mm x 297mm = 11906 x 16838 twips)
@@ -232,7 +300,7 @@ async function createLetterKopTable(data: OfficialLetterData, schoolConfig: Scho
 }
 
 function createKeyValueRowsTable(
-  entries: Array<{ label: string; value: string }>,
+  entries: Array<{ label: string; value: string | string[] }>,
   labelWidthDxa: number = 2500
 ): Table {
   const colonWidthDxa = 260;
@@ -241,47 +309,53 @@ function createKeyValueRowsTable(
   return new Table({
     width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
     borders: BORDERS_NONE,
-    rows: entries.map(
-      entry =>
-        new TableRow({
-          cantSplit: true,
-          children: [
-            new TableCell({
-              width: { size: labelWidthDxa, type: WidthType.DXA },
-              borders: BORDERS_NONE,
-              margins: { top: 55, bottom: 55, left: 0, right: 40 },
-              children: [
+    rows: entries.map(entry => {
+      const valueLines = Array.isArray(entry.value)
+        ? entry.value.length > 0
+          ? entry.value
+          : ['-']
+        : [entry.value || '-'];
+
+      return new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: labelWidthDxa, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            margins: { top: 55, bottom: 55, left: 0, right: 40 },
+            children: [
+              new Paragraph({
+                spacing: { line: 276, after: 0 },
+                children: [new TextRun({ text: entry.label, font: LETTER_FONT, size: 22 })]
+              })
+            ]
+          }),
+          new TableCell({
+            width: { size: colonWidthDxa, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            margins: { top: 55, bottom: 55, left: 0, right: 20 },
+            children: [
+              new Paragraph({
+                spacing: { line: 276, after: 0 },
+                children: [new TextRun({ text: ':', font: LETTER_FONT, size: 22 })]
+              })
+            ]
+          }),
+          new TableCell({
+            width: { size: valWidthDxa, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            margins: { top: 55, bottom: 55, left: 20, right: 0 },
+            children: valueLines.map(
+              (lineText, idx) =>
                 new Paragraph({
-                  spacing: { line: 276, after: 0 },
-                  children: [new TextRun({ text: entry.label, font: LETTER_FONT, size: 22 })]
+                  spacing: { line: 276, after: idx < valueLines.length - 1 ? 40 : 0 },
+                  children: [new TextRun({ text: lineText || '-', font: LETTER_FONT, size: 22 })]
                 })
-              ]
-            }),
-            new TableCell({
-              width: { size: colonWidthDxa, type: WidthType.DXA },
-              borders: BORDERS_NONE,
-              margins: { top: 55, bottom: 55, left: 0, right: 20 },
-              children: [
-                new Paragraph({
-                  spacing: { line: 276, after: 0 },
-                  children: [new TextRun({ text: ':', font: LETTER_FONT, size: 22 })]
-                })
-              ]
-            }),
-            new TableCell({
-              width: { size: valWidthDxa, type: WidthType.DXA },
-              borders: BORDERS_NONE,
-              margins: { top: 55, bottom: 55, left: 20, right: 0 },
-              children: [
-                new Paragraph({
-                  spacing: { line: 276, after: 0 },
-                  children: [new TextRun({ text: entry.value || '-', font: LETTER_FONT, size: 22 })]
-                })
-              ]
-            })
-          ]
-        })
-    )
+            )
+          })
+        ]
+      });
+    })
   });
 }
 
@@ -480,6 +554,8 @@ export async function downloadOfficialLetterDocx(
     })
   ];
 
+  const recipientLines = formatRecipientDisplayLines(data.penerimaList, data.penerimaSurat);
+
   if (data.jenisSurat === 'Surat Tugas') {
     bodyChildren.push(
       createKeyValueRowsTable(
@@ -512,11 +588,54 @@ export async function downloadOfficialLetterDocx(
       }),
       createKeyValueRowsTable(
         [
-          { label: 'Kepada', value: data.penerimaSurat || '-' },
+          { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
           { label: 'Untuk', value: data.judulTugas || '-' },
           { label: 'Tempat Tujuan', value: data.tempatTugas || '-' },
           { label: 'Pada Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
           { label: 'Waktu', value: data.waktu || '08.00 WIB s/d selesai' }
+        ],
+        2550
+      )
+    );
+  } else if (data.jenisSurat === 'Surat Izin') {
+    bodyChildren.push(
+      createKeyValueRowsTable(
+        [{ label: 'Dasar', value: data.dasar || '-' }],
+        1150
+      ),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 420, after: 100 },
+        children: [
+          new TextRun({
+            text: `KEPALA ${(data.kop.namaSekolah || schoolConfig.namaSekolah || 'SEKOLAH').toUpperCase()}`,
+            font: LETTER_FONT,
+            size: 22,
+            bold: true
+          })
+        ]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 360 },
+        children: [
+          new TextRun({
+            text: 'MEMBERI IZIN:',
+            font: LETTER_FONT,
+            size: 22,
+            bold: true
+          })
+        ]
+      }),
+      createKeyValueRowsTable(
+        [
+          { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
+          { label: 'Untuk', value: data.keterangan || data.judulTugas || 'Tidak hadir' },
+          {
+            label: 'Pada Tanggal',
+            value: formatSuratIzinTanggalDisplay(data.tanggalMulai, data.tanggalSelesai)
+          },
+          { label: 'Waktu', value: data.waktu || '-' }
         ],
         2550
       )
@@ -546,10 +665,7 @@ export async function downloadOfficialLetterDocx(
         spacing: { before: 240, after: 160, line: 276 },
         children: [
           new TextRun({
-            text:
-              data.jenisSurat === 'Surat Izin'
-                ? 'Demikian surat izin ini dibuat untuk dapat dipergunakan sebagaimana mestinya.'
-                : 'Demikian surat keterangan sakit ini dibuat agar dapat dipergunakan sebagaimana mestinya.',
+            text: 'Demikian surat keterangan sakit ini dibuat agar dapat dipergunakan sebagaimana mestinya.',
             font: LETTER_FONT,
             size: 22
           })
@@ -586,7 +702,8 @@ export async function downloadOfficialLetterDocx(
   });
 
   const blob = await Packer.toBlob(doc);
-  const safeRecipient = (data.penerimaSurat || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const plainRecipients = joinRecipientsPlain(data.penerimaList, data.penerimaSurat);
+  const safeRecipient = (plainRecipients || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60);
   const filename = `${data.jenisSurat.replace(/\s+/g, '_')}_${safeRecipient}_${data.tanggalMulai || 'A4'}.docx`;
   triggerBlobDownload(blob, filename);
 }
@@ -781,8 +898,14 @@ export async function fillUploadedDocxAndDownload(
 
   const zip = await JSZip.loadAsync(bytes);
   const displayNomor = resolveDisplayNomorSurat(data);
-  const hariTanggal = formatHariTanggalIndoFull(data.tanggalMulai);
+  const hariTanggal =
+    data.jenisSurat === 'Surat Izin'
+      ? formatSuratIzinTanggalDisplay(data.tanggalMulai, data.tanggalSelesai)
+      : formatHariTanggalIndoFull(data.tanggalMulai);
   const tanggalTetap = formatTanggalIndoFull(data.tanggalPenetapan);
+  const recipientLines = formatRecipientDisplayLines(data.penerimaList, data.penerimaSurat);
+  const formattedRecipients = recipientLines.length > 0 ? recipientLines.join('; ') : '-';
+  const plainRecipients = joinRecipientsPlain(data.penerimaList, data.penerimaSurat);
   const judulSurat =
     data.jenisSurat === 'Surat Tugas'
       ? 'SURAT TUGAS'
@@ -796,18 +919,18 @@ export async function fillUploadedDocxAndDownload(
     nomor_surat: displayNomor,
     nomor: displayNomor,
     dasar: data.dasar || '-',
-    kepada: data.penerimaSurat || '-',
-    penerima: data.penerimaSurat || '-',
-    penerima_surat: data.penerimaSurat || '-',
-    penerima_tugas: data.penerimaSurat || '-',
-    untuk: data.judulTugas || '-',
-    judul_tugas: data.judulTugas || '-',
+    kepada: formattedRecipients,
+    penerima: formattedRecipients,
+    penerima_surat: formattedRecipients,
+    penerima_tugas: formattedRecipients,
+    untuk: (data.jenisSurat === 'Surat Izin' ? data.keterangan || data.judulTugas : data.judulTugas) || '-',
+    judul_tugas: (data.jenisSurat === 'Surat Izin' ? data.keterangan || data.judulTugas : data.judulTugas) || '-',
     tempat_tujuan: data.tempatTugas || '-',
     tempat_tugas: data.tempatTugas || '-',
     tempat: data.tempatTugas || '-',
     hari_tanggal: hariTanggal,
     tanggal: hariTanggal,
-    waktu: data.waktu || '08.00 WIB s/d selesai',
+    waktu: data.waktu || (data.jenisSurat === 'Surat Izin' ? '-' : '08.00 WIB s/d selesai'),
     keterangan: data.keterangan || '-',
     pembuat_surat: data.pembuatSurat || '-',
     ditetapkan_di: data.ditetapkanDi || 'Teluk',
@@ -831,7 +954,7 @@ export async function fillUploadedDocxAndDownload(
   }
 
   const outBlob = await zip.generateAsync({ type: 'blob' });
-  const safeRecipient = (data.penerimaSurat || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeRecipient = (plainRecipients || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60);
   const filename = `${data.jenisSurat.replace(/\s+/g, '_')}_${safeRecipient}_${data.tanggalMulai || 'A4'}.docx`;
   triggerBlobDownload(outBlob, filename);
 }
