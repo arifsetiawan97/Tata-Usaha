@@ -1,6 +1,6 @@
 export type RoleType = 'TU' | 'PENJAGA' | 'SERVICE' | 'PERPUS' | 'LAB_IPA';
 
-export type RoleSubTab = 'overview' | 'tasks' | 'tupoksi' | 'monthly' | 'annual' | 'inventory' | 'buku' | 'anggota' | 'berita_acara';
+export type RoleSubTab = 'overview' | 'tasks' | 'tupoksi' | 'monthly' | 'annual' | 'inventory' | 'buku' | 'anggota' | 'berita_acara' | 'buat_surat';
 
 export type LibraryBookCategory = 
   | 'Buku Teks Utama' 
@@ -407,7 +407,10 @@ export type BeritaAcaraTemplateId =
   | 'pemusnahan_arsip_barang'
   | 'ppdb_spmb'
   | 'kehilangan_kerusakan'
-  | 'surat_pengantar_berobat';
+  | 'surat_pengantar_berobat'
+  | 'surat_tugas_resmi'
+  | 'surat_izin_resmi'
+  | 'surat_sakit_resmi';
 
 export interface BeritaAcaraSignatory {
   roleLabel: string;

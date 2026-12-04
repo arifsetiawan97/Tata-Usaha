@@ -34,7 +34,8 @@ import {
   LayoutGrid,
   LayoutDashboard,
   ChevronRight,
-  Printer
+  Printer,
+  FileSignature
 } from 'lucide-react';
 import { initialSchoolConfig } from '../../data/initialData';
 import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
@@ -280,6 +281,7 @@ export const Header: React.FC = () => {
     tupoksiDefinitions,
     libraryBooks,
     libraryMemberStats,
+    beritaAcaraHistory,
     updateRolePin,
     currentUser,
     logoutAccessUser,
@@ -387,6 +389,16 @@ export const Header: React.FC = () => {
     (libraryMemberStats?.guruPendidik || 0) +
     (libraryMemberStats?.staffTendik || 0);
 
+  const roleLetterCount = beritaAcaraHistory.filter(item => {
+    const isLetter =
+      item.templateId === 'surat_tugas_resmi' ||
+      item.templateId === 'surat_izin_resmi' ||
+      item.templateId === 'surat_sakit_resmi';
+    if (!isLetter) return false;
+    const itemRole = item.formValues?.role;
+    return !itemRole || itemRole === currentRole;
+  }).length;
+
   const currentTab: RoleSubTab | 'archive' | 'print_center' =
     activeNavTab === 'archive'
       ? 'archive'
@@ -407,6 +419,13 @@ export const Header: React.FC = () => {
       shortLabel: 'Tugas',
       icon: CalendarDays,
       count: roleTasks.length
+    },
+    {
+      id: 'buat_surat',
+      label: 'Buat Surat Resmi',
+      shortLabel: 'Surat',
+      icon: FileSignature,
+      count: roleLetterCount
     },
     {
       id: 'tupoksi',

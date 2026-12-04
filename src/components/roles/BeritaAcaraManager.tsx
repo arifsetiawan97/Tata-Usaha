@@ -67,11 +67,22 @@ export const BeritaAcaraManager: React.FC = () => {
   const {
     effectiveSchoolConfig: schoolConfig,
     inventories,
-    beritaAcaraHistory: savedHistory,
+    beritaAcaraHistory: rawBeritaAcaraHistory,
     saveBeritaAcaraRecord,
     deleteBeritaAcaraRecord,
     isAdminAuthenticated
   } = useApp();
+
+  const savedHistory = useMemo(
+    () =>
+      rawBeritaAcaraHistory.filter(
+        rec =>
+          rec.templateId !== 'surat_tugas_resmi' &&
+          rec.templateId !== 'surat_izin_resmi' &&
+          rec.templateId !== 'surat_sakit_resmi'
+      ),
+    [rawBeritaAcaraHistory]
+  );
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('Semua');
   const [activeTemplateId, setActiveTemplateId] = useState<BeritaAcaraTemplateId>('kelulusan');

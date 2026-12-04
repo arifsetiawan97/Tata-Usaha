@@ -15,7 +15,8 @@ import {
   Users,
   ScrollText,
   Database,
-  LayoutDashboard
+  LayoutDashboard,
+  FileSignature
 } from 'lucide-react';
 import { SkeletonLoader } from '../common/SkeletonLoader';
 
@@ -48,6 +49,9 @@ const LibraryMemberManager = lazy(() =>
 const BeritaAcaraManager = lazy(() =>
   import('./BeritaAcaraManager').then(m => ({ default: m.BeritaAcaraManager }))
 );
+const SuratResmiManager = lazy(() =>
+  import('./SuratResmiManager').then(m => ({ default: m.SuratResmiManager }))
+);
 
 interface RoleWorkspaceViewProps {
   role: RoleType;
@@ -71,6 +75,12 @@ const ACTIVE_TAB_META: Record<
     title: 'Jurnal Tugas Harian',
     description: 'Catat pelaksanaan tugas operasional harian dan pantau progres penyelesaian pekerjaan.',
     icon: CalendarDays
+  },
+  buat_surat: {
+    title: 'Buat Surat Resmi (Full A4)',
+    description:
+      'Susun, unggah format, cetak Full A4, atau unduh Word Surat Tugas, Surat Izin, dan Surat Sakit yang otomatis tercatat ke Jurnal Tugas Harian.',
+    icon: FileSignature
   },
   tupoksi: {
     title: 'Tugas Pokok & Tambahan',
@@ -260,6 +270,8 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
           {currentSubTab === 'anggota' && <LibraryMemberManager />}
 
           {currentSubTab === 'berita_acara' && role === 'TU' && <BeritaAcaraManager />}
+
+          {currentSubTab === 'buat_surat' && <SuratResmiManager role={role} />}
         </Suspense>
       </div>
     </div>

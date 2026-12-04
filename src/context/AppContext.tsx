@@ -100,7 +100,7 @@ interface AppContextType {
   currentRole: RoleType | null;
   setCurrentRole: (role: RoleType | null) => void;
   tasks: TaskLog[];
-  addTask: (task: Omit<TaskLog, 'id'>) => void;
+  addTask: (task: Omit<TaskLog, 'id'> & { id?: string }) => string;
   updateTask: (id: string, updated: Partial<TaskLog>) => void;
   deleteTask: (id: string) => void;
   deleteMultipleTasks: (ids: string[]) => Promise<boolean>;
@@ -1302,10 +1302,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // CRUD OPERATIONS (PERMANENT AUTO-SAVE + PER-USER ISOLATION)
   // =========================================================================
 
-  const addTask = (newTask: Omit<TaskLog, 'id'>) => {
+  const addTask = (newTask: Omit<TaskLog, 'id'> & { id?: string }): string => {
     const created: TaskLog = {
       ...newTask,
-      id: `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: newTask.id || `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
     persistRecordPermanent('tasks', 'CREATE', created, 'Jurnal Tugas').then(res => {
@@ -1318,6 +1318,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     });
+    return created.id;
   };
 
   const syncBatchTasksToMonthlyReports = (savedBatch: TaskLog[], allTasks: TaskLog[]) => {

@@ -622,12 +622,16 @@ export function findDuplicateRecordIndex(existingList, candidate, collection) {
         return (
           item.role === candidate.role &&
           item.date === candidate.date &&
-          String(item.title || '').toLowerCase() === String(candidate.title || '').toLowerCase()
+          String(item.title || '').toLowerCase() === String(candidate.title || '').toLowerCase() &&
+          String(item.penerimaSurat || '').toLowerCase() === String(candidate.penerimaSurat || '').toLowerCase() &&
+          String(item.jenisSurat || '').toLowerCase() === String(candidate.jenisSurat || '').toLowerCase()
         );
       case 'beritaAcaraHistory':
         return (
-          candidate.nomorSurat &&
-          item.nomorSurat &&
+          Boolean(candidate.nomorSurat) &&
+          !String(candidate.nomorSurat).includes('/   /') &&
+          !String(candidate.nomorSurat).includes('/  /') &&
+          Boolean(item.nomorSurat) &&
           String(item.nomorSurat).toLowerCase() === String(candidate.nomorSurat).toLowerCase() &&
           item.templateId === candidate.templateId
         );
