@@ -1638,7 +1638,8 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
                   ? [
                       t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
                       t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : '',
-                      t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : ''
+                      t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : '',
+                      t.notes ? `Ket: ${t.notes}` : ''
                     ].filter(Boolean).join(' · ') || undefined
                   : [
                       t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
@@ -1648,9 +1649,9 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
                       t.notes ? `Ket: ${t.notes}` : ''
                     ].filter(Boolean).join(' — ') || undefined
               }),
-              createBodyCell(isExternal ? (t.location || '-') : (t.location || 'Lingkungan Sekolah'), taskWidths[4], { size: 18 }),
-              createBodyCell(isExternal ? '-' : `${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`, taskWidths[5], { align: AlignmentType.CENTER, size: 18 }),
-              createBodyCell(isExternal ? '-' : (t.volumeUnit || '1 keg.'), taskWidths[6], { align: AlignmentType.CENTER, size: 18 }),
+              createBodyCell(t.location || '-', taskWidths[4], { size: 18 }),
+              createBodyCell(isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`, taskWidths[5], { align: AlignmentType.CENTER, size: 18 }),
+              createBodyCell(isExternal || !t.volumeUnit ? '-' : t.volumeUnit, taskWidths[6], { align: AlignmentType.CENTER, size: 18 }),
               createBodyCell(isExternal ? '-' : (t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana'), taskWidths[7], {
                 align: AlignmentType.CENTER,
                 bold: !isExternal,

@@ -289,6 +289,44 @@ export const PerpusView: React.FC = () => {
                     title="Pilih tugas ini"
                   />
                   {isExternalOrOtherTask(task.category) ? (
+                    task.jenisSurat === 'Surat Izin' || task.jenisSurat === 'Surat Sakit' ? (
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold text-amber-900 flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                            <span>{formatIndonesianDate(task.date)}</span>
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                            {task.jenisSurat}
+                          </span>
+                        </div>
+                        <div className="space-y-0.5 text-xs text-slate-700">
+                          <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
+                        </div>
+                      </div>
+                    ) : task.jenisSurat === 'Surat Tugas' ? (
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-semibold text-amber-900 flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                            <span>{formatIndonesianDate(task.date)}</span>
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                            Surat Tugas
+                          </span>
+                        </div>
+                        <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                          {task.title}
+                        </h3>
+                        <div className="space-y-0.5 text-xs text-slate-700">
+                          <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
+                        </div>
+                      </div>
+                    ) : (
                     <div className="space-y-1 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
                         <span className="font-semibold text-amber-900 flex items-center gap-1">
@@ -324,6 +362,62 @@ export const PerpusView: React.FC = () => {
                         </p>
                       )}
                     </div>
+                    )
+                  ) : task.jenisSurat === 'Surat Izin' || task.jenisSurat === 'Surat Sakit' ? (
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-purple-900 flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                          <span>{task.date}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                          {task.jenisSurat}
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          task.status === 'selesai'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : task.status === 'dalam_proses'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}>
+                          {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
+                        </span>
+                      </div>
+                      <div className="space-y-0.5 text-xs text-slate-700">
+                        <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
+                      </div>
+                    </div>
+                  ) : task.jenisSurat === 'Surat Tugas' ? (
+                    <div className="space-y-1.5 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-purple-900 flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                          <span>{task.date}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                          Surat Tugas
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                          task.status === 'selesai'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : task.status === 'dalam_proses'
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}>
+                          {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
+                        </span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                        {task.title}
+                      </h3>
+                      <div className="space-y-0.5 text-xs text-slate-700">
+                        <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-2 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -333,10 +427,6 @@ export const PerpusView: React.FC = () => {
                             : 'bg-amber-100 text-amber-800 border border-amber-200'
                         }`}>
                           {task.taskType === 'pokok' ? '⭐ Tugas Pokok' : '📌 Tugas Tambahan'}
-                        </span>
-
-                        <span className="px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          {task.category.replace('_', ' ').toUpperCase()}
                         </span>
 
                         <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
@@ -359,18 +449,24 @@ export const PerpusView: React.FC = () => {
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
                           <span>{task.date}</span>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{task.timeStart} - {task.timeEnd} WIB</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                          <span className="truncate max-w-[200px]">{task.location}</span>
-                        </div>
-                        <div className="flex items-center gap-1 font-semibold text-purple-700">
-                          <Tag className="w-3.5 h-3.5" />
-                          <span>Vol: {task.volumeUnit}</span>
-                        </div>
+                        {(task.timeStart || task.timeEnd) && (
+                          <div className="flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{task.timeStart}{task.timeEnd ? ` - ${task.timeEnd}` : ''} WIB</span>
+                          </div>
+                        )}
+                        {task.location && (
+                          <div className="flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                            <span className="truncate max-w-[200px]">{task.location}</span>
+                          </div>
+                        )}
+                        {task.volumeUnit && (
+                          <div className="flex items-center gap-1 font-semibold text-purple-700">
+                            <Tag className="w-3.5 h-3.5" />
+                            <span>Vol: {task.volumeUnit}</span>
+                          </div>
+                        )}
                         {task.jenisSurat && (
                           <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
                             {task.jenisSurat}

@@ -1900,9 +1900,9 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 font-medium">{t.location || '-'}</td>
                       <td className="py-2.5 px-3 text-center text-slate-600 whitespace-nowrap font-mono text-[11px]">
-                        {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd} WIB`}
+                        {isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart} - ${t.timeEnd} WIB`}
                       </td>
-                      <td className="py-2.5 px-3 text-slate-800 font-semibold">{isExternal ? '-' : t.volumeUnit}</td>
+                      <td className="py-2.5 px-3 text-slate-800 font-semibold">{isExternal || !t.volumeUnit ? '-' : t.volumeUnit}</td>
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
                         {isExternal ? (
                           <span className="text-slate-400 font-mono text-[11px]">-</span>

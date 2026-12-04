@@ -216,6 +216,11 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
       const status = ['selesai', 'dalam_proses', 'perlu_tindak_lanjut'].includes(record.status)
         ? record.status
         : 'selesai';
+      const jenisSuratVal = asTrimmedString(record.jenisSurat, 120);
+      const categoryVal = asTrimmedString(record.category, 80) || 'layanan_umum';
+      const allowEmptySchedule =
+        ['Surat Izin', 'Surat Sakit', 'Surat Tugas'].includes(jenisSuratVal) ||
+        ['dinas_luar', 'tugas_lainnya', 'lainnya'].includes(categoryVal);
       return {
         valid: true,
         record: {
@@ -224,15 +229,15 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           role,
           title,
           date: date.slice(0, 10),
-          category: asTrimmedString(record.category, 80) || 'layanan_umum',
+          category: categoryVal,
           description: asTrimmedString(record.description, 5000),
           location: asTrimmedString(record.location, 300),
-          timeStart: asTrimmedString(record.timeStart, 16) || '07:00',
-          timeEnd: asTrimmedString(record.timeEnd, 16) || '08:00',
+          timeStart: allowEmptySchedule ? asTrimmedString(record.timeStart, 16) : (asTrimmedString(record.timeStart, 16) || '07:00'),
+          timeEnd: allowEmptySchedule ? asTrimmedString(record.timeEnd, 16) : (asTrimmedString(record.timeEnd, 16) || '08:00'),
           status,
-          volumeUnit: asTrimmedString(record.volumeUnit, 200) || '1 kegiatan',
+          volumeUnit: allowEmptySchedule ? asTrimmedString(record.volumeUnit, 200) : (asTrimmedString(record.volumeUnit, 200) || '1 kegiatan'),
           petugas: asTrimmedString(record.petugas, 200) || 'Petugas Layanan',
-          jenisSurat: asTrimmedString(record.jenisSurat, 120),
+          jenisSurat: jenisSuratVal,
           penerimaSurat: asTrimmedString(record.penerimaSurat, 200)
         }
       };

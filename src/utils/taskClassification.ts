@@ -365,6 +365,7 @@ export const FULL_INDO_MONTH_NAMES = [
 export const LETTER_TYPE_OPTIONS = [
   'Surat Tugas',
   'Surat Izin',
+  'Surat Sakit',
   'Surat Lainnya'
 ] as const;
 

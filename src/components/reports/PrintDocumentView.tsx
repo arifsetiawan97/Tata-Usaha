@@ -1316,20 +1316,20 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         {!isExternal && task.description && (
                                           <span className="text-[9px] text-slate-600 block mt-0.5 leading-snug">{task.description}</span>
                                         )}
-                                        {!isExternal && task.notes && (
+                                        {task.notes && (
                                           <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-snug">
                                             Ket: {task.notes}
                                           </span>
                                         )}
                                       </td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px] text-slate-700">
-                                        {isExternal ? (task.location || '-') : (task.location || 'Lingkungan Sekolah')}
+                                        {task.location || '-'}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                        {isExternal ? '-' : `${task.timeStart || '07.00'} - ${task.timeEnd || '08.00'}`}
+                                        {isExternal || (!task.timeStart && !task.timeEnd) ? '-' : `${task.timeStart}${task.timeEnd ? ` - ${task.timeEnd}` : ''}`}
                                       </td>
                                       <td className="py-1 px-1 text-center font-mono border border-slate-300 print:border-black text-[9px]">
-                                        {isExternal ? '-' : (task.volumeUnit || '1 keg.')}
+                                        {isExternal || !task.volumeUnit ? '-' : task.volumeUnit}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black">
                                         <span className="text-[8.5px] font-bold text-emerald-800 print:text-black">
@@ -1951,16 +1951,19 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                           {!isExternal && t.description && (
                                             <span className="text-[9px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
                                           )}
+                                          {t.notes && (
+                                            <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-tight">Ket: {t.notes}</span>
+                                          )}
                                           {t.photoUrl && (
                                             <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
                                           )}
                                         </td>
                                         <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.location || '-'}</td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                          {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}
+                                          {isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}
                                         </td>
                                         <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">
-                                          {isExternal ? '-' : t.volumeUnit}
+                                          {isExternal || !t.volumeUnit ? '-' : t.volumeUnit}
                                         </td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold text-[9px]">
                                           {isExternal ? (
@@ -2095,16 +2098,19 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                           {!isExternal && t.description && (
                                             <span className="text-[9.5px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
                                           )}
+                                          {t.notes && (
+                                            <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-tight">Ket: {t.notes}</span>
+                                          )}
                                           {t.photoUrl && (
                                             <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
                                           )}
                                         </td>
                                         <td className="py-1 px-1.5 border border-slate-300 print:border-black">{t.location || '-'}</td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                          {isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}
+                                          {isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}
                                         </td>
                                         <td className="py-1 px-1.5 border border-slate-300 print:border-black font-medium">
-                                          {isExternal ? '-' : t.volumeUnit}
+                                          {isExternal || !t.volumeUnit ? '-' : t.volumeUnit}
                                         </td>
                                         <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold uppercase text-[9px]">
                                           {isExternal ? (

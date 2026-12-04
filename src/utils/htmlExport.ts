@@ -1074,15 +1074,15 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
                 <td style="font-size: 7.5pt; font-weight: bold; white-space: nowrap; color: ${isPokok ? '#1e40af' : '#b45309'};">
                   ${isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                 </td>
-                <td class="col-time">${isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}</td>
+                <td class="col-time">${isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
                   ${(t.jenisSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
                   ${t.petugas ? `<div style="color: ${isExternal ? '#92400e' : '#334155'}; font-size: 7.5pt; margin-top: 1px;">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></div>` : ''}
                   ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8pt; margin-top: 1px;">${t.description}</div>` : ''}
-                  ${!isExternal && t.notes ? `<div style="color: #64748b; font-size: 7.5pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
+                  ${t.notes ? `<div style="color: #64748b; font-size: 7.5pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
                 </td>
-                <td class="col-vol">${isExternal ? '-' : t.volumeUnit}</td>
+                <td class="col-vol">${isExternal || !t.volumeUnit ? '-' : t.volumeUnit}</td>
                 <td class="col-loc">${t.location || '-'}</td>
                 <td style="text-align: center; font-weight: bold; font-size: 7.5pt; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
                   ${isExternal ? '-' : (t.status === 'selesai' ? 'Selesai 100%' : 'Proses')}
@@ -1160,15 +1160,15 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
                 <td style="font-size: 8pt; font-weight: bold; white-space: nowrap; color: ${isPokok ? '#1e40af' : '#b45309'};">
                   ${isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
                 </td>
-                <td class="col-time">${isExternal ? '-' : `${t.timeStart} - ${t.timeEnd}`}</td>
+                <td class="col-time">${isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
                   ${(t.jenisSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
                   ${t.petugas ? `<div style="color: ${isExternal ? '#92400e' : '#334155'}; font-size: 7.5pt; margin-top: 1px;">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></div>` : ''}
                   ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8.5pt; margin-top: 2px;">${t.description}</div>` : ''}
-                  ${!isExternal && t.notes ? `<div style="color: #64748b; font-size: 8pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
+                  ${t.notes ? `<div style="color: #64748b; font-size: 8pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
                 </td>
-                <td class="col-vol">${isExternal ? '-' : t.volumeUnit}</td>
+                <td class="col-vol">${isExternal || !t.volumeUnit ? '-' : t.volumeUnit}</td>
                 <td class="col-loc">${t.location || '-'}</td>
                 <td style="text-align: center; font-weight: bold; font-size: 8pt; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
                   ${isExternal ? '-' : (t.status === 'selesai' ? 'Selesai 100%' : 'Proses')}

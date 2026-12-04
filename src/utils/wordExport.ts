@@ -850,11 +850,11 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
                       ${(t.jenisSurat || t.penerimaSurat) ? `<br><small style="color: #1e3a8a; font-weight: bold;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</small>` : ''}
                       ${t.petugas ? `<br><small style="color: ${isExternal ? '#92400e' : '#334155'};">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></small>` : ''}
                       ${!isExternal && t.description ? `<br><small style="color: #475569;">${t.description}</small>` : ''}
-                      ${!isExternal && t.notes ? `<br><small style="color: #64748b; font-style: italic;">Ket: ${t.notes}</small>` : ''}
+                      ${t.notes ? `<br><small style="color: #64748b; font-style: italic;">Ket: ${t.notes}</small>` : ''}
                     </td>
-                    <td>${isExternal ? (t.location || '-') : (t.location || 'Lingkungan Sekolah')}</td>
-                    <td style="text-align: center; font-family: monospace;">${isExternal ? '-' : `${t.timeStart || '07.00'} - ${t.timeEnd || '08.00'}`}</td>
-                    <td style="text-align: center;">${isExternal ? '-' : (t.volumeUnit || '1 keg.')}</td>
+                    <td>${isExternal ? (t.location || '-') : (t.location || '-')}</td>
+                    <td style="text-align: center; font-family: monospace;">${isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}</td>
+                    <td style="text-align: center;">${isExternal || !t.volumeUnit ? '-' : t.volumeUnit}</td>
                     <td style="text-align: center; font-weight: bold; color: ${isExternal ? '#64748b' : t.status === 'selesai' ? '#15803d' : '#b45309'};">
                       ${isExternal ? '-' : (t.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana')}
                     </td>
