@@ -1909,20 +1909,89 @@ export async function handleAdminRoute(segments, req, res) {
       nextMainBackground = bgCheck.config;
     }
 
+    const hasOfficialLetterTemplates = Object.prototype.hasOwnProperty.call(
+      bodyCheck.value || {},
+      'officialLetterTemplates'
+    );
+    let nextOfficialLetterTemplates = Array.isArray(db.siteSettings?.officialLetterTemplates)
+      ? db.siteSettings.officialLetterTemplates
+      : [];
+
+    if (hasOfficialLetterTemplates) {
+      const rawList = bodyCheck.value.officialLetterTemplates;
+      if (!Array.isArray(rawList)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Format daftar template surat resmi harus berupa array.'
+        });
+      }
+      nextOfficialLetterTemplates = rawList.slice(0, 40).map((item, idx) => {
+        const obj = item && typeof item === 'object' ? item : {};
+        const cleanId = String(obj.id || `custom_${idx + 1}`)
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .slice(0, 64);
+        const cleanLabel = String(obj.label || `Surat ${idx + 1}`).trim().slice(0, 80);
+        const cleanHeading = String(obj.heading || cleanLabel.toUpperCase()).trim().slice(0, 120);
+        const cleanLayout = ['tugas_izin', 'pengantar_tabel', 'naskah_resmi'].includes(obj.layoutMode)
+          ? obj.layoutMode
+          : 'naskah_resmi';
+        const docxStr = typeof obj.docxTemplateBase64 === 'string' ? obj.docxTemplateBase64 : '';
+        const visualStr = typeof obj.visualRefBase64 === 'string' ? obj.visualRefBase64 : '';
+        return {
+          id: cleanId || `custom_${idx + 1}`,
+          label: cleanLabel || `Surat ${idx + 1}`,
+          heading: cleanHeading || 'SURAT RESMI',
+          nomorPrefix: String(obj.nomorPrefix || '421.3').trim().slice(0, 40),
+          layoutMode: cleanLayout,
+          subHeadingLine1: String(obj.subHeadingLine1 || '').slice(0, 200),
+          subHeadingLine2: String(obj.subHeadingLine2 || '').slice(0, 200),
+          defaultDasar: String(obj.defaultDasar || '').slice(0, 1000),
+          introParagraph: String(obj.introParagraph || '').slice(0, 3000),
+          closingParagraph: String(obj.closingParagraph || '').slice(0, 2000),
+          defaultWaktu: String(obj.defaultWaktu || '').slice(0, 120),
+          defaultLampiran: String(obj.defaultLampiran || '').slice(0, 120),
+          keteranganLabel: String(obj.keteranganLabel || '').slice(0, 120),
+          jabatanPenandaTangan: String(obj.jabatanPenandaTangan || 'Kepala sekolah').slice(0, 120),
+          ...(docxStr.startsWith('data:') && docxStr.length <= 1_800_000
+            ? {
+                docxTemplateBase64: docxStr,
+                docxTemplateFileName: String(obj.docxTemplateFileName || 'template.docx').slice(0, 160)
+              }
+            : {}),
+          ...(visualStr.startsWith('data:') && visualStr.length <= 1_800_000
+            ? {
+                visualRefBase64: visualStr,
+                visualRefFileName: String(obj.visualRefFileName || 'contoh_format').slice(0, 160),
+                visualRefMimeType: String(obj.visualRefMimeType || 'application/pdf').slice(0, 120)
+              }
+            : {}),
+          updatedAt: new Date().toISOString()
+        };
+      });
+    }
+
     db.siteSettings = {
       welcomeHeadline: headline,
       welcomeSubheadline: subheadline,
       mainBackground: nextMainBackground,
+      officialLetterTemplates: nextOfficialLetterTemplates,
       updatedAt: new Date().toISOString(),
       updatedBy: 'ADMIN_UTAMA'
     };
     appendAuditLog(db, {
       actor: 'ADMIN_UTAMA',
       actorRole: 'ADMIN',
-      action: hasMainBackground && !hasHeadline ? 'UPDATE_MAIN_BACKGROUND' : 'UPDATE_WELCOME_TEXT',
+      action: hasOfficialLetterTemplates
+        ? 'UPDATE_LETTER_FORMATS'
+        : hasMainBackground && !hasHeadline
+        ? 'UPDATE_MAIN_BACKGROUND'
+        : 'UPDATE_WELCOME_TEXT',
       targetDatabase: 'siteSettings',
       status: 'SUCCESS',
-      detail: hasMainBackground
+      detail: hasOfficialLetterTemplates
+        ? `Format Surat Resmi Admin diperbarui (${nextOfficialLetterTemplates.length} jenis surat).`
+        : hasMainBackground
         ? `Pengaturan tampilan & background halaman pembuka diperbarui (mode: ${nextMainBackground?.mode || 'default'}).`
         : `Kalimat pembuka diperbarui menjadi "${headline}".`
     });
@@ -1930,7 +1999,9 @@ export async function handleAdminRoute(segments, req, res) {
     return res.status(200).json({
       ok: true,
       siteSettings: db.siteSettings,
-      message: hasMainBackground && !hasHeadline
+      message: hasOfficialLetterTemplates
+        ? 'Format Surat Resmi berhasil disimpan & disinkronkan ke seluruh layanan.'
+        : hasMainBackground && !hasHeadline
         ? 'Background menu utama berhasil diperbarui untuk semua pengunjung.'
         : 'Pengaturan halaman pembuka berhasil diperbarui.'
     });

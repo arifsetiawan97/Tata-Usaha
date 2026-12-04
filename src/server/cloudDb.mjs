@@ -546,6 +546,10 @@ function migrateAndNormalizeDb(parsed) {
         patched = true;
       }
     }
+    if (!Array.isArray(parsed.siteSettings.officialLetterTemplates)) {
+      parsed.siteSettings.officialLetterTemplates = [];
+      patched = true;
+    }
   }
 
   if (!Array.isArray(parsed.softDeletedItems)) {

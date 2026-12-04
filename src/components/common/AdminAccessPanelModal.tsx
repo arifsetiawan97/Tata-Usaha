@@ -8,6 +8,7 @@ import {
   Database,
   Eye,
   EyeOff,
+  FileSignature,
   HardDrive,
   Loader2,
   Lock,
@@ -22,6 +23,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { AdminCapacityDatabasesTab } from '../admin/AdminCapacityDatabasesTab';
 import { AdminDataGovernanceTab } from '../admin/AdminDataGovernanceTab';
+import { AdminLetterFormatsTab } from '../admin/AdminLetterFormatsTab';
 import { AdminMigrationTab } from '../admin/AdminMigrationTab';
 import { AdminProfileSettingsTab } from '../admin/AdminProfileSettingsTab';
 import { AdminTrashBackupTab } from '../admin/AdminTrashBackupTab';
@@ -33,7 +35,14 @@ interface AdminAccessPanelModalProps {
   onClose: () => void;
 }
 
-type ConsoleTab = 'capacity' | 'data' | 'trash_backup' | 'migration' | 'users_audit' | 'profile';
+type ConsoleTab =
+  | 'capacity'
+  | 'data'
+  | 'letter_formats'
+  | 'trash_backup'
+  | 'migration'
+  | 'users_audit'
+  | 'profile';
 
 export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ isOpen, onClose }) => {
   const {
@@ -330,6 +339,11 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                     icon: Database
                   },
                   {
+                    id: 'letter_formats',
+                    label: 'Format Surat',
+                    icon: FileSignature
+                  },
+                  {
                     id: 'trash_backup',
                     label: `Arsip & Backup${trashCount > 0 ? ` (${trashCount})` : ''}`,
                     icon: Archive
@@ -429,6 +443,12 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
               )}
               {activeTab === 'data' && (
                 <AdminDataGovernanceTab
+                  onNotice={handleNotice}
+                  onRefreshDashboard={refreshAdminDashboard}
+                />
+              )}
+              {activeTab === 'letter_formats' && (
+                <AdminLetterFormatsTab
                   onNotice={handleNotice}
                   onRefreshDashboard={refreshAdminDashboard}
                 />

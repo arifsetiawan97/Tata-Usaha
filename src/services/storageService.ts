@@ -8,6 +8,7 @@
 
 import {
   AccessSecurityRules,
+  AdminLetterFormatTemplate,
   AdminProfile,
   AnnualReport,
   ApprovedSchoolHeader,
@@ -742,6 +743,7 @@ class StorageService {
     welcomeHeadline?: string;
     welcomeSubheadline?: string;
     mainBackground?: BackgroundConfig | null;
+    officialLetterTemplates?: AdminLetterFormatTemplate[];
   }) {
     return this.requestJson('/api/admin/site-settings', {
       method: 'PUT',

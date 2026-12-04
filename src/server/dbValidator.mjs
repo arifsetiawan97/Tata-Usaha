@@ -219,7 +219,7 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
       const jenisSuratVal = asTrimmedString(record.jenisSurat, 120);
       const categoryVal = asTrimmedString(record.category, 80) || 'layanan_umum';
       const allowEmptySchedule =
-        ['Surat Izin', 'Surat Sakit', 'Surat Tugas'].includes(jenisSuratVal) ||
+        Boolean(jenisSuratVal) ||
         ['dinas_luar', 'tugas_lainnya', 'lainnya'].includes(categoryVal);
       return {
         valid: true,

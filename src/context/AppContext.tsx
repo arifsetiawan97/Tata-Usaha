@@ -430,7 +430,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({
     welcomeHeadline: DEFAULT_WELCOME_HEADLINE,
     welcomeSubheadline: DEFAULT_WELCOME_SUBHEADLINE,
-    mainBackground: null
+    mainBackground: null,
+    officialLetterTemplates: []
   });
   const [userServiceBackgrounds, setUserServiceBackgrounds] = useState<Record<string, BackgroundConfig>>({});
   const [databaseCapacitySummary, setDatabaseCapacitySummary] = useState<DatabaseCapacityQuickSummary | null>(null);
@@ -516,6 +517,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         welcomeHeadline: serverData.siteSettings.welcomeHeadline?.trim() || DEFAULT_WELCOME_HEADLINE,
         welcomeSubheadline: serverData.siteSettings.welcomeSubheadline?.trim() || DEFAULT_WELCOME_SUBHEADLINE,
         mainBackground: serverData.siteSettings.mainBackground || null,
+        officialLetterTemplates: Array.isArray(serverData.siteSettings.officialLetterTemplates)
+          ? serverData.siteSettings.officialLetterTemplates
+          : [],
         updatedAt: serverData.siteSettings.updatedAt,
         updatedBy: serverData.siteSettings.updatedBy
       });

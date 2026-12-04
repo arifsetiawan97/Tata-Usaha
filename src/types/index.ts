@@ -410,7 +410,10 @@ export type BeritaAcaraTemplateId =
   | 'surat_pengantar_berobat'
   | 'surat_tugas_resmi'
   | 'surat_izin_resmi'
-  | 'surat_sakit_resmi';
+  | 'surat_sakit_resmi'
+  | 'surat_pengantar_resmi'
+  | 'surat_permohonan_resmi'
+  | 'surat_lainnya_resmi';
 
 export interface BeritaAcaraSignatory {
   roleLabel: string;
@@ -467,7 +470,7 @@ export interface GeneratedBeritaAcaraContent {
 
 export interface SavedBeritaAcaraRecord {
   id: string;
-  templateId: BeritaAcaraTemplateId;
+  templateId: BeritaAcaraTemplateId | (string & {});
   templateTitle: string;
   nomorSurat: string;
   tanggalSurat: string;
@@ -568,10 +571,36 @@ export interface BackgroundConfig {
   deleted?: boolean;
 }
 
+export type AdminLetterLayoutMode = 'tugas_izin' | 'pengantar_tabel' | 'naskah_resmi';
+
+export interface AdminLetterFormatTemplate {
+  id: string;
+  label: string;
+  heading: string;
+  nomorPrefix: string;
+  layoutMode: AdminLetterLayoutMode;
+  subHeadingLine1?: string;
+  subHeadingLine2?: string;
+  defaultDasar?: string;
+  introParagraph?: string;
+  closingParagraph?: string;
+  defaultWaktu?: string;
+  defaultLampiran?: string;
+  keteranganLabel?: string;
+  jabatanPenandaTangan?: string;
+  docxTemplateBase64?: string;
+  docxTemplateFileName?: string;
+  visualRefBase64?: string;
+  visualRefFileName?: string;
+  visualRefMimeType?: string;
+  updatedAt?: string;
+}
+
 export interface SiteSettings {
   welcomeHeadline: string;
   welcomeSubheadline?: string;
   mainBackground?: BackgroundConfig | null;
+  officialLetterTemplates?: AdminLetterFormatTemplate[];
   updatedAt?: string;
   updatedBy?: string;
 }

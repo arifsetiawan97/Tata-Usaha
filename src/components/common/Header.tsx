@@ -42,6 +42,7 @@ import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
 import { LogoKabupatenDefault } from './KopSurat';
 import { formatApiErrorMessage } from '../../services/storageService';
 import { ServiceBackgroundModal } from './BackgroundCustomizer';
+import { isOfficialStudioLetterRecord } from '../../utils/suratResmiExport';
 
 const SchoolConfigModal = lazy(() =>
   import('../settings/SchoolConfigModal').then(m => ({ default: m.SchoolConfigModal }))
@@ -390,11 +391,7 @@ export const Header: React.FC = () => {
     (libraryMemberStats?.staffTendik || 0);
 
   const roleLetterCount = beritaAcaraHistory.filter(item => {
-    const isLetter =
-      item.templateId === 'surat_tugas_resmi' ||
-      item.templateId === 'surat_izin_resmi' ||
-      item.templateId === 'surat_sakit_resmi';
-    if (!isLetter) return false;
+    if (!isOfficialStudioLetterRecord(item)) return false;
     const itemRole = item.formValues?.role;
     return !itemRole || itemRole === currentRole;
   }).length;

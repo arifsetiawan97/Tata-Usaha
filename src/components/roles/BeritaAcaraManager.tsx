@@ -24,6 +24,7 @@ import {
   prepareOrderedSignatoriesWithDate,
   sortSignatoriesByHierarchy
 } from '../../utils/signatoryOrderHelper';
+import { isOfficialStudioLetterRecord } from '../../utils/suratResmiExport';
 import {
   Printer,
   Download,
@@ -74,13 +75,7 @@ export const BeritaAcaraManager: React.FC = () => {
   } = useApp();
 
   const savedHistory = useMemo(
-    () =>
-      rawBeritaAcaraHistory.filter(
-        rec =>
-          rec.templateId !== 'surat_tugas_resmi' &&
-          rec.templateId !== 'surat_izin_resmi' &&
-          rec.templateId !== 'surat_sakit_resmi'
-      ),
+    () => rawBeritaAcaraHistory.filter(rec => !isOfficialStudioLetterRecord(rec)),
     [rawBeritaAcaraHistory]
   );
 
@@ -422,7 +417,7 @@ export const BeritaAcaraManager: React.FC = () => {
   };
 
   const handleLoadFromHistory = (record: SavedBeritaAcaraRecord) => {
-    setActiveTemplateId(record.templateId);
+    setActiveTemplateId(record.templateId as BeritaAcaraTemplateId);
     setFormValuesByTemplate(prev => ({
       ...prev,
       [record.templateId]: { ...record.formValues }
