@@ -1944,6 +1944,9 @@ export async function handleAdminRoute(segments, req, res) {
           heading: cleanHeading || 'SURAT RESMI',
           nomorPrefix: String(obj.nomorPrefix || '421.3').trim().slice(0, 40),
           layoutMode: cleanLayout,
+          ...(obj.defaultPaperSize === 'F4' || obj.defaultPaperSize === 'A4'
+            ? { defaultPaperSize: obj.defaultPaperSize }
+            : {}),
           subHeadingLine1: String(obj.subHeadingLine1 || '').slice(0, 200),
           subHeadingLine2: String(obj.subHeadingLine2 || '').slice(0, 200),
           defaultDasar: String(obj.defaultDasar || '').slice(0, 1000),

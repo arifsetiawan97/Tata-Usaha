@@ -572,6 +572,7 @@ export interface BackgroundConfig {
 }
 
 export type AdminLetterLayoutMode = 'tugas_izin' | 'pengantar_tabel' | 'naskah_resmi';
+export type OfficialLetterPaperSize = 'A4' | 'F4';
 
 export interface AdminLetterFormatTemplate {
   id: string;
@@ -579,6 +580,7 @@ export interface AdminLetterFormatTemplate {
   heading: string;
   nomorPrefix: string;
   layoutMode: AdminLetterLayoutMode;
+  defaultPaperSize?: OfficialLetterPaperSize;
   subHeadingLine1?: string;
   subHeadingLine2?: string;
   defaultDasar?: string;

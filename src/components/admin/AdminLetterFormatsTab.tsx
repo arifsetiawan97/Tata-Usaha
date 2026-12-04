@@ -445,6 +445,38 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1">
+                Ukuran Kertas Bawaan
+              </label>
+              <select
+                value={activeTemplate.defaultPaperSize || 'A4'}
+                onChange={e =>
+                  updateActiveTemplate({
+                    defaultPaperSize: e.target.value === 'F4' ? 'F4' : 'A4'
+                  })
+                }
+                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+              >
+                <option value="A4">Kertas A4 Standar (210 × 297 mm)</option>
+                <option value="F4">Kertas F4 Full Folio (215 × 330 mm) — Muat Data Banyak</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-300 mb-1">
+                Jabatan Penanda Tangan
+              </label>
+              <input
+                type="text"
+                value={activeTemplate.jabatanPenandaTangan || ''}
+                onChange={e => updateActiveTemplate({ jabatanPenandaTangan: e.target.value })}
+                placeholder="Kepala sekolah"
+                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+          </div>
+
           {/* Layout Mode Selector */}
           <div>
             <label className="block font-semibold text-slate-300 mb-1.5">

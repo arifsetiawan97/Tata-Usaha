@@ -2,11 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { LogoKabupatenDefault, LogoTutWuriDefault } from '../common/KopSurat';
-import { AdminLetterFormatTemplate, RoleType, SavedBeritaAcaraRecord } from '../../types';
+import {
+  AdminLetterFormatTemplate,
+  OfficialLetterPaperSize,
+  RoleType,
+  SavedBeritaAcaraRecord
+} from '../../types';
 import { getLocalTodayStr } from '../../utils/taskClassification';
 import {
   OfficialLetterData,
   OfficialLetterKind,
+  PengantarPersonItem,
+  PermohonanPesertaRow,
   downloadOfficialLetterDocx,
   downloadStarterTemplateDocx,
   fillUploadedDocxAndDownload,
@@ -19,6 +26,7 @@ import {
   joinRecipientsPlain,
   resolveDisplayNomorSurat,
   resolveEffectiveLetterTemplates,
+  shouldRecommendF4Paper,
   toRomanMonth
 } from '../../utils/suratResmiExport';
 import {
@@ -83,7 +91,7 @@ const PLACEHOLDER_TAGS: Array<{ tag: string; desc: string }> = [
   { tag: '{{nomor_surat}}', desc: 'Nomor surat lengkap' },
   { tag: '{{dasar}}', desc: 'Dasar surat tugas / izin' },
   { tag: '{{penerima}}', desc: 'Kepada / Tujuan / Penerima surat' },
-  { tag: '{{perihal}}', desc: 'Perihal / Judul / Berkas yang dikirim' },
+  { tag: '{{perihal}}', desc: 'Perihal / Hal / Berkas yang dikirim' },
   { tag: '{{judul_tugas}}', desc: 'Untuk / Judul tugas' },
   { tag: '{{tempat_tugas}}', desc: 'Tempat tujuan tugas' },
   { tag: '{{alamat_tujuan}}', desc: 'Alamat tujuan Surat Pengantar / Permohonan' },
@@ -111,7 +119,7 @@ function buildDefaultAlamatBaris(
     isSatapTeluk &&
     (!effectiveSchoolConfig.desaKecamatan || !effectiveSchoolConfig.telepon || effectiveSchoolConfig.kodePos === '16128')
   ) {
-    return 'RT.15 Desa Teluk, Kec. Pemayung, Kab. Batang Hari, NSS: 20.1.10.01.06.008, NPSN: 10.506.082, Pos:36657';
+    return 'RT.15 Desa Teluk,Kec. Pemayung, Kab. Batang Hari, NSS: 20.1.10.01.06.008, NPSN: 10.506.082, Pos:36657';
   }
   const parts = [
     effectiveSchoolConfig.alamat,
@@ -155,10 +163,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     () => effectiveTemplates.find(t => t.id === selectedTemplateId) || effectiveTemplates[0],
     [effectiveTemplates, selectedTemplateId]
   );
-  const selectedKind: OfficialLetterKind = activeTemplate.label;
 
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editor' | 'history' | 'template'>('editor');
   const [autoRecordToJournal, setAutoRecordToJournal] = useState<boolean>(true);
+  const [manualPaperLock, setManualPaperLock] = useState<boolean>(false);
 
   const [customDocxTemplates, setCustomDocxTemplates] = useState<
     Record<string, CustomDocxTemplateEntry>
@@ -199,7 +207,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
 
   const defaultKepsekName =
     effectiveSchoolConfig.kepalaSekolah?.nama?.trim() ||
-    (isSatapTeluk ? 'Zubaidi,S.Ag.M.,Pd.' : '');
+    (isSatapTeluk ? 'Zubaidi,S.Ag.,M.Pd.' : '');
   const defaultKepsekNip =
     effectiveSchoolConfig.kepalaSekolah?.nip && !effectiveSchoolConfig.kepalaSekolah.nip.includes('...')
       ? effectiveSchoolConfig.kepalaSekolah.nip.trim()
@@ -263,6 +271,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const [formState, setFormState] = useState<OfficialLetterData>(() => ({
     jenisSurat: activeTemplate.label,
     templateFormatId: activeTemplate.id,
+    paperSize: activeTemplate.defaultPaperSize || 'A4',
     nomorSurat: buildDefaultNomor(
       nextSeqNumber,
       todayMonth || 12,
@@ -274,10 +283,15 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     judulTugas: '',
     penerimaSurat: '',
     penerimaList: [''],
+    pengantarPeople: [{ nama: '', nip: '', unitKerja: schoolNameRaw.toUpperCase() }],
     tempatTugas: '',
-    alamatTujuan: '',
-    banyaknya: '1 (Satu) Berkas',
+    alamatTujuan: 'Muara Bulian',
+    banyaknya: '1 (satu) berkas',
     lampiran: activeTemplate.defaultLampiran || '-',
+    permohonanTujuanKegiatan: '',
+    permohonanPesertaRows: [],
+    permohonanModaTransportasi: '',
+    permohonanPenutupTambahan: '',
     tanggalMulai: todayStr,
     tanggalSelesai: '',
     waktu: activeTemplate.defaultWaktu || '08.00 WIB s/d selesai',
@@ -316,9 +330,23 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     setTimeout(() => setToastMsg(null), 4500);
   };
 
+  const applyAutoPaperIfNeeded = (next: OfficialLetterData): OfficialLetterData => {
+    if (manualPaperLock) return next;
+    if (shouldRecommendF4Paper(next)) {
+      return { ...next, paperSize: 'F4' };
+    }
+    return next;
+  };
+
   const updateField = <K extends keyof OfficialLetterData>(key: K, value: OfficialLetterData[K]) => {
     setHasUnsavedJournalSync(true);
-    setFormState(prev => ({ ...prev, [key]: value }));
+    setFormState(prev => applyAutoPaperIfNeeded({ ...prev, [key]: value }));
+  };
+
+  const handleSetPaperSize = (size: OfficialLetterPaperSize) => {
+    setManualPaperLock(true);
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => ({ ...prev, paperSize: size }));
   };
 
   const updateKopField = <K extends keyof OfficialLetterData['kop']>(
@@ -337,6 +365,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     });
   };
 
+  // Surat Tugas multi-recipient helpers
   const updateRecipientAt = (index: number, value: string) => {
     setHasUnsavedJournalSync(true);
     setFormState(prev => {
@@ -346,11 +375,11 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           : [prev.penerimaSurat || ''])
       ];
       list[index] = value;
-      return {
+      return applyAutoPaperIfNeeded({
         ...prev,
         penerimaList: list,
         penerimaSurat: list.map(s => s.trim()).filter(Boolean).join(', ')
-      };
+      });
     });
   };
 
@@ -361,10 +390,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         prev.penerimaList && prev.penerimaList.length > 0
           ? prev.penerimaList
           : [prev.penerimaSurat || ''];
-      return {
+      return applyAutoPaperIfNeeded({
         ...prev,
         penerimaList: [...current, '']
-      };
+      });
     });
   };
 
@@ -377,17 +406,97 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           : [prev.penerimaSurat || ''];
       const filtered = current.filter((_, i) => i !== index);
       const nextList = filtered.length > 0 ? filtered : [''];
-      return {
+      return applyAutoPaperIfNeeded({
         ...prev,
         penerimaList: nextList,
         penerimaSurat: nextList.map(s => s.trim()).filter(Boolean).join(', ')
-      };
+      });
     });
+  };
+
+  // Surat Pengantar structured people helpers
+  const updatePengantarPersonAt = (
+    index: number,
+    patch: Partial<PengantarPersonItem>
+  ) => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const list = [
+        ...(prev.pengantarPeople && prev.pengantarPeople.length > 0
+          ? prev.pengantarPeople
+          : [{ nama: '', nip: '', unitKerja: schoolNameRaw.toUpperCase() }])
+      ];
+      list[index] = { ...list[index], ...patch };
+      return applyAutoPaperIfNeeded({ ...prev, pengantarPeople: list });
+    });
+  };
+
+  const addPengantarPersonRow = () => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const list = prev.pengantarPeople ? [...prev.pengantarPeople] : [];
+      list.push({ nama: '', nip: '', unitKerja: schoolNameRaw.toUpperCase() });
+      return applyAutoPaperIfNeeded({ ...prev, pengantarPeople: list });
+    });
+  };
+
+  const removePengantarPersonRow = (index: number) => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const list = (prev.pengantarPeople || []).filter((_, i) => i !== index);
+      return applyAutoPaperIfNeeded({ ...prev, pengantarPeople: list });
+    });
+  };
+
+  // Surat Permohonan participant breakdown table helpers
+  const updatePermohonanRowAt = (index: number, patch: Partial<PermohonanPesertaRow>) => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const rows = [...(prev.permohonanPesertaRows || [])];
+      rows[index] = { ...rows[index], ...patch };
+      return applyAutoPaperIfNeeded({ ...prev, permohonanPesertaRows: rows });
+    });
+  };
+
+  const addPermohonanRow = () => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const rows = [...(prev.permohonanPesertaRows || [])];
+      rows.push({ nama: '', lakiLaki: 0, perempuan: 0 });
+      return applyAutoPaperIfNeeded({ ...prev, permohonanPesertaRows: rows });
+    });
+  };
+
+  const removePermohonanRow = (index: number) => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev => {
+      const rows = (prev.permohonanPesertaRows || []).filter((_, i) => i !== index);
+      return applyAutoPaperIfNeeded({ ...prev, permohonanPesertaRows: rows });
+    });
+  };
+
+  const handleLoadSamplePermohonanTable = () => {
+    setHasUnsavedJournalSync(true);
+    setFormState(prev =>
+      applyAutoPaperIfNeeded({
+        ...prev,
+        permohonanPesertaRows: [
+          { nama: 'Guru', lakiLaki: 7, perempuan: 11 },
+          { nama: 'Kelas VII', lakiLaki: 1, perempuan: 1 },
+          { nama: 'Kelas VIII', lakiLaki: 8, perempuan: 6 },
+          { nama: 'Kelas IX', lakiLaki: 6, perempuan: 10 }
+        ]
+      })
+    );
   };
 
   const isTemplateIzinVariant = (tpl: AdminLetterFormatTemplate): boolean =>
     tpl.id === 'surat_izin' ||
     (tpl.layoutMode === 'tugas_izin' && /izin/i.test(`${tpl.label} ${tpl.subHeadingLine2 || ''}`));
+
+  const isTemplatePermohonanVariant = (tpl: AdminLetterFormatTemplate): boolean =>
+    tpl.id === 'surat_permohonan' ||
+    (tpl.layoutMode === 'naskah_resmi' && /permohonan/i.test(`${tpl.label} ${tpl.heading}`));
 
   const handleSelectTemplate = (tpl: AdminLetterFormatTemplate) => {
     const prevDefaultDasar = activeTemplate.defaultDasar || '';
@@ -396,6 +505,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     const prevJabatan = activeTemplate.jabatanPenandaTangan || 'Kepala sekolah';
 
     setSelectedTemplateId(tpl.id);
+    setManualPaperLock(false);
     setHasUnsavedJournalSync(true);
 
     setFormState(prev => {
@@ -410,14 +520,20 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           ? tpl.defaultDasar
           : prev.dasar;
 
-      const targetWaktu = tpl.defaultWaktu || (isTemplateIzinVariant(tpl) ? '-' : '08.00 WIB s/d selesai');
+      const targetWaktu =
+        tpl.defaultWaktu || (isTemplateIzinVariant(tpl) ? '-' : '08.00 WIB s/d selesai');
       const nextWaktu =
-        !prev.waktu || prev.waktu === prevDefaultWaktu || prev.waktu === '-' || prev.waktu === '08.00 WIB s/d selesai'
+        !prev.waktu ||
+        prev.waktu === prevDefaultWaktu ||
+        prev.waktu === '-' ||
+        prev.waktu === '08.00 WIB s/d selesai' ||
+        prev.waktu === '07.00 S/d Selesai'
           ? targetWaktu
           : prev.waktu;
 
       const nextLampiran =
-        tpl.defaultLampiran && (!prev.lampiran || prev.lampiran === '-' || prev.lampiran === '1 (Satu) Berkas')
+        tpl.defaultLampiran &&
+        (!prev.lampiran || prev.lampiran === '-' || prev.lampiran === '1 (satu) berkas' || prev.lampiran === 'Dua lembar')
           ? tpl.defaultLampiran
           : prev.lampiran;
 
@@ -426,27 +542,31 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           ? tpl.jabatanPenandaTangan
           : prev.jabatanPenandaTangan;
 
-      return {
+      const nextState: OfficialLetterData = {
         ...prev,
         jenisSurat: tpl.label,
         templateFormatId: tpl.id,
+        paperSize: shouldRecommendF4Paper(prev) ? 'F4' : tpl.defaultPaperSize || 'A4',
         nomorSurat: nextNomor,
         dasar: nextDasar,
         waktu: nextWaktu,
         lampiran: nextLampiran,
         jabatanPenandaTangan: nextJabatan
       };
+      return nextState;
     });
   };
 
   const handleResetNewLetter = () => {
     setEditingLetterId(null);
     setLinkedTaskId(null);
+    setManualPaperLock(false);
     setHasUnsavedJournalSync(true);
     setFormState(prev => ({
       ...prev,
       jenisSurat: activeTemplate.label,
       templateFormatId: activeTemplate.id,
+      paperSize: activeTemplate.defaultPaperSize || 'A4',
       nomorSurat: buildDefaultNomor(
         nextSeqNumber,
         todayMonth || 12,
@@ -457,17 +577,28 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       judulTugas: '',
       penerimaSurat: '',
       penerimaList: [''],
+      pengantarPeople:
+        activeTemplate.layoutMode === 'pengantar_tabel'
+          ? [{ nama: '', nip: '', unitKerja: schoolNameRaw.toUpperCase() }]
+          : [],
       tempatTugas: '',
-      alamatTujuan: '',
-      banyaknya: '1 (Satu) Berkas',
+      alamatTujuan: 'Muara Bulian',
+      banyaknya: '1 (satu) berkas',
       lampiran: activeTemplate.defaultLampiran || '-',
+      permohonanTujuanKegiatan: '',
+      permohonanPesertaRows: [],
+      permohonanModaTransportasi: '',
+      permohonanPenutupTambahan: '',
       tanggalMulai: todayStr,
       tanggalSelesai: '',
-      waktu: activeTemplate.defaultWaktu || (isTemplateIzinVariant(activeTemplate) ? '-' : '08.00 WIB s/d selesai'),
+      waktu:
+        activeTemplate.defaultWaktu ||
+        (isTemplateIzinVariant(activeTemplate) ? '-' : '08.00 WIB s/d selesai'),
       keterangan: '',
       pembuatSurat: prev.pembuatSurat || defaultPembuat,
       tanggalPenetapan: todayStr,
-      jabatanPenandaTangan: activeTemplate.jabatanPenandaTangan || prev.jabatanPenandaTangan || 'Kepala sekolah'
+      jabatanPenandaTangan:
+        activeTemplate.jabatanPenandaTangan || prev.jabatanPenandaTangan || 'Kepala sekolah'
     }));
   };
 
@@ -476,6 +607,11 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const isSuratIzinMode =
     activeTemplate.layoutMode === 'tugas_izin' && isTemplateIzinVariant(activeTemplate);
   const isPengantarMode = activeTemplate.layoutMode === 'pengantar_tabel';
+  const isPermohonanMode = isTemplatePermohonanVariant(activeTemplate);
+
+  const activePaperSize: OfficialLetterPaperSize =
+    formState.paperSize ||
+    (shouldRecommendF4Paper(formState) ? 'F4' : activeTemplate.defaultPaperSize || 'A4');
 
   const validateLetterForm = (): string | null => {
     if (!formState.pembuatSurat.trim()) {
@@ -487,8 +623,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     if (!resolvedRecipient) {
       return isMultiRecipientTugas
         ? 'Minimal 1 nama Penerima Tugas (Kepada) wajib diisi.'
-        : isPengantarMode
-        ? 'Tujuan / Penerima Surat (Kepada Yth.) wajib diisi.'
+        : isPengantarMode || isPermohonanMode
+        ? 'Tujuan Surat (Yth. Kepada ...) wajib diisi.'
         : 'Nama Penerima / Tujuan Surat wajib diisi.';
     }
     if (isMultiRecipientTugas) {
@@ -496,7 +632,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       if (!formState.tempatTugas.trim()) return 'Tempat Tugas (Tempat Tujuan) wajib diisi.';
     } else if (isPengantarMode) {
       if (!formState.judulTugas.trim()) return 'Jenis Surat / Berkas yang Dikirim wajib diisi.';
-      if (!formState.keterangan.trim()) return 'Keterangan pengiriman berkas wajib diisi.';
+    } else if (isPermohonanMode) {
+      if (!formState.judulTugas.trim()) return 'Hal Permohonan wajib diisi.';
     } else {
       if (!formState.keterangan.trim()) {
         return isSuratIzinMode
@@ -515,6 +652,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     const resolvedRecipients = isMultiRecipientTugas
       ? joinRecipientsPlain(formState.penerimaList, formState.penerimaSurat)
       : formState.penerimaSurat.trim();
+    const pengantarPeopleCount = (formState.pengantarPeople || []).filter(p => p.nama.trim()).length;
 
     const taskPayload = isMultiRecipientTugas
       ? {
@@ -549,10 +687,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           volumeUnit: (formState.banyaknya || '').trim(),
           petugas: formState.pembuatSurat.trim(),
           jenisSurat: activeTemplate.label,
-          penerimaSurat: resolvedRecipients,
+          penerimaSurat: resolvedRecipients.split('\n')[0],
           notes: [
             displayNo ? `No: ${displayNo}` : '',
-            formState.banyaknya ? `Banyaknya: ${formState.banyaknya}` : '',
+            pengantarPeopleCount > 0 ? `${pengantarPeopleCount} nama terlampir` : '',
             formState.keterangan.trim()
           ]
             .filter(Boolean)
@@ -567,18 +705,21 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               : ('surat_keluar' as const),
           taskType: 'tambahan' as const,
           title: formState.judulTugas.trim()
-            ? `${activeTemplate.label}: ${formState.judulTugas.trim()} (${resolvedRecipients})`
-            : `${activeTemplate.label} - ${resolvedRecipients}`,
+            ? `${activeTemplate.label}: ${formState.judulTugas.trim()}`
+            : `${activeTemplate.label} - ${resolvedRecipients.split('\n')[0]}`,
           description: '',
-          location: '',
+          location: (formState.permohonanTujuanKegiatan || formState.alamatTujuan || '').trim(),
           timeStart: '',
           timeEnd: '',
           status: 'selesai' as const,
           volumeUnit: '',
           petugas: formState.pembuatSurat.trim(),
           jenisSurat: activeTemplate.label,
-          penerimaSurat: resolvedRecipients,
-          notes: [displayNo ? `No: ${displayNo}` : '', formState.keterangan.trim()]
+          penerimaSurat: resolvedRecipients.split('\n')[0],
+          notes: [
+            displayNo ? `No: ${displayNo}` : '',
+            (formState.permohonanPenutupTambahan || formState.keterangan || '').trim()
+          ]
             .filter(Boolean)
             .join(' · ')
         };
@@ -614,23 +755,25 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         ? joinRecipientsPlain(formState.penerimaList, formState.penerimaSurat)
         : formState.penerimaSurat.trim();
       const displayNo = resolveDisplayNomorSurat(formState);
+      const shortRecipient = resolvedRecipients.split('\n')[0];
       const summaryText = isMultiRecipientTugas
         ? `${activeTemplate.label}: ${resolvedRecipients} — ${formState.judulTugas.trim()} (${formState.tempatTugas.trim()})`
         : isPengantarMode
-        ? `${activeTemplate.label} ke ${resolvedRecipients} — ${formState.judulTugas.trim()} (${formState.banyaknya || '1 Berkas'})`
+        ? `${activeTemplate.label} ke ${shortRecipient} — ${formState.judulTugas.trim()} (${activePaperSize})`
         : formState.judulTugas.trim()
-        ? `${activeTemplate.label}: ${resolvedRecipients} — ${formState.judulTugas.trim()}`
-        : `${activeTemplate.label}: ${resolvedRecipients} — ${formState.keterangan.trim()}`;
+        ? `${activeTemplate.label}: ${shortRecipient} — ${formState.judulTugas.trim()} (${activePaperSize})`
+        : `${activeTemplate.label}: ${shortRecipient} — ${formState.keterangan.trim()}`;
 
       const record: SavedBeritaAcaraRecord = {
         id: recordId,
         templateId: getSavedRecordTemplateId(activeTemplate.id),
-        templateTitle: `${activeTemplate.label} Resmi A4`,
+        templateTitle: `${activeTemplate.label} Resmi ${activePaperSize}`,
         nomorSurat: displayNo || '-',
         tanggalSurat: formatTanggalIndoFull(formState.tanggalMulai),
         ringkasan: summaryText,
         formValues: {
           ...formState,
+          paperSize: activePaperSize,
           jenisSurat: activeTemplate.label,
           templateFormatId: activeTemplate.id,
           isOfficialLetterStudio: true,
@@ -649,8 +792,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       if (saveRes.ok) {
         showToast(
           shouldSyncJournal
-            ? `${activeTemplate.label} disimpan dan otomatis tercatat ke Jurnal Tugas Harian & Laporan Bulanan.`
-            : `${activeTemplate.label} disimpan ke Riwayat Surat.`
+            ? `${activeTemplate.label} (${activePaperSize}) disimpan dan otomatis tercatat ke Jurnal Tugas Harian & Laporan Bulanan.`
+            : `${activeTemplate.label} (${activePaperSize}) disimpan ke Riwayat Surat.`
         );
       } else {
         showToast(
@@ -666,7 +809,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   };
 
   // Synchronous direct print preserves browser user-gesture token so dialog never gets blocked
-  const handlePrintA4 = () => {
+  const handlePrintSheet = () => {
     if (activeWorkspaceTab !== 'editor') {
       flushSync(() => {
         setActiveWorkspaceTab('editor');
@@ -694,13 +837,15 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     try {
       const exportPayload: OfficialLetterData = {
         ...formState,
+        paperSize: activePaperSize,
         jenisSurat: activeTemplate.label,
         templateFormatId: activeTemplate.id,
         penerimaSurat: isMultiRecipientTugas
           ? joinRecipientsPlain(formState.penerimaList, formState.penerimaSurat)
           : formState.penerimaSurat.trim()
       };
-      const localTpl = customDocxTemplates[activeTemplate.id] || customDocxTemplates[activeTemplate.label];
+      const localTpl =
+        customDocxTemplates[activeTemplate.id] || customDocxTemplates[activeTemplate.label];
       const adminDocx = activeTemplate.docxTemplateBase64;
       if (localTpl?.dataUrl) {
         await fillUploadedDocxAndDownload(localTpl.dataUrl, exportPayload, activeTemplate);
@@ -712,7 +857,9 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         );
       } else {
         await downloadOfficialLetterDocx(exportPayload, effectiveSchoolConfig, activeTemplate);
-        showToast(`File Word (.docx) full A4 ${activeTemplate.label} berhasil diunduh.`);
+        showToast(
+          `File Word (.docx) full ${activePaperSize} ${activeTemplate.label} berhasil diunduh.`
+        );
       }
     } catch (err) {
       console.error('Export DOCX error:', err);
@@ -801,12 +948,14 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       setSelectedTemplateId(matchedTpl.id);
       setEditingLetterId(rec.id);
       setLinkedTaskId(vals.linkedTaskId || null);
+      setManualPaperLock(Boolean(vals.paperSize));
       setHasUnsavedJournalSync(false);
       setFormState(prev => ({
         ...prev,
         ...vals,
         jenisSurat: matchedTpl.label,
         templateFormatId: matchedTpl.id,
+        paperSize: vals.paperSize || matchedTpl.defaultPaperSize || 'A4',
         penerimaList: loadedList,
         kop: vals.kop || prev.kop
       }));
@@ -829,10 +978,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       ? formState.penerimaList
       : [formState.penerimaSurat || ''];
 
-  const a4Heading =
-    activeTemplate.heading?.trim() ||
-    activeTemplate.label.toUpperCase();
+  const pengantarInputPeople = formState.pengantarPeople || [];
+  const pengantarFilledPeople = pengantarInputPeople.filter(p => p.nama.trim());
+  const permohonanRows = formState.permohonanPesertaRows || [];
+  const permohonanTotalL = permohonanRows.reduce((s, r) => s + (Number(r.lakiLaki) || 0), 0);
+  const permohonanTotalP = permohonanRows.reduce((s, r) => s + (Number(r.perempuan) || 0), 0);
 
+  const a4Heading = activeTemplate.heading?.trim() || activeTemplate.label.toUpperCase();
   const cleanNipDisplay = String(formState.nipKepalaSekolah || '').trim();
   const formattedNipDisplay = cleanNipDisplay
     ? /^NIP/i.test(cleanNipDisplay)
@@ -843,23 +995,20 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const schoolDisplayName = formState.kop.namaSekolah || schoolNameRaw;
   const activePreviewPayload: OfficialLetterData = {
     ...formState,
+    paperSize: activePaperSize,
     jenisSurat: activeTemplate.label,
     templateFormatId: activeTemplate.id
   };
 
   const resolvedIntroText = interpolateLetterText(
     activeTemplate.introParagraph ||
-      (isPengantarMode
-        ? 'Bersama ini kami kirimkan dengan hormat dokumen / berkas administrasi satuan pendidikan sebagai berikut:'
-        : 'Yang bertanda tangan di bawah ini Kepala {{nama_sekolah}} menerangkan bahwa:'),
+      'Yang bertanda tangan di bawah ini Kepala {{nama_sekolah}} menerangkan bahwa:',
     activePreviewPayload,
     schoolDisplayName
   );
   const resolvedClosingText = interpolateLetterText(
     activeTemplate.closingParagraph ||
-      (isPengantarMode
-        ? 'Demikian surat pengantar ini kami sampaikan untuk dapat diterima dan dipergunakan sebagaimana mestinya.'
-        : 'Demikian surat resmi ini dibuat agar dapat dipergunakan sebagaimana mestinya.'),
+      'Demikian surat resmi ini dibuat agar dapat dipergunakan sebagaimana mestinya.',
     activePreviewPayload,
     schoolDisplayName
   );
@@ -872,20 +1021,60 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const subHeading2Text =
     activeTemplate.subHeadingLine2 || (isSuratIzinMode ? 'MEMBERI IZIN:' : 'MENUGASKAN:');
 
+  const pengantarKepsekHeading = interpolateLetterText(
+    activeTemplate.jabatanPenandaTangan || `KEPALA ${schoolDisplayName.toUpperCase()}`,
+    activePreviewPayload,
+    schoolDisplayName
+  ).toUpperCase();
+
+  const penerimaAddressLines = String(formState.penerimaSurat || '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
   const hasReferenceModalContent =
     Boolean(visualTemplateRef) ||
     Boolean(activeTemplate.visualRefBase64) ||
     activeTemplate.id === 'surat_tugas' ||
-    activeTemplate.id === 'surat_izin';
+    activeTemplate.id === 'surat_izin' ||
+    activeTemplate.id === 'surat_pengantar' ||
+    activeTemplate.id === 'surat_permohonan';
+
+  const getBuiltInReferencePdf = (): { src: string; title: string } => {
+    if (activeTemplate.id === 'surat_pengantar') {
+      return {
+        src: '/assets/aistudio/surat_pengantar_serti_dari_sekolah_d8843a24.pdf',
+        title: 'Contoh Format Surat Pengantar Resmi Sekolah'
+      };
+    }
+    if (activeTemplate.id === 'surat_permohonan') {
+      return {
+        src: '/assets/aistudio/surat_permohonan_1fcc2e4a.pdf',
+        title: 'Contoh Format Surat Permohonan Resmi Sekolah'
+      };
+    }
+    if (activeTemplate.id === 'surat_izin') {
+      return {
+        src: '/assets/aistudio/format_fe1c2355.pdf',
+        title: 'Contoh Format Surat Izin A4 Resmi'
+      };
+    }
+    return {
+      src: '/assets/aistudio/surat_tugas_d0d2f50b.pdf',
+      title: 'Contoh Format Surat Tugas A4 Resmi'
+    };
+  };
+
+  const builtInRef = getBuiltInReferencePdf();
 
   return (
     <div className="space-y-4">
-      {/* Print styling scoped specifically to ensure full A4 fidelity */}
+      {/* Dynamic Print styling matching selected paper (A4 210x297mm or F4 Full Folio 215x330mm) */}
       <style>{`
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 14mm 18mm;
+            size: ${activePaperSize === 'F4' ? '215mm 330mm' : 'A4 portrait'};
+            margin: 11mm 15mm;
           }
           #surat-resmi-a4-print-root {
             width: 100% !important;
@@ -896,7 +1085,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
             box-shadow: none !important;
             border: none !important;
             font-family: Arial, Helvetica, sans-serif !important;
-            line-height: 1.45 !important;
+            line-height: 1.4 !important;
             color: #000000 !important;
             background: #ffffff !important;
           }
@@ -934,7 +1123,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Buat &amp; Pratinjau A4</span>
+              <span>Buat &amp; Pratinjau {activePaperSize}</span>
             </button>
             <button
               type="button"
@@ -964,15 +1153,43 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-          <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={autoRecordToJournal}
-              onChange={e => setAutoRecordToJournal(e.target.checked)}
-              className="w-4 h-4 rounded text-sky-600 border-slate-300 focus:ring-sky-500 cursor-pointer"
-            />
-            <span>Otomatis catat ke Jurnal Tugas Harian &amp; Laporan Bulanan saat membuat/cetak surat</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoRecordToJournal}
+                onChange={e => setAutoRecordToJournal(e.target.checked)}
+                className="w-4 h-4 rounded text-sky-600 border-slate-300 focus:ring-sky-500 cursor-pointer"
+              />
+              <span>Otomatis catat ke Jurnal Tugas Harian &amp; Laporan Bulanan</span>
+            </label>
+
+            {/* A4 vs F4 Full Paper Selector */}
+            <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+              <button
+                type="button"
+                onClick={() => handleSetPaperSize('A4')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                  activePaperSize === 'A4'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Kertas A4
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSetPaperSize('F4')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                  activePaperSize === 'F4'
+                    ? 'bg-sky-700 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                F4 Full Kertas
+              </button>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {localCustomDocx ? (
@@ -986,7 +1203,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
             ) : null}
             <button
               type="button"
-              onClick={handlePrintA4}
+              onClick={handlePrintSheet}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1023,18 +1240,21 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         </div>
       )}
 
-      {/* TAB 1: EDITOR & FULL A4 LIVE PREVIEW */}
+      {/* TAB 1: EDITOR & FULL A4/F4 LIVE PREVIEW */}
       {activeWorkspaceTab === 'editor' && (
         <div className="flex flex-col xl:flex-row print:block gap-5 items-start">
           {/* Form Column */}
-          <div className="no-print w-full xl:w-[430px] shrink-0 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="no-print w-full xl:w-[445px] shrink-0 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
                   Isian {activeTemplate.label}
                 </h2>
-                <p className="text-[11px] text-slate-500">
-                  {editingLetterId ? 'Mengubah surat tersimpan' : 'Surat baru · Ukuran cetak Full A4'}
+                <p className="text-[11px] text-slate-500 tabular-nums">
+                  {editingLetterId ? 'Mengubah surat tersimpan · ' : 'Surat baru · '}
+                  {activePaperSize === 'F4'
+                    ? 'F4 Full Kertas (215 × 330 mm)'
+                    : 'A4 Standar (210 × 297 mm)'}
                 </p>
               </div>
               <button
@@ -1048,7 +1268,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               </button>
             </div>
 
-            {/* Conditional Core Fields based on activeTemplate layoutMode */}
+            {/* Conditional Core Fields */}
             {isMultiRecipientTugas ? (
               <div className="space-y-3">
                 <div>
@@ -1199,46 +1419,33 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Kepada Yth. / Instansi Tujuan *
+                    Yth. Kepada (Tujuan Surat, bisa beberapa baris) *
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={3}
                     required
                     value={formState.penerimaSurat}
                     onChange={e => updateField('penerimaSurat', e.target.value)}
-                    placeholder="Mis. Kepala Dinas Pendidikan dan Kebudayaan Kab. Batang Hari"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Alamat Tujuan
-                  </label>
-                  <input
-                    type="text"
-                    value={formState.alamatTujuan || ''}
-                    onChange={e => updateField('alamatTujuan', e.target.value)}
-                    placeholder="Mis. Muara Bulian / Tempat"
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Jenis Surat / Berkas yang Dikirim *
-                  </label>
-                  <textarea
-                    rows={2}
-                    required
-                    value={formState.judulTugas}
-                    onChange={e => updateField('judulTugas', e.target.value)}
-                    placeholder="Mis. Laporan Bulanan Operasional Sekolah Bulan Desember 2026"
+                    placeholder={
+                      'Kepala Dinas Pendidikan dan\nKebudayaan Kab. Batanghari\nCq. Bidang Pembinaan Ketenagaan Seksi PTK Dikdas'
+                    }
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Alamat Tujuan (di –)
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.alamatTujuan || ''}
+                      onChange={e => updateField('alamatTujuan', e.target.value)}
+                      placeholder="Muara Bulian"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Banyaknya Berkas
@@ -1247,13 +1454,202 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                       type="text"
                       value={formState.banyaknya || ''}
                       onChange={e => updateField('banyaknya', e.target.value)}
-                      placeholder="1 (Satu) Berkas"
+                      placeholder="1 (satu) berkas"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Judul / Jenis Berkas Utama yang Dikirim *
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={formState.judulTugas}
+                    onChange={e => updateField('judulTugas', e.target.value)}
+                    placeholder="Mis. Evaluasi Penyaluran Tunjangan Profesi Guru ASN Triwulan IV T.A 2026"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  />
+                </div>
+
+                {/* Daftar Rincian Pegawai / Item Bernomor di Dalam Tabel Surat Pengantar */}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-800">
+                        Daftar Rincian Nama / NIP / Unit Kerja (Opsional)
+                      </div>
+                      <div className="text-[10.5px] text-slate-500">
+                        {pengantarFilledPeople.length >= 4
+                          ? 'Otomatis memakai kertas F4 Full Kertas karena daftar cukup panjang.'
+                          : 'Bisa diisi banyak nama (1, 2, 3, ... 10+) dan otomatis bernomor di kolom Keterangan.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addPengantarPersonRow}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Tambah Data</span>
+                    </button>
+                  </div>
+
+                  {pengantarInputPeople.length > 0 && (
+                    <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                      {pengantarInputPeople.map((person, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 bg-white border border-slate-200 rounded-lg space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-700 tabular-nums">
+                              Data #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removePengantarPersonRow(idx)}
+                              className="text-rose-600 hover:bg-rose-50 p-1 rounded cursor-pointer"
+                              title="Hapus baris ini"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={person.nama}
+                            onChange={e => updatePengantarPersonAt(idx, { nama: e.target.value })}
+                            placeholder="Nama Lengkap & Gelar (mis. SRI HARTINI, S.Pd.I.)"
+                            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                          />
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <input
+                              type="text"
+                              value={person.nip || ''}
+                              onChange={e => updatePengantarPersonAt(idx, { nip: e.target.value })}
+                              placeholder="NIP. (opsional)"
+                              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md font-mono"
+                            />
+                            <input
+                              type="text"
+                              value={person.unitKerja || ''}
+                              onChange={e =>
+                                updatePengantarPersonAt(idx, { unitKerja: e.target.value })
+                              }
+                              placeholder="Unit Kerja"
+                              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kalimat Pembuka di Kolom Keterangan
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formState.keterangan}
+                    onChange={e => updateField('keterangan', e.target.value)}
+                    placeholder="Bersama ini kami sampaikan untuk dapat diproses sebagaimana mestinya, dan terima kasih"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Tanggal Surat (untuk Jurnal)
+                  </label>
+                  <input
+                    type="date"
+                    value={formState.tanggalMulai}
+                    onChange={e => updateField('tanggalMulai', e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20 font-mono tabular-nums"
+                  />
+                </div>
+              </div>
+            ) : isPermohonanMode ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pembuat Surat *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.pembuatSurat}
+                    onChange={e => updateField('pembuatSurat', e.target.value)}
+                    placeholder="Nama petugas pembuat surat"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Yth. Kepada (Tujuan Surat, bisa beberapa baris) *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={formState.penerimaSurat}
+                    onChange={e => updateField('penerimaSurat', e.target.value)}
+                    placeholder={
+                      'Kepala Dinas Pendidikan dan\nKebudayaan Kab. Batanghari\nCq. Bidang Umum'
+                    }
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Alamat Tujuan (di –)
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.alamatTujuan || ''}
+                      onChange={e => updateField('alamatTujuan', e.target.value)}
+                      placeholder="Muara Bulian"
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Tanggal Surat Pengantar
+                      Lampiran
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.lampiran || ''}
+                      onChange={e => updateField('lampiran', e.target.value)}
+                      placeholder="Dua lembar"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Hal Permohonan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formState.judulTugas}
+                    onChange={e => updateField('judulTugas', e.target.value)}
+                    placeholder="Mis. Permohonan izin kegiatan Studi Tour"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Hari / Tanggal Kegiatan
                     </label>
                     <input
                       type="date"
@@ -1262,18 +1658,133 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20 font-mono tabular-nums"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Waktu
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.waktu}
+                      onChange={e => updateField('waktu', e.target.value)}
+                      placeholder="07.00 S/d Selesai"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tujuan Kegiatan (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.permohonanTujuanKegiatan || ''}
+                      onChange={e => updateField('permohonanTujuanKegiatan', e.target.value)}
+                      placeholder="Mis. Museum Sriwijaya Dharmakirti..."
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Moda Transportasi (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.permohonanModaTransportasi || ''}
+                      onChange={e => updateField('permohonanModaTransportasi', e.target.value)}
+                      placeholder="Mis. 5 Unit Mobil"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
+                    />
+                  </div>
+                </div>
+
+                {/* Tabel Jumlah Peserta (Opsional sesuai format PDF) */}
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="text-xs font-bold text-slate-800">
+                      Tabel Jumlah Peserta (Opsional)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleLoadSamplePermohonanTable}
+                        className="px-2 py-1 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10.5px] font-semibold cursor-pointer"
+                      >
+                        Isi Tabel Contoh
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addPermohonanRow}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[10.5px] font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Baris</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {permohonanRows.length > 0 && (
+                    <div className="space-y-1.5">
+                      {permohonanRows.map((row, idx) => (
+                        <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                          <input
+                            type="text"
+                            value={row.nama}
+                            onChange={e => updatePermohonanRowAt(idx, { nama: e.target.value })}
+                            placeholder="Guru / Kelas"
+                            className="col-span-5 px-2 py-1 text-xs bg-white border border-slate-200 rounded"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.lakiLaki}
+                            onChange={e =>
+                              updatePermohonanRowAt(idx, {
+                                lakiLaki: Math.max(0, Number(e.target.value) || 0)
+                              })
+                            }
+                            placeholder="L"
+                            className="col-span-3 px-2 py-1 text-xs bg-white border border-slate-200 rounded text-center tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.perempuan}
+                            onChange={e =>
+                              updatePermohonanRowAt(idx, {
+                                perempuan: Math.max(0, Number(e.target.value) || 0)
+                              })
+                            }
+                            placeholder="P"
+                            className="col-span-3 px-2 py-1 text-xs bg-white border border-slate-200 rounded text-center tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePermohonanRow(idx)}
+                            className="col-span-1 p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer flex justify-center"
+                            title="Hapus baris"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {activeTemplate.keteranganLabel || 'Keterangan Pengiriman'} *
+                    Paragraf Tambahan / Pertimbangan Sebelum Penutup
                   </label>
                   <textarea
-                    rows={2}
-                    required
-                    value={formState.keterangan}
-                    onChange={e => updateField('keterangan', e.target.value)}
-                    placeholder="Mis. Disampaikan dengan hormat untuk ditindaklanjuti sebagaimana mestinya."
+                    rows={3}
+                    value={formState.permohonanPenutupTambahan || formState.keterangan}
+                    onChange={e => {
+                      updateField('permohonanPenutupTambahan', e.target.value);
+                      updateField('keterangan', e.target.value);
+                    }}
+                    placeholder="Sebagai bahan pertimbangan Bapak/Ibu, bersama surat ini kami lampirkan daftar nama guru pendamping dan siswa peserta..."
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                   />
                 </div>
@@ -1306,8 +1817,6 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     placeholder={
                       isSuratIzinMode
                         ? 'Mis. Nani Aminah, S.Pd.'
-                        : activeTemplate.id === 'surat_permohonan'
-                        ? 'Mis. Kepala Dinas Pendidikan / Ketua Komite / Wali Murid'
                         : 'Nama guru/pegawai/instansi penerima surat'
                     }
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
@@ -1324,11 +1833,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                         type="text"
                         value={formState.judulTugas}
                         onChange={e => updateField('judulTugas', e.target.value)}
-                        placeholder={
-                          activeTemplate.id === 'surat_permohonan'
-                            ? 'Mis. Permohonan Bantuan Sarana...'
-                            : 'Perihal atau judul surat'
-                        }
+                        placeholder="Perihal atau judul surat"
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                       />
                     </div>
@@ -1340,7 +1845,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                         type="text"
                         value={formState.lampiran || ''}
                         onChange={e => updateField('lampiran', e.target.value)}
-                        placeholder="- atau 1 (Satu) Berkas"
+                        placeholder="- atau 1 berkas"
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                       />
                     </div>
@@ -1363,8 +1868,6 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                         ? 'Mis. Tidak hadir'
                         : activeTemplate.id === 'surat_sakit'
                         ? 'Contoh: Keterangan sakit dan sedang menjalani istirahat rawat jalan sesuai anjuran dokter.'
-                        : activeTemplate.id === 'surat_permohonan'
-                        ? 'Tuliskan maksud, rincian kegiatan/kebutuhan, atau jadwal yang dimohonkan...'
                         : 'Tuliskan isi atau keterangan resmi surat...'
                     }
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
@@ -1450,7 +1953,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                   type="text"
                   value={formState.nomorSurat}
                   onChange={e => updateField('nomorSurat', e.target.value)}
-                  placeholder="421.3 / 001 / SMP SATU ATAP TELUK / XII / 2026"
+                  placeholder="421.3 / 001 / SMPN SATU ATAP TELUK / XII / 2026"
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20 font-mono"
                 />
                 <label className="inline-flex items-center gap-2 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
@@ -1467,7 +1970,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Ditetapkan di
+                    Tempat Penetapan
                   </label>
                   <input
                     type="text"
@@ -1479,7 +1982,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Pada Tanggal
+                    Tanggal Surat / Penetapan
                   </label>
                   <input
                     type="date"
@@ -1499,7 +2002,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     type="text"
                     value={formState.namaKepalaSekolah}
                     onChange={e => updateField('namaKepalaSekolah', e.target.value)}
-                    placeholder="Zubaidi,S.Ag.M.,Pd."
+                    placeholder="Zubaidi,S.Ag.,M.Pd."
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20"
                   />
                 </div>
@@ -1537,7 +2040,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={handlePrintA4}
+                  onClick={handlePrintSheet}
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1550,23 +2053,27 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                   className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{isExportingDocx ? 'Menyusun...' : 'Unduh Word (.docx)'}</span>
+                  <span>{isExportingDocx ? 'Menyusun...' : `Unduh Word (${activePaperSize})`}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Full A4 Live Preview Sheet */}
+          {/* Full Paper Live Preview Sheet (A4 or F4 Full Kertas) */}
           <div className="flex-1 min-w-0 w-full">
             <div className="no-print mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 px-1">
-              <span>Pratinjau Kertas Full A4 (210 mm × 297 mm)</span>
+              <span className="tabular-nums">
+                {activePaperSize === 'F4'
+                  ? 'Pratinjau Kertas Full F4 Folio (215 mm × 330 mm)'
+                  : 'Pratinjau Kertas Full A4 (210 mm × 297 mm)'}
+              </span>
               <div className="flex items-center gap-2">
                 <span className="font-mono tabular-nums text-[11px] text-slate-500">
                   {activeTemplate.label} · Format Resmi Sekolah
                 </span>
                 <button
                   type="button"
-                  onClick={handlePrintA4}
+                  onClick={handlePrintSheet}
                   className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1579,7 +2086,11 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               <div
                 id="surat-resmi-a4-print-root"
                 style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
-                className="mx-auto bg-white text-black shadow-lg print:shadow-none w-[210mm] min-h-[297mm] print:w-full print:min-h-0 px-[18mm] py-[14mm] print:px-0 print:py-0"
+                className={`mx-auto bg-white text-black shadow-lg print:shadow-none print:w-full print:min-h-0 px-[16mm] py-[12mm] print:px-0 print:py-0 ${
+                  activePaperSize === 'F4'
+                    ? 'w-[215mm] min-h-[330mm]'
+                    : 'w-[210mm] min-h-[297mm]'
+                }`}
               >
                 {/* KOP SURAT - Sesuai persis layout PDF */}
                 <div className="grid grid-cols-[88px_1fr_88px] items-center gap-3 pb-2">
@@ -1637,268 +2148,510 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 </div>
 
                 {/* Garis Ganda Resmi di Bawah Kop */}
-                <div className="w-full mb-5">
+                <div className="w-full mb-3">
                   <div className="h-[3px] bg-black w-full" />
                   <div className="h-[1px] bg-black w-full mt-[2px]" />
                 </div>
 
-                {/* Judul & Nomor Surat */}
-                <div className="text-center mb-8">
-                  <div className="text-[12pt] font-bold underline underline-offset-4 tracking-wide text-black uppercase">
-                    {a4Heading}
-                  </div>
-                  <div className="text-[11pt] text-black mt-0.5 whitespace-pre-wrap">
-                    Nomor : {displayNomor}
-                  </div>
-                </div>
-
-                {/* Body per Pola Layout Template Admin */}
-                {isMultiRecipientTugas ? (
+                {/* ========================================================= */}
+                {/* FORMAT 1: SURAT PENGANTAR (Persis PDF Contoh Sekolah)     */}
+                {/* ========================================================= */}
+                {isPengantarMode ? (
                   <>
-                    {/* Dasar */}
-                    <div className="flex items-start text-[11pt] leading-[1.45] mb-10">
-                      <div className="w-[82px] shrink-0">Dasar</div>
-                      <div className="w-[18px] shrink-0">:</div>
-                      <div className="flex-1 whitespace-pre-line">{formState.dasar || '-'}</div>
+                    {/* Tanggal Pojok Kanan Atas */}
+                    <div className="text-right text-[10.5pt] text-black mb-4">
+                      {formState.ditetapkanDi || 'Teluk'},{' '}
+                      {formatTanggalIndoFull(formState.tanggalPenetapan)}
                     </div>
 
-                    {/* Kepala Menugaskan */}
-                    <div className="text-center text-[11pt] font-bold leading-[1.6] mb-9">
-                      <div className="uppercase">{subHeading1Text}</div>
-                      <div>{subHeading2Text}</div>
-                    </div>
-
-                    {/* Tabel Kepada / Untuk / Tempat Tujuan / Hari Tanggal / Waktu */}
-                    <div className="flex flex-col gap-4 text-[11pt] leading-[1.45] mb-14">
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Kepada</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">
-                          {recipientDisplayLines.length > 0 ? (
-                            <div className="flex flex-col gap-1">
-                              {recipientDisplayLines.map((lineText, idx) => (
-                                <div key={idx}>{lineText}</div>
-                              ))}
-                            </div>
-                          ) : (
-                            '...'
-                          )}
+                    {/* Blok Tujuan Yth. Kepada ... di Kanan */}
+                    <div className="flex justify-end mb-5 text-[10.5pt] leading-[1.4]">
+                      <div className="w-[50%] text-black">
+                        <div>
+                          Yth. Kepada {penerimaAddressLines[0] || '...'}
+                        </div>
+                        {penerimaAddressLines.slice(1).map((line, i) => (
+                          <div key={i} className="pl-[32px]">
+                            {line}
+                          </div>
+                        ))}
+                        <div>di –</div>
+                        <div className="pl-[32px]">
+                          {formState.alamatTujuan || formState.tempatTugas || 'Muara Bulian'}
                         </div>
                       </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Untuk</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.judulTugas || '...'}</div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Tempat Tujuan</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.tempatTugas || '...'}</div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Pada Hari / Tanggal</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">
-                          {formatHariTanggalIndoFull(formState.tanggalMulai)}
-                        </div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Waktu</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.waktu || '08.00 WIB s/d selesai'}</div>
-                      </div>
-                    </div>
-                  </>
-                ) : isSuratIzinMode ? (
-                  <>
-                    {/* Dasar - Sesuai persis format PDF Surat Izin */}
-                    <div className="flex items-start text-[11pt] leading-[1.45] mb-10">
-                      <div className="w-[82px] shrink-0">Dasar</div>
-                      <div className="w-[18px] shrink-0">:</div>
-                      <div className="flex-1 whitespace-pre-line">{formState.dasar || '-'}</div>
                     </div>
 
-                    {/* Kepala Memberi Izin */}
-                    <div className="text-center text-[11pt] font-bold leading-[1.6] mb-9">
-                      <div className="uppercase">{subHeading1Text}</div>
-                      <div>{subHeading2Text}</div>
-                    </div>
-
-                    {/* Tabel Kepada / Untuk / Pada Tanggal / Waktu */}
-                    <div className="flex flex-col gap-4 text-[11pt] leading-[1.45] mb-14">
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Kepada</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.penerimaSurat || '...'}</div>
+                    {/* Judul SURAT PENGANTAR + Nomor */}
+                    <div className="text-center mb-4">
+                      <div className="text-[12pt] font-bold underline underline-offset-4 tracking-wide text-black uppercase">
+                        {a4Heading}
                       </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Untuk</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1 whitespace-pre-line">
-                          {formState.keterangan || formState.judulTugas || '...'}
-                        </div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Pada Tanggal</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">
-                          {formatSuratIzinTanggalDisplay(
-                            formState.tanggalMulai,
-                            formState.tanggalSelesai
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[175px] shrink-0">Waktu</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.waktu || '-'}</div>
-                      </div>
-                    </div>
-                  </>
-                ) : isPengantarMode ? (
-                  <div className="text-[11pt] leading-[1.5] mb-12 flex flex-col gap-5">
-                    <div className="leading-[1.45]">
-                      <div>Kepada Yth.</div>
-                      <div className="font-bold">{formState.penerimaSurat || '...'}</div>
-                      <div>
-                        {formState.alamatTujuan || formState.tempatTugas
-                          ? `di ${formState.alamatTujuan || formState.tempatTugas}`
-                          : 'di Tempat'}
+                      <div className="text-[10.5pt] text-black mt-0.5 whitespace-pre-wrap">
+                        Nomor : {displayNomor}
                       </div>
                     </div>
 
-                    <p className="whitespace-pre-line">{resolvedIntroText}</p>
-
-                    <table className="w-full border-collapse border border-black text-[10.5pt]">
+                    {/* Tabel 4 Kolom Persis PDF */}
+                    <table className="w-full border-collapse border border-black text-[9.5pt] leading-[1.35] mb-6">
                       <thead>
                         <tr>
-                          <th className="border border-black px-2 py-2 text-center font-bold w-[42px]">
-                            No
+                          <th className="border border-black px-1.5 py-1.5 text-center font-bold w-[36px]">
+                            NO.
                           </th>
-                          <th className="border border-black px-3 py-2 text-center font-bold">
-                            Jenis Surat / Berkas yang Dikirim
+                          <th className="border border-black px-2 py-1.5 text-center font-bold w-[49%]">
+                            JENIS YANG DIKIRIM
                           </th>
-                          <th className="border border-black px-3 py-2 text-center font-bold w-[150px]">
-                            Banyaknya
+                          <th className="border border-black px-2 py-1.5 text-center font-bold w-[14%]">
+                            BANYAKNYA
                           </th>
-                          <th className="border border-black px-3 py-2 text-center font-bold w-[200px]">
-                            Keterangan
+                          <th className="border border-black px-2 py-1.5 text-center font-bold">
+                            KETERANGAN
                           </th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr>
-                          <td className="border border-black px-2 py-3 text-center align-top">
-                            1.
+                          <td className="border border-black px-1.5 py-2 text-center align-top">
+                            1
                           </td>
-                          <td className="border border-black px-3 py-3 align-top whitespace-pre-line">
-                            {formState.judulTugas || '...'}
+                          <td className="border border-black px-2.5 py-2 align-top">
+                            <div className="whitespace-pre-line mb-2">
+                              {pengantarFilledPeople.length > 0
+                                ? `${formState.judulTugas || 'Daftar Berkas'} :`
+                                : formState.judulTugas || '...'}
+                            </div>
+                            {pengantarFilledPeople.length > 0 && (
+                              <div className="flex flex-col gap-1.5 pl-4">
+                                {pengantarFilledPeople.map((person, idx) => (
+                                  <div key={idx} className="flex flex-col">
+                                    <div className="flex items-start">
+                                      <span className="w-[22px] shrink-0 tabular-nums">
+                                        {idx + 1}.
+                                      </span>
+                                      <span className="w-[74px] shrink-0">Nama</span>
+                                      <span className="w-[12px] shrink-0">:</span>
+                                      <span className="flex-1 font-bold">{person.nama}</span>
+                                    </div>
+                                    {person.nip?.trim() && (
+                                      <div className="flex items-start pl-[22px]">
+                                        <span className="w-[74px] shrink-0">NIP.</span>
+                                        <span className="w-[12px] shrink-0">:</span>
+                                        <span className="flex-1 tabular-nums">{person.nip}</span>
+                                      </div>
+                                    )}
+                                    {person.unitKerja?.trim() && (
+                                      <div className="flex items-start pl-[22px]">
+                                        <span className="w-[74px] shrink-0">Unit Kerja</span>
+                                        <span className="w-[12px] shrink-0">:</span>
+                                        <span className="flex-1">{person.unitKerja}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </td>
-                          <td className="border border-black px-3 py-3 text-center align-top">
-                            {formState.banyaknya || '1 (Satu) Berkas'}
+                          <td className="border border-black px-2 py-2 text-center align-top">
+                            {formState.banyaknya || '1 (satu) berkas'}
                           </td>
-                          <td className="border border-black px-3 py-3 align-top whitespace-pre-line">
-                            {formState.keterangan || '...'}
+                          <td className="border border-black px-2.5 py-2 align-top">
+                            <div className="whitespace-pre-line mb-3">
+                              {formState.keterangan || resolvedClosingText}
+                            </div>
+                            {pengantarFilledPeople.length > 0 && (
+                              <div className="flex flex-col gap-1.5">
+                                {pengantarFilledPeople.map((person, idx) => (
+                                  <div key={idx} className="flex items-start">
+                                    <span className="w-[22px] shrink-0 font-bold tabular-nums">
+                                      {idx + 1}.
+                                    </span>
+                                    <span className="flex-1">{person.nama}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       </tbody>
                     </table>
 
-                    <p className="whitespace-pre-line">{resolvedClosingText}</p>
-                  </div>
-                ) : (
-                  <div className="text-[11pt] leading-[1.55] mb-14 flex flex-col gap-5">
-                    {(activeTemplate.id === 'surat_permohonan' ||
-                      (formState.lampiran && formState.lampiran !== '-')) && (
-                      <div className="flex flex-col gap-1.5">
+                    {/* Blok Tanda Tangan Kanan Bawah */}
+                    <div className="flex justify-end text-[10.5pt] leading-[1.45] pt-2">
+                      <div className="w-[46%]">
+                        <div className="mb-16">{pengantarKepsekHeading}</div>
+                        <div>
+                          {formState.namaKepalaSekolah || '........................................'}
+                        </div>
+                        {formattedNipDisplay && <div>{formattedNipDisplay}</div>}
+                      </div>
+                    </div>
+                  </>
+                ) : isPermohonanMode ? (
+                  /* ========================================================= */
+                  /* FORMAT 2: SURAT PERMOHONAN (Persis PDF Contoh Sekolah)    */
+                  /* ========================================================= */
+                  <>
+                    {/* Tanggal Pojok Kanan Atas */}
+                    <div className="text-right text-[10.5pt] text-black mb-2">
+                      {formState.ditetapkanDi || 'Teluk'},{' '}
+                      {formatTanggalIndoFull(formState.tanggalPenetapan)}
+                    </div>
+
+                    {/* Baris Meta Kiri (Nomor / Lampiran / Hal) & Yth Kanan */}
+                    <div className="flex items-start justify-between gap-6 text-[10.5pt] leading-[1.4] mb-6">
+                      <div className="w-[54%] flex flex-col gap-1">
                         <div className="flex items-start">
-                          <div className="w-[125px] shrink-0">Lampiran</div>
-                          <div className="w-[18px] shrink-0">:</div>
+                          <div className="w-[82px] shrink-0">Nomor</div>
+                          <div className="w-[14px] shrink-0">:</div>
+                          <div className="flex-1 whitespace-pre-wrap">{displayNomor}</div>
+                        </div>
+                        <div className="flex items-start">
+                          <div className="w-[82px] shrink-0">Lampiran</div>
+                          <div className="w-[14px] shrink-0">:</div>
                           <div className="flex-1">{formState.lampiran || '-'}</div>
                         </div>
                         <div className="flex items-start">
-                          <div className="w-[125px] shrink-0">Perihal</div>
-                          <div className="w-[18px] shrink-0">:</div>
-                          <div className="flex-1 font-bold">
+                          <div className="w-[82px] shrink-0">Hal</div>
+                          <div className="w-[14px] shrink-0">:</div>
+                          <div className="flex-1">
                             {formState.judulTugas || activeTemplate.label}
                           </div>
                         </div>
-                        <div className="flex items-start">
-                          <div className="w-[125px] shrink-0">Kepada Yth.</div>
-                          <div className="w-[18px] shrink-0">:</div>
-                          <div className="flex-1">{formState.penerimaSurat || '...'}</div>
+                      </div>
+
+                      <div className="w-[46%]">
+                        <div>
+                          Yth. Kepada {penerimaAddressLines[0] || '...'}
                         </div>
+                        {penerimaAddressLines.slice(1).map((line, i) => (
+                          <div key={i} className="pl-[32px]">
+                            {line}
+                          </div>
+                        ))}
+                        <div>di –</div>
+                        <div className="pl-[32px]">
+                          {formState.alamatTujuan || formState.tempatTugas || 'Muara Bulian'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Isi Surat Permohonan */}
+                    <div className="text-[10.5pt] leading-[1.5] flex flex-col gap-3.5 text-black mb-8">
+                      <div>Dengan Hormat,</div>
+
+                      <p className="text-justify indent-8 whitespace-pre-line">
+                        {resolvedIntroText}
+                      </p>
+
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-start">
+                          <div className="w-[145px] shrink-0">Hari / Tanggal</div>
+                          <div className="w-[16px] shrink-0">:</div>
+                          <div className="flex-1">
+                            {formatHariTanggalIndoFull(formState.tanggalMulai)}
+                          </div>
+                        </div>
+                        {formState.waktu && (
+                          <div className="flex items-start">
+                            <div className="w-[145px] shrink-0">Waktu</div>
+                            <div className="w-[16px] shrink-0">:</div>
+                            <div className="flex-1">{formState.waktu}</div>
+                          </div>
+                        )}
+                        {formState.permohonanTujuanKegiatan?.trim() && (
+                          <div className="flex items-start">
+                            <div className="w-[145px] shrink-0">Tujuan Kegiatan</div>
+                            <div className="w-[16px] shrink-0">:</div>
+                            <div className="flex-1">{formState.permohonanTujuanKegiatan}</div>
+                          </div>
+                        )}
+                        {permohonanRows.length > 0 && (
+                          <div className="flex items-start">
+                            <div className="w-[145px] shrink-0">Jumlah Peserta</div>
+                            <div className="w-[16px] shrink-0">:</div>
+                          </div>
+                        )}
+                      </div>
+
+                      {permohonanRows.length > 0 && (
+                        <div className="flex justify-center my-1">
+                          <table className="w-[78%] border-collapse border border-black text-[10pt]">
+                            <thead>
+                              <tr>
+                                <th className="border border-black px-2 py-1 text-center font-bold">
+                                  Nama
+                                </th>
+                                <th className="border border-black px-2 py-1 text-center font-bold">
+                                  Laki - Laki
+                                </th>
+                                <th className="border border-black px-2 py-1 text-center font-bold">
+                                  Perempuan
+                                </th>
+                                <th className="border border-black px-2 py-1 text-center font-bold">
+                                  Jumlah (L + P)
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {permohonanRows.map((r, i) => {
+                                const l = Number(r.lakiLaki) || 0;
+                                const p = Number(r.perempuan) || 0;
+                                return (
+                                  <tr key={i}>
+                                    <td className="border border-black px-2 py-1">
+                                      {r.nama || '-'}
+                                    </td>
+                                    <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                      {l}
+                                    </td>
+                                    <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                      {p}
+                                    </td>
+                                    <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                      {l + p}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                              <tr>
+                                <td className="border border-black px-2 py-1">Jumlah</td>
+                                <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                  {permohonanTotalL}
+                                </td>
+                                <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                  {permohonanTotalP}
+                                </td>
+                                <td className="border border-black px-2 py-1 text-center tabular-nums">
+                                  {permohonanTotalL + permohonanTotalP}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {formState.permohonanModaTransportasi?.trim() && (
+                        <div>
+                          Moda Transportasi &nbsp;: {formState.permohonanModaTransportasi}
+                        </div>
+                      )}
+
+                      {(formState.permohonanPenutupTambahan?.trim() || formState.keterangan.trim()) && (
+                        <p className="text-justify indent-8 whitespace-pre-line">
+                          {(formState.permohonanPenutupTambahan || formState.keterangan).trim()}
+                        </p>
+                      )}
+
+                      <p className="text-justify indent-8 whitespace-pre-line">
+                        {resolvedClosingText}
+                      </p>
+                    </div>
+
+                    {/* Tanda Tangan Kanan Bawah */}
+                    <div className="flex justify-end text-[10.5pt] leading-[1.45]">
+                      <div className="w-[34%]">
+                        <div className="mb-16">
+                          {formState.jabatanPenandaTangan ||
+                            activeTemplate.jabatanPenandaTangan ||
+                            'Kepala Sekolah'}
+                        </div>
+                        <div>
+                          {formState.namaKepalaSekolah || '........................................'}
+                        </div>
+                        {formattedNipDisplay && <div>{formattedNipDisplay}</div>}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* ========================================================= */
+                  /* FORMAT 3: SURAT TUGAS / SURAT IZIN / SAKIT / LAINNYA      */
+                  /* ========================================================= */
+                  <>
+                    {/* Judul & Nomor Surat */}
+                    <div className="text-center mb-8 mt-3">
+                      <div className="text-[12pt] font-bold underline underline-offset-4 tracking-wide text-black uppercase">
+                        {a4Heading}
+                      </div>
+                      <div className="text-[11pt] text-black mt-0.5 whitespace-pre-wrap">
+                        Nomor : {displayNomor}
+                      </div>
+                    </div>
+
+                    {isMultiRecipientTugas ? (
+                      <>
+                        {/* Dasar */}
+                        <div className="flex items-start text-[11pt] leading-[1.45] mb-10">
+                          <div className="w-[82px] shrink-0">Dasar</div>
+                          <div className="w-[18px] shrink-0">:</div>
+                          <div className="flex-1 whitespace-pre-line">{formState.dasar || '-'}</div>
+                        </div>
+
+                        {/* Kepala Menugaskan */}
+                        <div className="text-center text-[11pt] font-bold leading-[1.6] mb-9">
+                          <div className="uppercase">{subHeading1Text}</div>
+                          <div>{subHeading2Text}</div>
+                        </div>
+
+                        {/* Tabel Kepada / Untuk / Tempat Tujuan / Hari Tanggal / Waktu */}
+                        <div className="flex flex-col gap-4 text-[11pt] leading-[1.45] mb-14">
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Kepada</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">
+                              {recipientDisplayLines.length > 0 ? (
+                                <div className="flex flex-col gap-1">
+                                  {recipientDisplayLines.map((lineText, idx) => (
+                                    <div key={idx}>{lineText}</div>
+                                  ))}
+                                </div>
+                              ) : (
+                                '...'
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Untuk</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.judulTugas || '...'}</div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Tempat Tujuan</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.tempatTugas || '...'}</div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Pada Hari / Tanggal</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">
+                              {formatHariTanggalIndoFull(formState.tanggalMulai)}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Waktu</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.waktu || '08.00 WIB s/d selesai'}</div>
+                          </div>
+                        </div>
+                      </>
+                    ) : isSuratIzinMode ? (
+                      <>
+                        {/* Dasar */}
+                        <div className="flex items-start text-[11pt] leading-[1.45] mb-10">
+                          <div className="w-[82px] shrink-0">Dasar</div>
+                          <div className="w-[18px] shrink-0">:</div>
+                          <div className="flex-1 whitespace-pre-line">{formState.dasar || '-'}</div>
+                        </div>
+
+                        {/* Kepala Memberi Izin */}
+                        <div className="text-center text-[11pt] font-bold leading-[1.6] mb-9">
+                          <div className="uppercase">{subHeading1Text}</div>
+                          <div>{subHeading2Text}</div>
+                        </div>
+
+                        {/* Tabel Kepada / Untuk / Pada Tanggal / Waktu */}
+                        <div className="flex flex-col gap-4 text-[11pt] leading-[1.45] mb-14">
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Kepada</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.penerimaSurat || '...'}</div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Untuk</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1 whitespace-pre-line">
+                              {formState.keterangan || formState.judulTugas || '...'}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Pada Tanggal</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">
+                              {formatSuratIzinTanggalDisplay(
+                                formState.tanggalMulai,
+                                formState.tanggalSelesai
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[175px] shrink-0">Waktu</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.waktu || '-'}</div>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-[11pt] leading-[1.55] mb-14 flex flex-col gap-5">
+                        <p className="whitespace-pre-line">{resolvedIntroText}</p>
+
+                        <div className="flex flex-col gap-3 pl-2">
+                          <div className="flex items-start">
+                            <div className="w-[185px] shrink-0">Nama / Tujuan Surat</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.penerimaSurat || '...'}</div>
+                          </div>
+                          {formState.judulTugas.trim() && (
+                            <div className="flex items-start">
+                              <div className="w-[185px] shrink-0">Perihal / Judul</div>
+                              <div className="w-[20px] shrink-0">:</div>
+                              <div className="flex-1">{formState.judulTugas}</div>
+                            </div>
+                          )}
+                          <div className="flex items-start">
+                            <div className="w-[185px] shrink-0">Pembuat / Pengusul Surat</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">{formState.pembuatSurat || '...'}</div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[185px] shrink-0">Pada Hari / Tanggal</div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1">
+                              {formatHariTanggalIndoFull(formState.tanggalMulai)}
+                            </div>
+                          </div>
+                          <div className="flex items-start">
+                            <div className="w-[185px] shrink-0">
+                              {activeTemplate.keteranganLabel || 'Keterangan'}
+                            </div>
+                            <div className="w-[20px] shrink-0">:</div>
+                            <div className="flex-1 whitespace-pre-line">
+                              {formState.keterangan || '...'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="whitespace-pre-line">{resolvedClosingText}</p>
                       </div>
                     )}
 
-                    <p className="whitespace-pre-line">{resolvedIntroText}</p>
-
-                    <div className="flex flex-col gap-3 pl-2">
-                      <div className="flex items-start">
-                        <div className="w-[185px] shrink-0">Nama / Tujuan Surat</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.penerimaSurat || '...'}</div>
-                      </div>
-                      {formState.judulTugas.trim() && (
+                    {/* Blok Penetapan & Tanda Tangan Kanan */}
+                    <div className="flex justify-end text-[11pt] leading-[1.5] pt-2">
+                      <div className="w-[275px]">
                         <div className="flex items-start">
-                          <div className="w-[185px] shrink-0">Perihal / Judul</div>
-                          <div className="w-[20px] shrink-0">:</div>
-                          <div className="flex-1">{formState.judulTugas}</div>
+                          <div className="w-[112px] shrink-0">Ditetapkan di</div>
+                          <div className="w-[16px] shrink-0">:</div>
+                          <div className="flex-1">{formState.ditetapkanDi || 'Teluk'}</div>
                         </div>
-                      )}
-                      <div className="flex items-start">
-                        <div className="w-[185px] shrink-0">Pembuat / Pengusul Surat</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">{formState.pembuatSurat || '...'}</div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[185px] shrink-0">Pada Hari / Tanggal</div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1">
-                          {formatHariTanggalIndoFull(formState.tanggalMulai)}
+                        <div className="flex items-start">
+                          <div className="w-[112px] shrink-0">Pada Tanggal</div>
+                          <div className="w-[16px] shrink-0">:</div>
+                          <div className="flex-1">
+                            {formatTanggalIndoFull(formState.tanggalPenetapan)}
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-start">
-                        <div className="w-[185px] shrink-0">
-                          {activeTemplate.keteranganLabel || 'Keterangan'}
+
+                        <div className="mt-5 mb-20">
+                          {formState.jabatanPenandaTangan ||
+                            activeTemplate.jabatanPenandaTangan ||
+                            'Kepala sekolah'}
                         </div>
-                        <div className="w-[20px] shrink-0">:</div>
-                        <div className="flex-1 whitespace-pre-line">
-                          {formState.keterangan || '...'}
-                        </div>
+
+                        <div>{formState.namaKepalaSekolah || '........................................'}</div>
+                        {formattedNipDisplay && <div>{formattedNipDisplay}</div>}
                       </div>
                     </div>
-
-                    <p className="whitespace-pre-line">{resolvedClosingText}</p>
-                  </div>
+                  </>
                 )}
-
-                {/* Blok Penetapan & Tanda Tangan Kanan */}
-                <div className="flex justify-end text-[11pt] leading-[1.5] pt-2">
-                  <div className="w-[275px]">
-                    <div className="flex items-start">
-                      <div className="w-[112px] shrink-0">Ditetapkan di</div>
-                      <div className="w-[16px] shrink-0">:</div>
-                      <div className="flex-1">{formState.ditetapkanDi || 'Teluk'}</div>
-                    </div>
-                    <div className="flex items-start">
-                      <div className="w-[112px] shrink-0">Pada Tanggal</div>
-                      <div className="w-[16px] shrink-0">:</div>
-                      <div className="flex-1">
-                        {formatTanggalIndoFull(formState.tanggalPenetapan)}
-                      </div>
-                    </div>
-
-                    <div className="mt-5 mb-20">
-                      {formState.jabatanPenandaTangan ||
-                        activeTemplate.jabatanPenandaTangan ||
-                        'Kepala sekolah'}
-                    </div>
-
-                    <div>{formState.namaKepalaSekolah || '........................................'}</div>
-                    {formattedNipDisplay && <div>{formattedNipDisplay}</div>}
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -1945,7 +2698,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                           ? `Template lokal: ${entry.fileName}`
                           : hasAdminDocx
                           ? `Format Word Admin: ${tpl.docxTemplateFileName || tpl.label}`
-                          : `Format A4 (${tpl.heading})`}
+                          : `Format ${tpl.defaultPaperSize || 'A4'} (${tpl.heading})`}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -2042,7 +2795,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
             <div className="pb-3 border-b border-slate-100">
               <h2 className="text-sm font-bold text-slate-900">
-                Pengaturan Kop Surat Resmi A4
+                Pengaturan Kop Surat Resmi A4 / F4
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Sesuaikan teks Kop Surat dan logo kiri/kanan sesuai surat resmi instansi Anda.
@@ -2171,7 +2924,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 Riwayat Surat Resmi Tersimpan
               </h2>
               <p className="text-xs text-slate-500">
-                Klik surat untuk membuka kembali pratinjau A4, mencetak ulang, atau mengunduh Word (.docx).
+                Klik surat untuk membuka kembali pratinjau A4/F4, mencetak ulang, atau mengunduh Word (.docx).
               </p>
             </div>
             <button
@@ -2271,9 +3024,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                   ? `Contoh Format Surat Unggahan: ${visualTemplateRef.fileName}`
                   : activeTemplate.visualRefBase64
                   ? `Contoh Format Admin (${activeTemplate.label}): ${activeTemplate.visualRefFileName || 'Referensi'}`
-                  : activeTemplate.id === 'surat_izin'
-                  ? 'Contoh Format Surat Izin A4 Resmi'
-                  : 'Contoh Format Surat Tugas A4 Resmi'}
+                  : builtInRef.title}
               </div>
               <button
                 type="button"
@@ -2314,16 +3065,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 )
               ) : (
                 <iframe
-                  src={
-                    activeTemplate.id === 'surat_izin'
-                      ? '/assets/aistudio/format_fe1c2355.pdf'
-                      : '/assets/aistudio/surat_tugas_d0d2f50b.pdf'
-                  }
-                  title={
-                    activeTemplate.id === 'surat_izin'
-                      ? 'Contoh Format Surat Izin A4'
-                      : 'Contoh Format Surat Tugas A4'
-                  }
+                  src={builtInRef.src}
+                  title={builtInRef.title}
                   className="w-full h-full rounded-lg bg-white"
                 />
               )}

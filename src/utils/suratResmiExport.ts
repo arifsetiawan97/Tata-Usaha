@@ -13,7 +13,7 @@ import {
   ImageRun
 } from 'docx';
 import JSZip from 'jszip';
-import { AdminLetterFormatTemplate, SchoolConfig } from '../types';
+import { AdminLetterFormatTemplate, OfficialLetterPaperSize, SchoolConfig } from '../types';
 import { imageSourceToPngBytes } from './docxExport';
 
 export type OfficialLetterKind =
@@ -35,23 +35,41 @@ export interface OfficialLetterKopLines {
   logoKanan?: string;
 }
 
+export interface PengantarPersonItem {
+  nama: string;
+  nip?: string;
+  unitKerja?: string;
+}
+
+export interface PermohonanPesertaRow {
+  nama: string;
+  lakiLaki: number;
+  perempuan: number;
+}
+
 export interface OfficialLetterData {
   jenisSurat: OfficialLetterKind;
   templateFormatId?: string;
+  paperSize?: OfficialLetterPaperSize;
   nomorSurat: string;
   kosongkanNomorUrut?: boolean;
   dasar: string;
-  judulTugas: string; // "Untuk" pada Surat Tugas / Perihal / Jenis yang Dikirim pada Pengantar & Permohonan
-  penerimaSurat: string; // "Kepada" pada Surat Tugas (ringkasan) / Tujuan / Penerima Surat
+  judulTugas: string; // "Untuk" pada Surat Tugas / Jenis Utama pada Pengantar / Hal pada Permohonan
+  penerimaSurat: string; // "Kepada" / Tujuan Yth.
   penerimaList?: string[]; // Daftar penerima tugas (bisa 1, 2, 3, 4, dst. untuk Surat Tugas)
+  pengantarPeople?: PengantarPersonItem[]; // Rincian daftar orang pada Surat Pengantar (Nama, NIP., Unit Kerja)
   tempatTugas: string; // "Tempat Tujuan" pada Surat Tugas
-  alamatTujuan?: string; // Alamat tujuan pada Surat Pengantar / Permohonan
+  alamatTujuan?: string; // Alamat tujuan ("di - Muara Bulian") pada Surat Pengantar / Permohonan
   banyaknya?: string; // Banyaknya berkas pada Surat Pengantar
   lampiran?: string; // Lampiran pada Surat Permohonan / Lainnya
+  permohonanTujuanKegiatan?: string; // Tujuan Kegiatan pada Surat Permohonan
+  permohonanPesertaRows?: PermohonanPesertaRow[]; // Tabel Jumlah Peserta (Guru, Kelas VII/VIII/IX, dll)
+  permohonanModaTransportasi?: string; // Moda Transportasi pada Surat Permohonan
+  permohonanPenutupTambahan?: string; // Paragraf pertimbangan/komitmen sebelum penutup pada Surat Permohonan
   tanggalMulai: string; // YYYY-MM-DD
   tanggalSelesai?: string; // Opsional tanggal selesai (untuk rentang hari Surat Izin)
   waktu: string; // e.g. "08.00 WIB s/d selesai" atau "-"
-  keterangan: string; // Keterangan / "Untuk" / Isi Permohonan / Isi Pengantar
+  keterangan: string; // Keterangan / "Untuk" / Isi Permohonan / Catatan Pengantar
   pembuatSurat: string; // Pembuat surat (otomatis masuk ke Jurnal Tugas Harian)
   ditetapkanDi: string;
   tanggalPenetapan: string; // YYYY-MM-DD
@@ -68,6 +86,7 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT TUGAS',
     nomorPrefix: '421.3',
     layoutMode: 'tugas_izin',
+    defaultPaperSize: 'A4',
     subHeadingLine1: 'KEPALA {{NAMA_SEKOLAH}}',
     subHeadingLine2: 'MENUGASKAN:',
     defaultDasar: 'Berdasarkan undangan , Nomor: , Maka:',
@@ -81,6 +100,7 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT IZIN',
     nomorPrefix: '421.3',
     layoutMode: 'tugas_izin',
+    defaultPaperSize: 'A4',
     subHeadingLine1: 'KEPALA {{NAMA_SEKOLAH}}',
     subHeadingLine2: 'MEMBERI IZIN:',
     defaultDasar: 'Berdasarkan Surat Permohonan Izin , maka:',
@@ -94,6 +114,7 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT KETERANGAN SAKIT',
     nomorPrefix: '421.3',
     layoutMode: 'naskah_resmi',
+    defaultPaperSize: 'A4',
     introParagraph:
       'Yang bertanda tangan di bawah ini Kepala {{nama_sekolah}} menerangkan dengan sesungguhnya bahwa:',
     closingParagraph:
@@ -107,13 +128,12 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT PENGANTAR',
     nomorPrefix: '421.3',
     layoutMode: 'pengantar_tabel',
-    introParagraph:
-      'Bersama ini kami kirimkan dengan hormat dokumen / berkas administrasi satuan pendidikan sebagai berikut:',
-    closingParagraph:
-      'Demikian surat pengantar ini kami sampaikan untuk dapat diterima dan dipergunakan sebagaimana mestinya. Atas perhatian dan kerja samanya diucapkan terima kasih.',
-    defaultLampiran: '1 (Satu) Berkas',
+    defaultPaperSize: 'F4',
+    introParagraph: '',
+    closingParagraph: 'Bersama ini kami sampaikan untuk dapat diproses sebagaimana mestinya, dan terima kasih',
+    defaultLampiran: '1 (satu) berkas',
     keteranganLabel: 'Keterangan Pengiriman',
-    jabatanPenandaTangan: 'Kepala sekolah'
+    jabatanPenandaTangan: 'KEPALA {{NAMA_SEKOLAH}}'
   },
   {
     id: 'surat_permohonan',
@@ -121,13 +141,15 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT PERMOHONAN',
     nomorPrefix: '421.3',
     layoutMode: 'naskah_resmi',
+    defaultPaperSize: 'A4',
     introParagraph:
-      'Dengan hormat, dalam rangka mendukung kelancaran kegiatan operasional dan pelayanan di {{nama_sekolah}}, bersama ini kami mengajukan permohonan sebagai berikut:',
+      'Dalam rangka menunjang kegiatan belajar mengajar serta memperluas wawasan sejarah dan budaya bagi peserta didik, kami dari pihak {{nama_sekolah}} bermaksud mengadakan kegiatan pembelajaran di luar kelas. Sehubungan dengan hal tersebut, kami mengajukan permohonan izin pelaksanaan kegiatan yang akan diselenggarakan pada:',
     closingParagraph:
-      'Demikian surat permohonan ini kami ajukan, besar harapan kami agar permohonan ini dapat dikabulkan. Atas perhatian dan bantuannya kami ucapkan terima kasih.',
-    defaultLampiran: '-',
-    keteranganLabel: 'Isi / Uraian Permohonan',
-    jabatanPenandaTangan: 'Kepala sekolah'
+      'Demikian surat permohonan ini kami sampaikan. Atas perhatian, dukungan, dan izin yang diberikan, kami ucapkan terima kasih.',
+    defaultLampiran: 'Dua lembar',
+    defaultWaktu: '07.00 S/d Selesai',
+    keteranganLabel: 'Paragraf Tambahan / Pertimbangan',
+    jabatanPenandaTangan: 'Kepala Sekolah'
   },
   {
     id: 'surat_lainnya',
@@ -135,6 +157,7 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     heading: 'SURAT KETERANGAN RESMI',
     nomorPrefix: '421.3',
     layoutMode: 'naskah_resmi',
+    defaultPaperSize: 'A4',
     introParagraph:
       'Yang bertanda tangan di bawah ini Kepala {{nama_sekolah}} menerangkan bahwa:',
     closingParagraph:
@@ -144,6 +167,17 @@ export const DEFAULT_ADMIN_LETTER_TEMPLATES: AdminLetterFormatTemplate[] = [
     jabatanPenandaTangan: 'Kepala sekolah'
   }
 ];
+
+export function shouldRecommendF4Paper(data: Partial<OfficialLetterData>): boolean {
+  if ((data.pengantarPeople || []).filter(p => p.nama.trim()).length >= 4) return true;
+  if ((data.penerimaList || []).filter(s => s.trim()).length >= 5) return true;
+  if ((data.permohonanPesertaRows || []).length >= 5) return true;
+  const textLen =
+    String(data.judulTugas || '').length +
+    String(data.keterangan || '').length +
+    String(data.permohonanPenutupTambahan || '').length;
+  return textLen > 520;
+}
 
 export function resolveEffectiveLetterTemplates(
   adminTemplates?: AdminLetterFormatTemplate[]
@@ -289,15 +323,24 @@ export function joinRecipientsPlain(
   return String(fallbackPenerima || '').trim();
 }
 
-// Full A4 DXA Dimensions (210mm x 297mm = 11906 x 16838 twips)
+// Full A4 (210mm x 297mm = 11906 x 16838 twips) & Full F4 Folio (215mm x 330mm = 12190 x 18709 twips)
 const A4_WIDTH_DXA = 11906;
 const A4_HEIGHT_DXA = 16838;
-const MARGIN_TOP_DXA = 907; // ~1.6 cm
-const MARGIN_BOTTOM_DXA = 907;
-const MARGIN_LEFT_DXA = 1020; // ~1.8 cm
-const MARGIN_RIGHT_DXA = 1020;
-const CONTENT_WIDTH_DXA = A4_WIDTH_DXA - MARGIN_LEFT_DXA - MARGIN_RIGHT_DXA; // 9866 DXA
+const F4_WIDTH_DXA = 12190;
+const F4_HEIGHT_DXA = 18709;
+const MARGIN_TOP_DXA = 794; // ~1.4 cm
+const MARGIN_BOTTOM_DXA = 794;
+const MARGIN_LEFT_DXA = 964; // ~1.7 cm
+const MARGIN_RIGHT_DXA = 964;
+const CONTENT_WIDTH_DXA = A4_WIDTH_DXA - MARGIN_LEFT_DXA - MARGIN_RIGHT_DXA;
 const LETTER_FONT = 'Arial';
+
+function getPageGeometry(paperSize: OfficialLetterPaperSize = 'A4') {
+  const pageWidth = paperSize === 'F4' ? F4_WIDTH_DXA : A4_WIDTH_DXA;
+  const pageHeight = paperSize === 'F4' ? F4_HEIGHT_DXA : A4_HEIGHT_DXA;
+  const contentWidth = pageWidth - MARGIN_LEFT_DXA - MARGIN_RIGHT_DXA;
+  return { pageWidth, pageHeight, contentWidth };
+}
 
 const NO_BORDER = {
   style: BorderStyle.NONE,
@@ -355,7 +398,11 @@ export function interpolateLetterText(
   });
 }
 
-async function createLetterKopTable(data: OfficialLetterData, schoolConfig: SchoolConfig): Promise<Table> {
+async function createLetterKopTable(
+  data: OfficialLetterData,
+  schoolConfig: SchoolConfig,
+  contentWidthDxa: number = CONTENT_WIDTH_DXA
+): Promise<Table> {
   const leftSrc = data.kop.logoKiri || schoolConfig.logoKopKiri || schoolConfig.logoKabupatenUrl;
   const rightSrc = data.kop.logoKanan || schoolConfig.logoKopKanan || schoolConfig.logoSekolahUrl;
 
@@ -364,7 +411,7 @@ async function createLetterKopTable(data: OfficialLetterData, schoolConfig: Scho
     imageSourceToPngBytes(rightSrc, 'right', { maxW: 160, maxH: 160 })
   ]);
 
-  const kopWidths = [1250, CONTENT_WIDTH_DXA - 2500, 1250];
+  const kopWidths = [1250, contentWidthDxa - 2500, 1250];
   const kopBottomBorder = { style: BorderStyle.DOUBLE, size: 18, color: '000000' };
 
   const centerParagraphs: Paragraph[] = [
@@ -404,7 +451,7 @@ async function createLetterKopTable(data: OfficialLetterData, schoolConfig: Scho
   ];
 
   return new Table({
-    width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+    width: { size: contentWidthDxa, type: WidthType.DXA },
     borders: {
       top: NO_BORDER,
       left: NO_BORDER,
@@ -684,7 +731,226 @@ function createSignatoryTable(data: OfficialLetterData): Table {
   });
 }
 
-function createSuratPengantarBorderedTable(data: OfficialLetterData): Table {
+function createCompactRightSignatoryTable(
+  data: OfficialLetterData,
+  contentWidthDxa: number,
+  jabatanLabel: string
+): Table {
+  const leftSpacerWidth = Math.round(contentWidthDxa * 0.56);
+  const rightColWidth = contentWidthDxa - leftSpacerWidth;
+  const cleanNip = String(data.nipKepalaSekolah || '').trim();
+  const formattedNip = cleanNip
+    ? /^NIP/i.test(cleanNip)
+      ? cleanNip
+      : `NIP ${cleanNip}`
+    : '';
+
+  return new Table({
+    width: { size: contentWidthDxa, type: WidthType.DXA },
+    borders: BORDERS_NONE,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: leftSpacerWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            children: [new Paragraph({ children: [] })]
+          }),
+          new TableCell({
+            width: { size: rightColWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            children: [
+              new Paragraph({
+                spacing: { before: 120, after: 850 },
+                children: [
+                  new TextRun({
+                    text: jabatanLabel,
+                    font: LETTER_FONT,
+                    size: 21
+                  })
+                ]
+              }),
+              new Paragraph({
+                spacing: { after: 30 },
+                children: [
+                  new TextRun({
+                    text: data.namaKepalaSekolah || '-',
+                    font: LETTER_FONT,
+                    size: 21
+                  })
+                ]
+              }),
+              ...(formattedNip
+                ? [
+                    new Paragraph({
+                      spacing: { after: 0 },
+                      children: [
+                        new TextRun({
+                          text: formattedNip,
+                          font: LETTER_FONT,
+                          size: 21
+                        })
+                      ]
+                    })
+                  ]
+                : [])
+            ]
+          })
+        ]
+      })
+    ]
+  });
+}
+
+function createRightAddressBlockTable(
+  penerimaText: string,
+  alamatTujuan: string,
+  contentWidthDxa: number
+): Table {
+  const leftWidth = Math.round(contentWidthDxa * 0.5);
+  const rightWidth = contentWidthDxa - leftWidth;
+  const lines = String(penerimaText || '-')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const addrParagraphs: Paragraph[] = [
+    new Paragraph({
+      spacing: { line: 240, after: 20 },
+      children: [
+        new TextRun({
+          text: `Yth. Kepada ${lines[0] || '-'}`,
+          font: LETTER_FONT,
+          size: 21
+        })
+      ]
+    }),
+    ...lines.slice(1).map(
+      line =>
+        new Paragraph({
+          indent: { left: 420 },
+          spacing: { line: 240, after: 20 },
+          children: [new TextRun({ text: line, font: LETTER_FONT, size: 21 })]
+        })
+    ),
+    new Paragraph({
+      spacing: { line: 240, after: 20 },
+      children: [new TextRun({ text: 'di –', font: LETTER_FONT, size: 21 })]
+    }),
+    new Paragraph({
+      indent: { left: 420 },
+      spacing: { line: 240, after: 0 },
+      children: [new TextRun({ text: alamatTujuan || 'Tempat', font: LETTER_FONT, size: 21 })]
+    })
+  ];
+
+  return new Table({
+    width: { size: contentWidthDxa, type: WidthType.DXA },
+    borders: BORDERS_NONE,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: leftWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            children: [new Paragraph({ children: [] })]
+          }),
+          new TableCell({
+            width: { size: rightWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            children: addrParagraphs
+          })
+        ]
+      })
+    ]
+  });
+}
+
+function createPermohonanMetaAndAddressTable(
+  data: OfficialLetterData,
+  displayNomor: string,
+  contentWidthDxa: number
+): Table {
+  const leftWidth = Math.round(contentWidthDxa * 0.54);
+  const rightWidth = contentWidthDxa - leftWidth;
+  const lines = String(data.penerimaSurat || '-')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const innerLeft = createKeyValueRowsTable(
+    [
+      { label: 'Nomor', value: displayNomor },
+      { label: 'Lampiran', value: data.lampiran || '-' },
+      { label: 'Hal', value: data.judulTugas || data.jenisSurat }
+    ],
+    1150
+  );
+
+  const rightParagraphs: Paragraph[] = [
+    new Paragraph({
+      spacing: { line: 250, after: 20 },
+      children: [
+        new TextRun({
+          text: `Yth. Kepada ${lines[0] || '-'}`,
+          font: LETTER_FONT,
+          size: 21
+        })
+      ]
+    }),
+    ...lines.slice(1).map(
+      line =>
+        new Paragraph({
+          indent: { left: 420 },
+          spacing: { line: 250, after: 20 },
+          children: [new TextRun({ text: line, font: LETTER_FONT, size: 21 })]
+        })
+    ),
+    new Paragraph({
+      spacing: { line: 250, after: 20 },
+      children: [new TextRun({ text: 'di –', font: LETTER_FONT, size: 21 })]
+    }),
+    new Paragraph({
+      indent: { left: 420 },
+      spacing: { line: 250, after: 0 },
+      children: [
+        new TextRun({
+          text: data.alamatTujuan || data.tempatTugas || 'Tempat',
+          font: LETTER_FONT,
+          size: 21
+        })
+      ]
+    })
+  ];
+
+  return new Table({
+    width: { size: contentWidthDxa, type: WidthType.DXA },
+    borders: BORDERS_NONE,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          new TableCell({
+            width: { size: leftWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            margins: { top: 20, bottom: 20, left: 0, right: 120 },
+            children: [innerLeft]
+          }),
+          new TableCell({
+            width: { size: rightWidth, type: WidthType.DXA },
+            borders: BORDERS_NONE,
+            margins: { top: 20, bottom: 20, left: 120, right: 0 },
+            children: rightParagraphs
+          })
+        ]
+      })
+    ]
+  });
+}
+
+function createPermohonanPesertaTable(rows: PermohonanPesertaRow[]): Table {
   const cellBorder = { style: BorderStyle.SINGLE, size: 6, color: '000000' };
   const tableBorders = {
     top: cellBorder,
@@ -694,58 +960,239 @@ function createSuratPengantarBorderedTable(data: OfficialLetterData): Table {
     insideHorizontal: cellBorder,
     insideVertical: cellBorder
   };
-  const colWidths = [700, 4466, 2000, 2700]; // total 9866 DXA
+  const colWidths = [2100, 1700, 1700, 2100]; // centered 7600 DXA
 
-  const makeHeaderCell = (text: string, width: number) =>
+  const makeCell = (text: string, width: number, bold = false, align: typeof AlignmentType.CENTER | typeof AlignmentType.LEFT = AlignmentType.CENTER) =>
     new TableCell({
       width: { size: width, type: WidthType.DXA },
       borders: tableBorders,
-      margins: { top: 80, bottom: 80, left: 80, right: 80 },
+      margins: { top: 60, bottom: 60, left: 90, right: 90 },
       verticalAlign: VerticalAlign.CENTER,
       children: [
         new Paragraph({
-          alignment: AlignmentType.CENTER,
+          alignment: align,
           spacing: { after: 0 },
-          children: [new TextRun({ text, font: LETTER_FONT, size: 22, bold: true })]
+          children: [new TextRun({ text, font: LETTER_FONT, size: 21, bold })]
         })
       ]
     });
 
-  const makeBodyCell = (text: string, width: number, align: typeof AlignmentType.CENTER | typeof AlignmentType.LEFT) =>
-    new TableCell({
-      width: { size: width, type: WidthType.DXA },
-      borders: tableBorders,
-      margins: { top: 90, bottom: 90, left: 90, right: 90 },
-      verticalAlign: VerticalAlign.TOP,
-      children: [
-        new Paragraph({
-          alignment: align,
-          spacing: { line: 276, after: 0 },
-          children: [new TextRun({ text: text || '-', font: LETTER_FONT, size: 22 })]
-        })
-      ]
-    });
+  const totalL = rows.reduce((acc, r) => acc + (Number(r.lakiLaki) || 0), 0);
+  const totalP = rows.reduce((acc, r) => acc + (Number(r.perempuan) || 0), 0);
 
   return new Table({
-    width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+    width: { size: 7600, type: WidthType.DXA },
+    alignment: AlignmentType.CENTER,
     borders: tableBorders,
     rows: [
       new TableRow({
         cantSplit: true,
         children: [
-          makeHeaderCell('No', colWidths[0]),
-          makeHeaderCell('Jenis Surat / Berkas yang Dikirim', colWidths[1]),
-          makeHeaderCell('Banyaknya', colWidths[2]),
-          makeHeaderCell('Keterangan', colWidths[3])
+          makeCell('Nama', colWidths[0], true, AlignmentType.CENTER),
+          makeCell('Laki - Laki', colWidths[1], true, AlignmentType.CENTER),
+          makeCell('Perempuan', colWidths[2], true, AlignmentType.CENTER),
+          makeCell('Jumlah (L + P)', colWidths[3], true, AlignmentType.CENTER)
         ]
+      }),
+      ...rows.map(r => {
+        const lVal = Number(r.lakiLaki) || 0;
+        const pVal = Number(r.perempuan) || 0;
+        return new TableRow({
+          cantSplit: true,
+          children: [
+            makeCell(r.nama || '-', colWidths[0], false, AlignmentType.LEFT),
+            makeCell(String(lVal), colWidths[1], false, AlignmentType.CENTER),
+            makeCell(String(pVal), colWidths[2], false, AlignmentType.CENTER),
+            makeCell(String(lVal + pVal), colWidths[3], false, AlignmentType.CENTER)
+          ]
+        });
       }),
       new TableRow({
         cantSplit: true,
         children: [
-          makeBodyCell('1.', colWidths[0], AlignmentType.CENTER),
-          makeBodyCell(data.judulTugas || '-', colWidths[1], AlignmentType.LEFT),
-          makeBodyCell(data.banyaknya || '1 (Satu) Berkas', colWidths[2], AlignmentType.CENTER),
-          makeBodyCell(data.keterangan || '-', colWidths[3], AlignmentType.LEFT)
+          makeCell('Jumlah', colWidths[0], false, AlignmentType.LEFT),
+          makeCell(String(totalL), colWidths[1], false, AlignmentType.CENTER),
+          makeCell(String(totalP), colWidths[2], false, AlignmentType.CENTER),
+          makeCell(String(totalL + totalP), colWidths[3], false, AlignmentType.CENTER)
+        ]
+      })
+    ]
+  });
+}
+
+function createSuratPengantarBorderedTable(
+  data: OfficialLetterData,
+  contentWidthDxa: number,
+  closingText: string
+): Table {
+  const cellBorder = { style: BorderStyle.SINGLE, size: 6, color: '000000' };
+  const tableBorders = {
+    top: cellBorder,
+    bottom: cellBorder,
+    left: cellBorder,
+    right: cellBorder,
+    insideHorizontal: cellBorder,
+    insideVertical: cellBorder
+  };
+  const colWidths = [
+    580,
+    Math.round(contentWidthDxa * 0.49),
+    Math.round(contentWidthDxa * 0.14),
+    contentWidthDxa - 580 - Math.round(contentWidthDxa * 0.49) - Math.round(contentWidthDxa * 0.14)
+  ];
+
+  const makeHeaderCell = (text: string, width: number) =>
+    new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      borders: tableBorders,
+      margins: { top: 70, bottom: 70, left: 70, right: 70 },
+      verticalAlign: VerticalAlign.CENTER,
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 0 },
+          children: [new TextRun({ text, font: LETTER_FONT, size: 20, bold: true })]
+        })
+      ]
+    });
+
+  const peopleList = (data.pengantarPeople || []).filter(p => p.nama.trim());
+  const col2Paragraphs: Paragraph[] = [
+    new Paragraph({
+      spacing: { line: 230, after: peopleList.length > 0 ? 110 : 0 },
+      children: [
+        new TextRun({
+          text: peopleList.length > 0 ? `${data.judulTugas || 'Daftar Dokumen / Berkas'}:` : data.judulTugas || '-',
+          font: LETTER_FONT,
+          size: 20
+        })
+      ]
+    })
+  ];
+
+  peopleList.forEach((person, idx) => {
+    col2Paragraphs.push(
+      new Paragraph({
+        indent: { left: 260 },
+        spacing: { line: 220, after: 0 },
+        children: [
+          new TextRun({ text: `${idx + 1}.  Nama          : `, font: LETTER_FONT, size: 19 }),
+          new TextRun({ text: person.nama.trim(), font: LETTER_FONT, size: 19, bold: true })
+        ]
+      })
+    );
+    if (person.nip?.trim()) {
+      col2Paragraphs.push(
+        new Paragraph({
+          indent: { left: 560 },
+          spacing: { line: 220, after: 0 },
+          children: [
+            new TextRun({ text: `NIP.             : ${person.nip.trim()}`, font: LETTER_FONT, size: 19 })
+          ]
+        })
+      );
+    }
+    if (person.unitKerja?.trim()) {
+      col2Paragraphs.push(
+        new Paragraph({
+          indent: { left: 560 },
+          spacing: { line: 220, after: idx < peopleList.length - 1 ? 65 : 0 },
+          children: [
+            new TextRun({
+              text: `Unit Kerja    : ${person.unitKerja.trim()}`,
+              font: LETTER_FONT,
+              size: 19
+            })
+          ]
+        })
+      );
+    }
+  });
+
+  const col4Paragraphs: Paragraph[] = [
+    new Paragraph({
+      spacing: { line: 230, after: peopleList.length > 0 ? 120 : 0 },
+      children: [
+        new TextRun({
+          text: data.keterangan?.trim() || closingText || '-',
+          font: LETTER_FONT,
+          size: 19
+        })
+      ]
+    }),
+    ...peopleList.map(
+      (person, idx) =>
+        new Paragraph({
+          spacing: { line: 240, after: idx < peopleList.length - 1 ? 80 : 0 },
+          children: [
+            new TextRun({ text: `${idx + 1}. `, font: LETTER_FONT, size: 19, bold: true }),
+            new TextRun({ text: person.nama.trim(), font: LETTER_FONT, size: 19 })
+          ]
+        })
+    )
+  ];
+
+  return new Table({
+    width: { size: contentWidthDxa, type: WidthType.DXA },
+    borders: tableBorders,
+    rows: [
+      new TableRow({
+        cantSplit: true,
+        children: [
+          makeHeaderCell('NO.', colWidths[0]),
+          makeHeaderCell('JENIS YANG DIKIRIM', colWidths[1]),
+          makeHeaderCell('BANYAKNYA', colWidths[2]),
+          makeHeaderCell('KETERANGAN', colWidths[3])
+        ]
+      }),
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: colWidths[0], type: WidthType.DXA },
+            borders: tableBorders,
+            margins: { top: 80, bottom: 80, left: 70, right: 70 },
+            verticalAlign: VerticalAlign.TOP,
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 0 },
+                children: [new TextRun({ text: '1', font: LETTER_FONT, size: 20 })]
+              })
+            ]
+          }),
+          new TableCell({
+            width: { size: colWidths[1], type: WidthType.DXA },
+            borders: tableBorders,
+            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            verticalAlign: VerticalAlign.TOP,
+            children: col2Paragraphs
+          }),
+          new TableCell({
+            width: { size: colWidths[2], type: WidthType.DXA },
+            borders: tableBorders,
+            margins: { top: 80, bottom: 80, left: 70, right: 70 },
+            verticalAlign: VerticalAlign.TOP,
+            children: [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 0 },
+                children: [
+                  new TextRun({
+                    text: data.banyaknya || '1 (satu) berkas',
+                    font: LETTER_FONT,
+                    size: 20
+                  })
+                ]
+              })
+            ]
+          }),
+          new TableCell({
+            width: { size: colWidths[3], type: WidthType.DXA },
+            borders: tableBorders,
+            margins: { top: 80, bottom: 80, left: 90, right: 90 },
+            verticalAlign: VerticalAlign.TOP,
+            children: col4Paragraphs
+          })
         ]
       })
     ]
@@ -757,7 +1204,12 @@ export async function downloadOfficialLetterDocx(
   schoolConfig: SchoolConfig,
   formatTemplate?: AdminLetterFormatTemplate
 ): Promise<void> {
-  const kopTable = await createLetterKopTable(data, schoolConfig);
+  const effectivePaper: OfficialLetterPaperSize =
+    data.paperSize ||
+    (shouldRecommendF4Paper(data) ? 'F4' : formatTemplate?.defaultPaperSize || 'A4');
+  const { pageWidth, pageHeight, contentWidth } = getPageGeometry(effectivePaper);
+
+  const kopTable = await createLetterKopTable(data, schoolConfig, contentWidth);
   const displayNomor = resolveDisplayNomorSurat(data);
   const schoolNameUpper = (data.kop.namaSekolah || schoolConfig.namaSekolah || 'SEKOLAH').toUpperCase();
 
@@ -768,6 +1220,11 @@ export async function downloadOfficialLetterDocx(
       : data.jenisSurat === 'Surat Pengantar'
       ? 'pengantar_tabel'
       : 'naskah_resmi');
+
+  const isPermohonanVariant =
+    formatTemplate?.id === 'surat_permohonan' ||
+    data.templateFormatId === 'surat_permohonan' ||
+    /permohonan/i.test(String(data.jenisSurat));
 
   const headingTitle =
     formatTemplate?.heading?.trim() ||
@@ -783,199 +1240,299 @@ export async function downloadOfficialLetterDocx(
       ? 'SURAT KETERANGAN SAKIT'
       : String(data.jenisSurat || 'SURAT RESMI').toUpperCase());
 
-  const bodyChildren: Array<Paragraph | Table> = [
-    kopTable,
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 240, after: 40 },
-      children: [
-        new TextRun({
-          text: headingTitle,
-          font: LETTER_FONT,
-          size: 24,
-          bold: true,
-          underline: {}
-        })
-      ]
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 380 },
-      children: [
-        new TextRun({
-          text: `Nomor : ${displayNomor}`,
-          font: LETTER_FONT,
-          size: 22
-        })
-      ]
-    })
-  ];
-
+  const bodyChildren: Array<Paragraph | Table> = [kopTable];
   const recipientLines = formatRecipientDisplayLines(data.penerimaList, data.penerimaSurat);
 
-  if (resolvedLayout === 'tugas_izin' && data.jenisSurat === 'Surat Tugas') {
-    const sub1 = interpolateLetterText(
-      formatTemplate?.subHeadingLine1 || `KEPALA ${schoolNameUpper}`,
-      data,
-      schoolNameUpper
-    ).toUpperCase();
-    const sub2 = formatTemplate?.subHeadingLine2 || 'MENUGASKAN:';
-
-    bodyChildren.push(
-      createKeyValueRowsTable([{ label: 'Dasar', value: data.dasar || '-' }], 1150),
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 420, after: 100 },
-        children: [new TextRun({ text: sub1, font: LETTER_FONT, size: 22, bold: true })]
-      }),
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 360 },
-        children: [new TextRun({ text: sub2, font: LETTER_FONT, size: 22, bold: true })]
-      }),
-      createKeyValueRowsTable(
-        [
-          { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
-          { label: 'Untuk', value: data.judulTugas || '-' },
-          { label: 'Tempat Tujuan', value: data.tempatTugas || '-' },
-          { label: 'Pada Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
-          { label: 'Waktu', value: data.waktu || '08.00 WIB s/d selesai' }
-        ],
-        2550
-      )
-    );
-  } else if (resolvedLayout === 'tugas_izin') {
-    const sub1 = interpolateLetterText(
-      formatTemplate?.subHeadingLine1 || `KEPALA ${schoolNameUpper}`,
-      data,
-      schoolNameUpper
-    ).toUpperCase();
-    const sub2 = formatTemplate?.subHeadingLine2 || 'MEMBERI IZIN:';
-
-    bodyChildren.push(
-      createKeyValueRowsTable([{ label: 'Dasar', value: data.dasar || '-' }], 1150),
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 420, after: 100 },
-        children: [new TextRun({ text: sub1, font: LETTER_FONT, size: 22, bold: true })]
-      }),
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 360 },
-        children: [new TextRun({ text: sub2, font: LETTER_FONT, size: 22, bold: true })]
-      }),
-      createKeyValueRowsTable(
-        [
-          { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
-          { label: 'Untuk', value: data.keterangan || data.judulTugas || 'Tidak hadir' },
-          {
-            label: 'Pada Tanggal',
-            value: formatSuratIzinTanggalDisplay(data.tanggalMulai, data.tanggalSelesai)
-          },
-          { label: 'Waktu', value: data.waktu || '-' }
-        ],
-        2550
-      )
-    );
-  } else if (resolvedLayout === 'pengantar_tabel') {
-    const intro = interpolateLetterText(
-      formatTemplate?.introParagraph ||
-        'Bersama ini kami kirimkan dengan hormat dokumen / berkas administrasi satuan pendidikan sebagai berikut:',
-      data,
-      schoolConfig.namaSekolah || 'Sekolah'
-    );
+  if (resolvedLayout === 'pengantar_tabel') {
     const closing = interpolateLetterText(
       formatTemplate?.closingParagraph ||
-        'Demikian surat pengantar ini kami sampaikan untuk dapat diterima dan dipergunakan sebagaimana mestinya.',
+        'Bersama ini kami sampaikan untuk dapat diproses sebagaimana mestinya, dan terima kasih',
       data,
       schoolConfig.namaSekolah || 'Sekolah'
     );
 
+    const kepsekUpperTitle = interpolateLetterText(
+      formatTemplate?.jabatanPenandaTangan || `KEPALA ${schoolNameUpper}`,
+      data,
+      schoolNameUpper
+    ).toUpperCase();
+
     bodyChildren.push(
       new Paragraph({
-        spacing: { after: 40, line: 276 },
-        children: [new TextRun({ text: 'Kepada Yth.', font: LETTER_FONT, size: 22 })]
-      }),
-      new Paragraph({
-        spacing: { after: 40, line: 276 },
-        children: [new TextRun({ text: data.penerimaSurat || '-', font: LETTER_FONT, size: 22, bold: true })]
-      }),
-      new Paragraph({
-        spacing: { after: 220, line: 276 },
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 120, after: 140 },
         children: [
           new TextRun({
-            text: data.alamatTujuan || data.tempatTugas ? `di ${data.alamatTujuan || data.tempatTugas}` : 'di Tempat',
+            text: `${data.ditetapkanDi || 'Teluk'}, ${formatTanggalIndoFull(data.tanggalPenetapan)}`,
             font: LETTER_FONT,
-            size: 22
+            size: 21
+          })
+        ]
+      }),
+      createRightAddressBlockTable(
+        data.penerimaSurat || '-',
+        data.alamatTujuan || data.tempatTugas || 'Muara Bulian',
+        contentWidth
+      ),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 240, after: 30 },
+        children: [
+          new TextRun({
+            text: headingTitle,
+            font: LETTER_FONT,
+            size: 24,
+            bold: true,
+            underline: {}
           })
         ]
       }),
       new Paragraph({
-        spacing: { after: 200, line: 276 },
-        children: [new TextRun({ text: intro, font: LETTER_FONT, size: 22 })]
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 200 },
+        children: [
+          new TextRun({
+            text: `Nomor : ${displayNomor}`,
+            font: LETTER_FONT,
+            size: 21
+          })
+        ]
       }),
-      createSuratPengantarBorderedTable(data),
-      new Paragraph({
-        spacing: { before: 240, after: 140, line: 276 },
-        children: [new TextRun({ text: closing, font: LETTER_FONT, size: 22 })]
-      })
+      createSuratPengantarBorderedTable(data, contentWidth, closing),
+      new Paragraph({ spacing: { before: 220 }, children: [] }),
+      createCompactRightSignatoryTable(data, contentWidth, kepsekUpperTitle)
     );
-  } else {
-    // naskah_resmi: Surat Permohonan, Surat Sakit, Surat Lainnya, & Custom Admin Kinds
+  } else if (resolvedLayout === 'naskah_resmi' && isPermohonanVariant) {
     const intro = interpolateLetterText(
       formatTemplate?.introParagraph ||
-        `Yang bertanda tangan di bawah ini Kepala ${data.kop.namaSekolah || schoolConfig.namaSekolah || 'Sekolah'} menerangkan bahwa:`,
+        `Dalam rangka menunjang kegiatan pembelajaran dan layanan di ${data.kop.namaSekolah || schoolConfig.namaSekolah || 'Sekolah'}, bersama ini kami mengajukan permohonan sebagai berikut:`,
       data,
       schoolConfig.namaSekolah || 'Sekolah'
     );
     const closing = interpolateLetterText(
       formatTemplate?.closingParagraph ||
-        'Demikian surat resmi ini dibuat untuk dapat dipergunakan sebagaimana mestinya.',
+        'Demikian surat permohonan ini kami sampaikan. Atas perhatian, dukungan, dan izin yang diberikan, kami ucapkan terima kasih.',
       data,
       schoolConfig.namaSekolah || 'Sekolah'
     );
-    const ketLabel = formatTemplate?.keteranganLabel || 'Keterangan';
 
-    if (data.jenisSurat === 'Surat Permohonan' || data.lampiran) {
+    bodyChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        spacing: { before: 100, after: 120 },
+        children: [
+          new TextRun({
+            text: `${data.ditetapkanDi || 'Teluk'}, ${formatTanggalIndoFull(data.tanggalPenetapan)}`,
+            font: LETTER_FONT,
+            size: 21
+          })
+        ]
+      }),
+      createPermohonanMetaAndAddressTable(data, displayNomor, contentWidth),
+      new Paragraph({
+        spacing: { before: 200, after: 160 },
+        children: [new TextRun({ text: 'Dengan Hormat,', font: LETTER_FONT, size: 22 })]
+      }),
+      new Paragraph({
+        spacing: { after: 180, line: 276 },
+        children: [new TextRun({ text: intro, font: LETTER_FONT, size: 22 })]
+      })
+    );
+
+    const hasPesertaTable = Boolean(data.permohonanPesertaRows && data.permohonanPesertaRows.length > 0);
+    const activityEntries: Array<{ label: string; value: string }> = [
+      { label: 'Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
+      ...(data.waktu ? [{ label: 'Waktu', value: data.waktu }] : []),
+      ...(data.permohonanTujuanKegiatan?.trim()
+        ? [{ label: 'Tujuan Kegiatan', value: data.permohonanTujuanKegiatan.trim() }]
+        : []),
+      ...(hasPesertaTable ? [{ label: 'Jumlah Peserta', value: '' }] : [])
+    ];
+
+    bodyChildren.push(createKeyValueRowsTable(activityEntries, 2300));
+
+    if (hasPesertaTable && data.permohonanPesertaRows) {
       bodyChildren.push(
-        createKeyValueRowsTable(
-          [
-            { label: 'Lampiran', value: data.lampiran || '-' },
-            { label: 'Perihal', value: data.judulTugas || data.jenisSurat },
-            { label: 'Kepada Yth.', value: data.penerimaSurat || '-' }
-          ],
-          1800
-        ),
-        new Paragraph({ spacing: { after: 160 }, children: [] })
+        new Paragraph({ spacing: { before: 120 }, children: [] }),
+        createPermohonanPesertaTable(data.permohonanPesertaRows)
+      );
+    }
+
+    if (data.permohonanModaTransportasi?.trim()) {
+      bodyChildren.push(
+        new Paragraph({
+          spacing: { before: 180, after: 120 },
+          children: [
+            new TextRun({
+              text: `Moda Transportasi  : ${data.permohonanModaTransportasi.trim()}`,
+              font: LETTER_FONT,
+              size: 22
+            })
+          ]
+        })
+      );
+    }
+
+    if (data.permohonanPenutupTambahan?.trim() || data.keterangan?.trim()) {
+      bodyChildren.push(
+        new Paragraph({
+          spacing: { before: 120, after: 140, line: 276 },
+          children: [
+            new TextRun({
+              text: (data.permohonanPenutupTambahan || data.keterangan || '').trim(),
+              font: LETTER_FONT,
+              size: 22
+            })
+          ]
+        })
       );
     }
 
     bodyChildren.push(
       new Paragraph({
-        spacing: { before: 60, after: 180, line: 276 },
-        children: [new TextRun({ text: intro, font: LETTER_FONT, size: 22 })]
-      }),
-      createKeyValueRowsTable(
-        [
-          { label: 'Nama / Tujuan Surat', value: data.penerimaSurat || '-' },
-          ...(data.judulTugas ? [{ label: 'Perihal / Judul', value: data.judulTugas }] : []),
-          { label: 'Pembuat / Pengusul Surat', value: data.pembuatSurat || '-' },
-          { label: 'Pada Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
-          { label: ketLabel, value: data.keterangan || '-' }
-        ],
-        2700
-      ),
-      new Paragraph({
-        spacing: { before: 240, after: 160, line: 276 },
+        spacing: { before: 60, after: 220, line: 276 },
         children: [new TextRun({ text: closing, font: LETTER_FONT, size: 22 })]
+      }),
+      createCompactRightSignatoryTable(
+        data,
+        contentWidth,
+        data.jabatanPenandaTangan || formatTemplate?.jabatanPenandaTangan || 'Kepala Sekolah'
+      )
+    );
+  } else {
+    bodyChildren.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 240, after: 40 },
+        children: [
+          new TextRun({
+            text: headingTitle,
+            font: LETTER_FONT,
+            size: 24,
+            bold: true,
+            underline: {}
+          })
+        ]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 380 },
+        children: [
+          new TextRun({
+            text: `Nomor : ${displayNomor}`,
+            font: LETTER_FONT,
+            size: 22
+          })
+        ]
       })
     );
-  }
 
-  bodyChildren.push(
-    new Paragraph({ spacing: { before: 420 }, children: [] }),
-    createSignatoryTable(data)
-  );
+    if (resolvedLayout === 'tugas_izin' && data.jenisSurat === 'Surat Tugas') {
+      const sub1 = interpolateLetterText(
+        formatTemplate?.subHeadingLine1 || `KEPALA ${schoolNameUpper}`,
+        data,
+        schoolNameUpper
+      ).toUpperCase();
+      const sub2 = formatTemplate?.subHeadingLine2 || 'MENUGASKAN:';
+
+      bodyChildren.push(
+        createKeyValueRowsTable([{ label: 'Dasar', value: data.dasar || '-' }], 1150),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 420, after: 100 },
+          children: [new TextRun({ text: sub1, font: LETTER_FONT, size: 22, bold: true })]
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 360 },
+          children: [new TextRun({ text: sub2, font: LETTER_FONT, size: 22, bold: true })]
+        }),
+        createKeyValueRowsTable(
+          [
+            { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
+            { label: 'Untuk', value: data.judulTugas || '-' },
+            { label: 'Tempat Tujuan', value: data.tempatTugas || '-' },
+            { label: 'Pada Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
+            { label: 'Waktu', value: data.waktu || '08.00 WIB s/d selesai' }
+          ],
+          2550
+        )
+      );
+    } else if (resolvedLayout === 'tugas_izin') {
+      const sub1 = interpolateLetterText(
+        formatTemplate?.subHeadingLine1 || `KEPALA ${schoolNameUpper}`,
+        data,
+        schoolNameUpper
+      ).toUpperCase();
+      const sub2 = formatTemplate?.subHeadingLine2 || 'MEMBERI IZIN:';
+
+      bodyChildren.push(
+        createKeyValueRowsTable([{ label: 'Dasar', value: data.dasar || '-' }], 1150),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 420, after: 100 },
+          children: [new TextRun({ text: sub1, font: LETTER_FONT, size: 22, bold: true })]
+        }),
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 360 },
+          children: [new TextRun({ text: sub2, font: LETTER_FONT, size: 22, bold: true })]
+        }),
+        createKeyValueRowsTable(
+          [
+            { label: 'Kepada', value: recipientLines.length > 0 ? recipientLines : ['-'] },
+            { label: 'Untuk', value: data.keterangan || data.judulTugas || 'Tidak hadir' },
+            {
+              label: 'Pada Tanggal',
+              value: formatSuratIzinTanggalDisplay(data.tanggalMulai, data.tanggalSelesai)
+            },
+            { label: 'Waktu', value: data.waktu || '-' }
+          ],
+          2550
+        )
+      );
+    } else {
+      const intro = interpolateLetterText(
+        formatTemplate?.introParagraph ||
+          `Yang bertanda tangan di bawah ini Kepala ${data.kop.namaSekolah || schoolConfig.namaSekolah || 'Sekolah'} menerangkan bahwa:`,
+        data,
+        schoolConfig.namaSekolah || 'Sekolah'
+      );
+      const closing = interpolateLetterText(
+        formatTemplate?.closingParagraph ||
+          'Demikian surat resmi ini dibuat untuk dapat dipergunakan sebagaimana mestinya.',
+        data,
+        schoolConfig.namaSekolah || 'Sekolah'
+      );
+      const ketLabel = formatTemplate?.keteranganLabel || 'Keterangan';
+
+      bodyChildren.push(
+        new Paragraph({
+          spacing: { before: 60, after: 180, line: 276 },
+          children: [new TextRun({ text: intro, font: LETTER_FONT, size: 22 })]
+        }),
+        createKeyValueRowsTable(
+          [
+            { label: 'Nama / Tujuan Surat', value: data.penerimaSurat || '-' },
+            ...(data.judulTugas ? [{ label: 'Perihal / Judul', value: data.judulTugas }] : []),
+            { label: 'Pembuat / Pengusul Surat', value: data.pembuatSurat || '-' },
+            { label: 'Pada Hari / Tanggal', value: formatHariTanggalIndoFull(data.tanggalMulai) },
+            { label: ketLabel, value: data.keterangan || '-' }
+          ],
+          2700
+        ),
+        new Paragraph({
+          spacing: { before: 240, after: 160, line: 276 },
+          children: [new TextRun({ text: closing, font: LETTER_FONT, size: 22 })]
+        })
+      );
+    }
+
+    bodyChildren.push(
+      new Paragraph({ spacing: { before: 420 }, children: [] }),
+      createSignatoryTable(data)
+    );
+  }
 
   const doc = new Document({
     sections: [
@@ -983,8 +1540,8 @@ export async function downloadOfficialLetterDocx(
         properties: {
           page: {
             size: {
-              width: A4_WIDTH_DXA,
-              height: A4_HEIGHT_DXA
+              width: pageWidth,
+              height: pageHeight
             },
             margin: {
               top: MARGIN_TOP_DXA,
@@ -1002,7 +1559,7 @@ export async function downloadOfficialLetterDocx(
   const blob = await Packer.toBlob(doc);
   const plainRecipients = joinRecipientsPlain(data.penerimaList, data.penerimaSurat);
   const safeRecipient = (plainRecipients || 'Dokumen').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60);
-  const filename = `${String(data.jenisSurat).replace(/\s+/g, '_')}_${safeRecipient}_${data.tanggalMulai || 'A4'}.docx`;
+  const filename = `${String(data.jenisSurat).replace(/\s+/g, '_')}_${safeRecipient}_${effectivePaper}_${data.tanggalMulai || 'Resmi'}.docx`;
   triggerBlobDownload(blob, filename);
 }
 
