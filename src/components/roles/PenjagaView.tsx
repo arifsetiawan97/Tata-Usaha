@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
-import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
@@ -11,38 +10,27 @@ import {
   getLocalTodayStr,
   FULL_INDO_MONTH_NAMES
 } from '../../utils/taskClassification';
-import { 
-  Shield, 
-  Wrench, 
-  Trees, 
-  Eye, 
-  Send, 
-  Plus, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  BarChart3, 
-  Sparkles, 
-  MapPin, 
-  Calendar, 
-  Trash2, 
-  Edit, 
-  TrendingUp,
-  Moon,
-  AlertTriangle,
-  UserCheck,
+import {
+  Shield,
+  Plus,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  MapPin,
+  Calendar,
+  Trash2,
+  Edit,
   Camera,
   X,
   Briefcase
 } from 'lucide-react';
 
 export const PenjagaView: React.FC = () => {
-  const { tasks, deleteTask, deleteMultipleTasks, inventories } = useApp();
-  const [activeCategory, setActiveCategory] = useState<string>('semua');
+  const { tasks, deleteTask, deleteMultipleTasks } = useApp();
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('template');
+  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('manual');
   const [selectedPreset, setSelectedPreset] = useState<TaskPresetItem | null>(null);
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -59,17 +47,11 @@ export const PenjagaView: React.FC = () => {
     ? allPenjagaTasks
     : allPenjagaTasks.filter(t => isTaskInMonth(t.date, journalMonth, journalYear));
 
-  const filteredTasks = penjagaTasks.filter(t => {
-    if (activeCategory === 'semua') return true;
-    if (activeCategory === 'tugas_lainnya') {
-      return t.category === 'tugas_lainnya' || t.category === 'dinas_luar';
-    }
-    return t.category === activeCategory;
-  });
+  const filteredTasks = penjagaTasks;
 
   useEffect(() => {
     setSelectedTaskIds([]);
-  }, [activeCategory, journalMonth, journalYear, showAllMonths]);
+  }, [journalMonth, journalYear, showAllMonths]);
 
   const allFilteredSelected =
     filteredTasks.length > 0 && filteredTasks.every(t => selectedTaskIds.includes(t.id));
@@ -96,27 +78,8 @@ export const PenjagaView: React.FC = () => {
     setIsBulkDeleteModalOpen(false);
   };
 
-  // Calculate Automated Analytics
-  const totalTasks = penjagaTasks.length;
   const completedTasks = penjagaTasks.filter(t => t.status === 'selesai').length;
   const inProgressTasks = penjagaTasks.filter(t => t.status === 'dalam_proses').length;
-
-  const patrolTasks = penjagaTasks.filter(t => t.category === 'keamanan').length;
-  const nightRondaTasks = penjagaTasks.filter(t => t.category === 'inspeksi_malam').length;
-  const guestTasks = penjagaTasks.filter(t => t.category === 'protokoler_tamu').length;
-  const emergencyTasks = penjagaTasks.filter(t => t.category === 'tanggap_darurat').length;
-  const saprasTasks = penjagaTasks.filter(t => t.category === 'perbaikan_sapras');
-  const saprasCompleted = saprasTasks.filter(t => t.status === 'selesai').length;
-  const saprasRate = saprasTasks.length > 0 ? Math.round((saprasCompleted / saprasTasks.length) * 100) : 100;
-
-  const childSafetyTasks = penjagaTasks.filter(t => t.category === 'pengawasan_anak').length;
-  const envTasks = penjagaTasks.filter(t => t.category === 'lingkungan').length;
-  const mailTasks = penjagaTasks.filter(t => t.category === 'antar_surat').length;
-  const otherTasks = penjagaTasks.filter(t => t.category === 'tugas_lainnya' || t.category === 'dinas_luar').length;
-
-  const penjagaInventories = inventories.filter(i => i.role === 'PENJAGA');
-  const invBaik = penjagaInventories.filter(i => i.kondisi === 'Baik').length;
-  const invRate = penjagaInventories.length > 0 ? Math.round((invBaik / penjagaInventories.length) * 100) : 100;
 
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
@@ -149,25 +112,21 @@ export const PenjagaView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner & Quick Action */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 bg-gradient-to-r from-blue-900 via-slate-900 to-indigo-950 text-white rounded-xl shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Shield className="w-5 h-5 text-blue-400" />
-            <h1 className="text-lg sm:text-xl font-bold">Layanan Operasional Penjaga Sekolah</h1>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Penjagaan keamanan 24 jam, pengawasan keselamatan siswa, perbaikan sarpras ringan, dan ekspedisi kedinasan.
-          </p>
+    <div className="space-y-4">
+      {/* Action Buttons Bar: Tambah Tugas Harian & Tugas Lainnya / Dinas Luar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-blue-900 via-slate-900 to-indigo-950 text-white rounded-xl shadow-sm">
+        <div className="flex items-center gap-2">
+          <Shield className="w-5 h-5 text-blue-400 shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold">
+            Input Jurnal Tugas Harian Penjaga Sekolah
+          </h2>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => handleAddNewWithMode('manual')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat jurnal tugas harian penjaga sekolah"
           >
             <Plus className="w-4 h-4" />
@@ -177,7 +136,7 @@ export const PenjagaView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenTugasLainnya}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat Tugas Lainnya / Dinas Luar pada tanggal tertentu (mis. 25, 26) atau minggu ke-1..5"
           >
             <Briefcase className="w-4 h-4" />
@@ -186,213 +145,9 @@ export const PenjagaView: React.FC = () => {
         </div>
       </div>
 
-      {/* AUTOMATIC ANALYTICS SECTION */}
-      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-blue-700" />
-            <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-              Analisis Otomatis Kinerja Penjaga Sekolah
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium bg-slate-100 px-2 py-0.5 rounded">
-            Kalkulasi Real-time
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Patroli Keamanan */}
-          <div className="p-4 rounded-lg bg-blue-50/60 border border-blue-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-blue-900">Patroli Keamanan & Ronda</span>
-              <Shield className="w-4 h-4 text-blue-600" />
-            </div>
-            <p className="text-2xl font-extrabold text-blue-950 mt-1">
-              {patrolTasks + nightRondaTasks} Titik
-            </p>
-            <p className="text-[11px] text-blue-800 mt-1">
-              {patrolTasks} Patroli · {nightRondaTasks} Ronda Malam
-            </p>
-          </div>
-
-          {/* Card 2: Perbaikan Sarpras */}
-          <div className="p-4 rounded-lg bg-emerald-50/60 border border-emerald-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-900">Penyelesaian Sapras</span>
-              <Wrench className="w-4 h-4 text-emerald-600" />
-            </div>
-            <p className="text-2xl font-extrabold text-emerald-950 mt-1">{saprasRate}%</p>
-            <p className="text-[11px] text-emerald-800 mt-1">
-              {saprasCompleted} dari {saprasTasks.length} perbaikan tuntas
-            </p>
-          </div>
-
-          {/* Card 3: Pengawasan Anak & Gerbang */}
-          <div className="p-4 rounded-lg bg-amber-50/60 border border-amber-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-900">Pengawasan & Tamu</span>
-              <Eye className="w-4 h-4 text-amber-600" />
-            </div>
-            <p className="text-2xl font-extrabold text-amber-950 mt-1">
-              {childSafetyTasks + guestTasks} Sesi
-            </p>
-            <p className="text-[11px] text-amber-800 mt-1">
-              {childSafetyTasks} Siswa · {guestTasks} Protokol Tamu
-            </p>
-          </div>
-
-          {/* Card 4: Kesiapan Alat Kerja */}
-          <div className="p-4 rounded-lg bg-indigo-50/60 border border-indigo-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-indigo-900">Kelaikan Inventaris</span>
-              <TrendingUp className="w-4 h-4 text-indigo-600" />
-            </div>
-            <p className="text-2xl font-extrabold text-indigo-950 mt-1">{invRate}%</p>
-            <p className="text-[11px] text-indigo-800 mt-1">
-              {invBaik} dari {penjagaInventories.length} peralatan kondisi prima
-            </p>
-          </div>
-        </div>
-
-        {/* Narrative Automated Insight */}
-        <div className="mt-4 p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 flex items-start gap-2.5">
-          <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <p className="font-semibold text-slate-900">
-              Rekomendasi Otomatis & SOP Standar Penjaga Sekolah:
-            </p>
-            <p className="text-slate-600 leading-relaxed">
-              Pastikan pembukaan gerbang pagi, pengendalian akses masuk jam KBM, penutupan gerbang sore hari, serta patroli pengecekan gembok malam hari dicatat secara rutin dengan titik lokasi dan bukti foto ber-watermark resmi.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Role Navigation Categories / Submenu Filter (Expanded) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 text-xs">
-        <button
-          onClick={() => setActiveCategory('semua')}
-          className={`px-3.5 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'semua'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          Semua Kegiatan ({penjagaTasks.length})
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('keamanan')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'keamanan'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span>Keamanan ({patrolTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('inspeksi_malam')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'inspeksi_malam'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Moon className="w-3.5 h-3.5" />
-          <span>Ronda Malam ({nightRondaTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('protokoler_tamu')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'protokoler_tamu'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <UserCheck className="w-3.5 h-3.5" />
-          <span>Tamu & Parkir ({guestTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('pengawasan_anak')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'pengawasan_anak'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>Mengawasi Anak ({childSafetyTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('tanggap_darurat')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'tanggap_darurat'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Tanggap Darurat ({emergencyTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('perbaikan_sapras')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'perbaikan_sapras'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Wrench className="w-3.5 h-3.5" />
-          <span>Perbaikan Sapras ({saprasTasks.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('lingkungan')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'lingkungan'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Trees className="w-3.5 h-3.5" />
-          <span>Tambahan Lingkungan ({envTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('antar_surat')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-medium rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'antar_surat'
-              ? 'bg-blue-900 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Antar Surat ({mailTasks})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveCategory('tugas_lainnya')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 font-bold rounded-lg transition-colors whitespace-nowrap ${
-            activeCategory === 'tugas_lainnya'
-              ? 'bg-amber-600 text-white shadow-xs'
-              : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-          }`}
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>Tugas Lainnya / Dinas Luar ({otherTasks})</span>
-        </button>
-      </div>
-
-      {/* Task List */}
+      {/* Catatan Tugas Harian */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2">
             {filteredTasks.length > 0 && (
               <input
@@ -400,12 +155,12 @@ export const PenjagaView: React.FC = () => {
                 checked={allFilteredSelected}
                 onChange={handleToggleSelectAllTasks}
                 className="w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500 cursor-pointer"
-                title="Pilih semua tugas pada filter ini"
+                title="Pilih semua catatan tugas harian"
               />
             )}
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Jurnal Tugas Harian Penjaga Sekolah ({filteredTasks.length})
+                Catatan Tugas Harian ({filteredTasks.length})
               </h3>
               <p className="text-[11px] text-slate-500">
                 {showAllMonths
@@ -468,7 +223,7 @@ export const PenjagaView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-rose-50 border border-rose-200 rounded-xl animate-fadeIn">
             <div className="flex items-center gap-2 text-xs font-bold text-rose-900">
               <span className="w-2 h-2 rounded-full bg-rose-600"></span>
-              <span>{selectedTaskIds.length} tugas harian dipilih</span>
+              <span>{selectedTaskIds.length} catatan tugas harian dipilih</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -495,12 +250,12 @@ export const PenjagaView: React.FC = () => {
             <Shield className="w-8 h-8 text-slate-400 mx-auto mb-2 opacity-60" />
             <p className="text-xs sm:text-sm text-slate-700 font-semibold">
               {showAllMonths
-                ? 'Belum ada catatan tugas harian untuk kategori ini.'
-                : `Belum ada jurnal harian Penjaga Sekolah untuk bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}.`}
+                ? 'Belum ada catatan tugas harian Penjaga Sekolah.'
+                : `Belum ada catatan tugas harian Penjaga Sekolah untuk bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}.`}
             </p>
             {!showAllMonths && allPenjagaTasks.length > 0 && (
               <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
-                Memulai bulan baru — jurnal bulan sebelumnya tetap tersimpan aman di Laporan Bulanan &amp; Pusat Cetak.
+                Memulai bulan baru — catatan bulan sebelumnya tetap tersimpan aman di Laporan Bulanan &amp; Pusat Cetak.
               </p>
             )}
             <div className="mt-3 flex items-center justify-center gap-2">
@@ -509,7 +264,7 @@ export const PenjagaView: React.FC = () => {
                 onClick={() => handleAddNewWithMode('manual')}
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-xs cursor-pointer"
               >
-                + Catat Tugas Harian
+                + Tambah Tugas Harian
               </button>
             </div>
           </div>
@@ -635,7 +390,6 @@ export const PenjagaView: React.FC = () => {
                             </span>
                           )}
 
-                          {/* Photo Attached Indicator */}
                           {task.photoUrl && (
                             <button
                               type="button"
@@ -730,18 +484,13 @@ export const PenjagaView: React.FC = () => {
         </div>
       )}
 
-      {/* Inventory Section */}
-      <div className="mt-8 pt-6 border-t border-slate-200">
-        <InventoryTable role="PENJAGA" />
-      </div>
-
       {/* Task Modal */}
       {isTaskModalOpen && (
         <DailyTaskModal
           isOpen={isTaskModalOpen}
-          onClose={() => { 
-            setIsTaskModalOpen(false); 
-            setEditingTask(null); 
+          onClose={() => {
+            setIsTaskModalOpen(false);
+            setEditingTask(null);
             setSelectedPreset(null);
           }}
           role="PENJAGA"
@@ -753,7 +502,7 @@ export const PenjagaView: React.FC = () => {
 
       {/* Photo Preview Modal */}
       {previewPhotoUrl && (
-        <div 
+        <div
           onClick={() => setPreviewPhotoUrl(null)}
           className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 cursor-pointer"
         >
@@ -765,9 +514,9 @@ export const PenjagaView: React.FC = () => {
             >
               <X className="w-5 h-5" />
             </button>
-            <img 
-              src={previewPhotoUrl} 
-              alt="Foto Bukti Dokumentasi" 
+            <img
+              src={previewPhotoUrl}
+              alt="Foto Bukti Dokumentasi"
               className="w-full h-auto max-h-[80vh] object-contain"
             />
           </div>

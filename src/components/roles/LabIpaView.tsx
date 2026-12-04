@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
-import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
@@ -11,32 +10,27 @@ import {
   getLocalTodayStr,
   FULL_INDO_MONTH_NAMES
 } from '../../utils/taskClassification';
-import { 
-  FlaskConical, 
-  Microscope, 
-  ShieldAlert, 
-  Boxes, 
-  Plus, 
-  BarChart3, 
-  MapPin, 
-  Calendar, 
-  Trash2, 
-  Edit, 
-  Clock, 
-  Tag, 
-  ZoomIn, 
-  X, 
+import {
+  FlaskConical,
+  Plus,
+  MapPin,
+  Calendar,
+  Trash2,
+  Edit,
+  Clock,
+  Tag,
+  ZoomIn,
+  X,
   Briefcase
 } from 'lucide-react';
 
 export const LabIpaView: React.FC = () => {
-  const { tasks, deleteTask, deleteMultipleTasks, inventories } = useApp();
-  const [activeCategory, setActiveCategory] = useState<string>('semua');
+  const { tasks, deleteTask, deleteMultipleTasks } = useApp();
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
   const [singleDeleteTaskId, setSingleDeleteTaskId] = useState<string | null>(null);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('template');
+  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('manual');
   const [selectedPreset, setSelectedPreset] = useState<TaskPresetItem | null>(null);
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -53,17 +47,11 @@ export const LabIpaView: React.FC = () => {
     ? allLabTasks
     : allLabTasks.filter(t => isTaskInMonth(t.date, journalMonth, journalYear));
 
-  const filteredTasks = labTasks.filter(t => {
-    if (activeCategory === 'semua') return true;
-    if (activeCategory === 'tugas_lainnya') {
-      return t.category === 'tugas_lainnya' || t.category === 'dinas_luar';
-    }
-    return t.category === activeCategory;
-  });
+  const filteredTasks = labTasks;
 
   useEffect(() => {
     setSelectedTaskIds([]);
-  }, [activeCategory, journalMonth, journalYear, showAllMonths]);
+  }, [journalMonth, journalYear, showAllMonths]);
 
   const allFilteredSelected =
     filteredTasks.length > 0 && filteredTasks.every(t => selectedTaskIds.includes(t.id));
@@ -90,22 +78,8 @@ export const LabIpaView: React.FC = () => {
     setIsBulkDeleteModalOpen(false);
   };
 
-  // Calculate Automated Analytics
-  const totalTasks = labTasks.length;
   const completedTasks = labTasks.filter(t => t.status === 'selesai').length;
   const inProgressTasks = labTasks.filter(t => t.status === 'dalam_proses').length;
-
-  const praktikumTasks = labTasks.filter(t => t.category === 'persiapan_praktikum').length;
-  const pemeliharaanTasks = labTasks.filter(t => t.category === 'pemeliharaan_alat').length;
-  const inventarisBahanTasks = labTasks.filter(t => t.category === 'inventaris_bahan').length;
-  const k3Tasks = labTasks.filter(t => t.category === 'k3_laboratorium').length;
-  const jadwalLabTasks = labTasks.filter(t => t.category === 'jadwal_lab').length;
-  const perbaikanTasks = labTasks.filter(t => t.category === 'perbaikan_alat').length;
-  const otherTasks = labTasks.filter(t => t.category === 'tugas_lainnya' || t.category === 'dinas_luar').length;
-
-  const labInventories = inventories.filter(i => i.role === 'LAB_IPA');
-  const invBaik = labInventories.filter(i => i.kondisi === 'Baik').length;
-  const invRate = labInventories.length > 0 ? Math.round((invBaik / labInventories.length) * 100) : 100;
 
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
@@ -138,25 +112,21 @@ export const LabIpaView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 bg-gradient-to-r from-slate-900 via-teal-950 to-cyan-950 text-white rounded-xl shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <FlaskConical className="w-5 h-5 text-teal-400" />
-            <h1 className="text-lg sm:text-xl font-bold">Layanan Operasional Laboratorium IPA</h1>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Penyiapan alat & bahan praktikum fisika/biologi, pencucian alat gelas kimia, kalibrasi mikroskop & neraca, pengelolaan kartu stok reagen B3, serta penerapan standar keselamatan kerja (K3).
-          </p>
+    <div className="space-y-4">
+      {/* Action Buttons Bar: Tambah Tugas Harian & Tugas Lainnya / Dinas Luar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-slate-900 via-teal-950 to-cyan-950 text-white rounded-xl shadow-sm">
+        <div className="flex items-center gap-2">
+          <FlaskConical className="w-5 h-5 text-teal-400 shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold">
+            Input Jurnal Tugas Harian Laboratorium IPA
+          </h2>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => handleAddNewWithMode('manual')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat jurnal tugas harian laboratorium IPA"
           >
             <Plus className="w-4 h-4" />
@@ -166,7 +136,7 @@ export const LabIpaView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenTugasLainnya}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat Tugas Lainnya / Dinas Luar pada tanggal tertentu (mis. 25, 26) atau minggu ke-1..5"
           >
             <Briefcase className="w-4 h-4" />
@@ -175,180 +145,9 @@ export const LabIpaView: React.FC = () => {
         </div>
       </div>
 
-      {/* AUTOMATIC ANALYTICS SECTION */}
-      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-teal-700" />
-            <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-              Analisis Otomatis Operasional Laboratorium IPA
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium bg-slate-100 px-2 py-0.5 rounded">
-            Kalkulasi Real-time
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Sesi Praktikum & Preparasi */}
-          <div className="p-4 rounded-lg bg-teal-50/70 border border-teal-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-teal-900">Sesi Praktikum Siswa</span>
-              <FlaskConical className="w-4 h-4 text-teal-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-teal-950">{praktikumTasks}</span>
-              <span className="text-xs text-teal-700 font-medium">sesi terlaksana</span>
-            </div>
-            <p className="text-[11px] text-teal-600/90 mt-1">
-              Fisika, Biologi sel, & uji nutrisi makanan
-            </p>
-          </div>
-
-          {/* Card 2: Alat Optik & Kalibrasi */}
-          <div className="p-4 rounded-lg bg-cyan-50/70 border border-cyan-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-cyan-900">Alat Optik & Kalibrasi</span>
-              <Microscope className="w-4 h-4 text-cyan-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-cyan-950">{pemeliharaanTasks + perbaikanTasks}</span>
-              <span className="text-xs text-cyan-700 font-medium">tindakan</span>
-            </div>
-            <p className="text-[11px] text-cyan-600/90 mt-1">
-              Mikroskop, alat gelas & neraca Ohaus
-            </p>
-          </div>
-
-          {/* Card 3: Standar K3 & Netralisasi Limbah */}
-          <div className="p-4 rounded-lg bg-amber-50/70 border border-amber-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-900">K3 & Penanganan Limbah</span>
-              <ShieldAlert className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-amber-950">{k3Tasks}</span>
-              <span className="text-xs text-amber-700 font-medium">kegiatan K3</span>
-            </div>
-            <p className="text-[11px] text-amber-600/90 mt-1">
-              Inspeksi APAR, P3K & netralisasi pH limbah
-            </p>
-          </div>
-
-          {/* Card 4: Kesiapan Sarpras & Reagen */}
-          <div className="p-4 rounded-lg bg-emerald-50/70 border border-emerald-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-900">Sarpras Laboratorium</span>
-              <Boxes className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-emerald-950">{invRate}%</span>
-              <span className="text-xs text-emerald-700 font-medium">laik praktikum</span>
-            </div>
-            <p className="text-[11px] text-emerald-600/90 mt-1">
-              {invBaik} dari {labInventories.length} item instrumen siap guna
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* CATEGORY FILTER BUTTONS */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-        <button
-          type="button"
-          onClick={() => setActiveCategory('semua')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'semua'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Semua Kegiatan ({totalTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('persiapan_praktikum')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'persiapan_praktikum'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Persiapan Praktikum ({praktikumTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('pemeliharaan_alat')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'pemeliharaan_alat'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Pemeliharaan Alat Gelas ({pemeliharaanTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('inventaris_bahan')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'inventaris_bahan'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Bahan Kimia & Reagen ({inventarisBahanTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('k3_laboratorium')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'k3_laboratorium'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          K3 & Limbah Lab ({k3Tasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('jadwal_lab')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'jadwal_lab'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Jadwal & Jurnal ({jadwalLabTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('perbaikan_alat')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'perbaikan_alat'
-              ? 'bg-teal-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Kalibrasi & Perbaikan ({perbaikanTasks})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveCategory('tugas_lainnya')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all ${
-            activeCategory === 'tugas_lainnya'
-              ? 'bg-amber-600 text-white shadow-xs'
-              : 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
-          }`}
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>Tugas Lainnya / Dinas Luar ({otherTasks})</span>
-        </button>
-      </div>
-
-      {/* TASKS LIST HEADER & CONTROLS */}
+      {/* Catatan Tugas Harian */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2">
             {filteredTasks.length > 0 && (
               <input
@@ -356,12 +155,12 @@ export const LabIpaView: React.FC = () => {
                 checked={allFilteredSelected}
                 onChange={handleToggleSelectAllTasks}
                 className="w-4 h-4 rounded text-teal-600 border-slate-300 focus:ring-teal-500 cursor-pointer"
-                title="Pilih semua tugas pada filter ini"
+                title="Pilih semua catatan tugas harian"
               />
             )}
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Jurnal Tugas Harian Laboratorium IPA ({filteredTasks.length})
+                Catatan Tugas Harian ({filteredTasks.length})
               </h3>
               <p className="text-[11px] text-slate-500">
                 {showAllMonths
@@ -424,7 +223,7 @@ export const LabIpaView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-rose-50 border border-rose-200 rounded-xl animate-fadeIn">
             <div className="flex items-center gap-2 text-xs font-bold text-rose-900">
               <span className="w-2 h-2 rounded-full bg-rose-600"></span>
-              <span>{selectedTaskIds.length} tugas lab IPA dipilih</span>
+              <span>{selectedTaskIds.length} catatan tugas harian dipilih</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -451,12 +250,12 @@ export const LabIpaView: React.FC = () => {
             <FlaskConical className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-slate-700">
               {showAllMonths
-                ? 'Belum ada tugas operasional lab IPA'
-                : `Belum ada jurnal harian Lab IPA bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}`}
+                ? 'Belum ada catatan tugas harian Lab IPA'
+                : `Belum ada catatan tugas harian Lab IPA bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}`}
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
               {!showAllMonths && allLabTasks.length > 0
-                ? 'Memulai bulan baru — jurnal bulan sebelumnya tetap tersimpan aman di Laporan Bulanan & Pusat Cetak.'
+                ? 'Memulai bulan baru — catatan bulan sebelumnya tetap tersimpan aman di Laporan Bulanan & Pusat Cetak.'
                 : 'Catat kegiatan operasional laboratorium IPA beserta titik lokasi, jenis surat, dan penerima surat / pelaksana.'}
             </p>
             <button
@@ -465,7 +264,7 @@ export const LabIpaView: React.FC = () => {
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 text-white font-semibold text-xs rounded-lg hover:bg-teal-700 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Catat Tugas Harian</span>
+              <span>Tambah Tugas Harian</span>
             </button>
           </div>
         ) : (
@@ -607,9 +406,9 @@ export const LabIpaView: React.FC = () => {
                       onClick={() => setPreviewPhotoUrl(task.photoUrl || null)}
                       className="relative group rounded-lg overflow-hidden border border-slate-200 shadow-2xs hover:ring-2 hover:ring-teal-500 cursor-pointer"
                     >
-                      <img 
-                        src={task.photoUrl} 
-                        alt="Dokumentasi Praktikum Lab" 
+                      <img
+                        src={task.photoUrl}
+                        alt="Dokumentasi Praktikum Lab"
                         className="w-20 h-16 sm:w-24 sm:h-20 object-cover"
                       />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
@@ -722,7 +521,7 @@ export const LabIpaView: React.FC = () => {
 
       {/* Photo Preview Modal */}
       {previewPhotoUrl && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn"
           onClick={() => setPreviewPhotoUrl(null)}
         >
@@ -734,9 +533,9 @@ export const LabIpaView: React.FC = () => {
             >
               <X className="w-5 h-5" />
             </button>
-            <img 
-              src={previewPhotoUrl} 
-              alt="Dokumentasi Pekerjaan Laboratorium IPA" 
+            <img
+              src={previewPhotoUrl}
+              alt="Dokumentasi Pekerjaan Laboratorium IPA"
               className="w-full max-h-[80vh] object-contain rounded-xl"
             />
           </div>

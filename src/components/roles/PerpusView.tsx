@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DailyTaskModal } from '../reports/DailyTaskModal';
-import { InventoryTable } from '../common/InventoryTable';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
@@ -11,39 +10,30 @@ import {
   getLocalTodayStr,
   FULL_INDO_MONTH_NAMES
 } from '../../utils/taskClassification';
-import { 
-  BookOpen, 
-  BookMarked, 
-  Boxes, 
-  QrCode, 
-  Plus, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  BarChart3, 
-  MapPin, 
-  Calendar, 
-  Trash2, 
-  Edit, 
-  Tag, 
-  BookCopy, 
-  ZoomIn, 
-  X, 
+import {
+  BookOpen,
+  Plus,
+  Clock,
+  MapPin,
+  Calendar,
+  Trash2,
+  Edit,
+  Tag,
+  ZoomIn,
+  X,
   Briefcase
 } from 'lucide-react';
 
 export const PerpusView: React.FC = () => {
-  const { 
-    tasks, 
-    deleteTask, 
-    deleteMultipleTasks,
-    inventories
+  const {
+    tasks,
+    deleteTask,
+    deleteMultipleTasks
   } = useApp();
-  const [activeCategory, setActiveCategory] = useState<string>('semua');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('template');
+  const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('manual');
   const [selectedPreset, setSelectedPreset] = useState<TaskPresetItem | null>(null);
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -60,17 +50,11 @@ export const PerpusView: React.FC = () => {
     ? allPerpusTasks
     : allPerpusTasks.filter(t => isTaskInMonth(t.date, journalMonth, journalYear));
 
-  const filteredTasks = perpusTasks.filter(t => {
-    if (activeCategory === 'semua') return true;
-    if (activeCategory === 'tugas_lainnya') {
-      return t.category === 'tugas_lainnya' || t.category === 'dinas_luar';
-    }
-    return t.category === activeCategory;
-  });
+  const filteredTasks = perpusTasks;
 
   useEffect(() => {
     setSelectedTaskIds([]);
-  }, [activeCategory, journalMonth, journalYear, showAllMonths]);
+  }, [journalMonth, journalYear, showAllMonths]);
 
   const allFilteredSelected =
     filteredTasks.length > 0 && filteredTasks.every(t => selectedTaskIds.includes(t.id));
@@ -97,22 +81,8 @@ export const PerpusView: React.FC = () => {
     setIsBulkDeleteModalOpen(false);
   };
 
-  // Calculate Automated Analytics
-  const totalTasks = perpusTasks.length;
   const completedTasks = perpusTasks.filter(t => t.status === 'selesai').length;
   const inProgressTasks = perpusTasks.filter(t => t.status === 'dalam_proses').length;
-
-  const sirkulasiTasks = perpusTasks.filter(t => t.category === 'sirkulasi_peminjaman').length;
-  const katalogTasks = perpusTasks.filter(t => t.category === 'katalogisasi_buku').length;
-  const literasiTasks = perpusTasks.filter(t => t.category === 'layanan_literasi').length;
-  const perawatanTasks = perpusTasks.filter(t => t.category === 'perawatan_buku').length;
-  const stockOpnameTasks = perpusTasks.filter(t => t.category === 'stock_opname').length;
-  const adminPerpusTasks = perpusTasks.filter(t => t.category === 'administrasi_perpus').length;
-  const otherTasks = perpusTasks.filter(t => t.category === 'tugas_lainnya' || t.category === 'dinas_luar').length;
-
-  const perpusInventories = inventories.filter(i => i.role === 'PERPUS');
-  const invBaik = perpusInventories.filter(i => i.kondisi === 'Baik').length;
-  const invRate = perpusInventories.length > 0 ? Math.round((invBaik / perpusInventories.length) * 100) : 100;
 
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
@@ -145,25 +115,21 @@ export const PerpusView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white rounded-xl shadow-sm">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <BookOpen className="w-5 h-5 text-purple-400" />
-            <h1 className="text-lg sm:text-xl font-bold">Layanan Operasional Perpustakaan Sekolah</h1>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-300">
-            Sirkulasi peminjaman & pengembalian buku, pengolahan klasifikasi DDC/barcode, pelestarian fisik buku, pendampingan gerakan literasi siswa, dan stock opname koleksi.
-          </p>
+    <div className="space-y-4">
+      {/* Action Buttons Bar: Tambah Tugas Harian & Tugas Lainnya / Dinas Luar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white rounded-xl shadow-sm">
+        <div className="flex items-center gap-2">
+          <BookOpen className="w-5 h-5 text-purple-400 shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold">
+            Input Jurnal Tugas Harian Perpustakaan
+          </h2>
         </div>
 
-        {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => handleAddNewWithMode('manual')}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat jurnal tugas harian perpustakaan"
           >
             <Plus className="w-4 h-4" />
@@ -173,7 +139,7 @@ export const PerpusView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenTugasLainnya}
-            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             title="Catat Tugas Lainnya / Dinas Luar pada tanggal tertentu (mis. 25, 26) atau minggu ke-1..5"
           >
             <Briefcase className="w-4 h-4" />
@@ -182,180 +148,9 @@ export const PerpusView: React.FC = () => {
         </div>
       </div>
 
-      {/* AUTOMATIC ANALYTICS SECTION */}
-      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-purple-700" />
-            <h2 className="font-bold text-slate-900 text-sm sm:text-base">
-              Analisis Otomatis Kinerja Layanan Perpustakaan
-            </h2>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium bg-slate-100 px-2 py-0.5 rounded">
-            Kalkulasi Real-time
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Sirkulasi & Peminjaman */}
-          <div className="p-4 rounded-lg bg-purple-50/70 border border-purple-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-purple-900">Sirkulasi & Peminjaman</span>
-              <BookCopy className="w-4 h-4 text-purple-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-purple-950">{sirkulasiTasks}</span>
-              <span className="text-xs text-purple-700 font-medium">layanan aktif</span>
-            </div>
-            <p className="text-[11px] text-purple-600/90 mt-1">
-              Peminjaman buku teks, pengembalian & denda
-            </p>
-          </div>
-
-          {/* Card 2: Katalogisasi & DDC */}
-          <div className="p-4 rounded-lg bg-indigo-50/70 border border-indigo-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-indigo-900">Pengolahan & DDC</span>
-              <QrCode className="w-4 h-4 text-indigo-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-indigo-950">{katalogTasks}</span>
-              <span className="text-xs text-indigo-700 font-medium">batch buku</span>
-            </div>
-            <p className="text-[11px] text-indigo-600/90 mt-1">
-              Klasifikasi DDC, label barcode & kartu buku
-            </p>
-          </div>
-
-          {/* Card 3: Literasi & Preservasi */}
-          <div className="p-4 rounded-lg bg-amber-50/70 border border-amber-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-900">Literasi & Perawatan</span>
-              <BookMarked className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-amber-950">{literasiTasks + perawatanTasks}</span>
-              <span className="text-xs text-amber-700 font-medium">kegiatan</span>
-            </div>
-            <p className="text-[11px] text-amber-600/90 mt-1">
-              15 mnt GLS & restorasi buku rusak
-            </p>
-          </div>
-
-          {/* Card 4: Kesiapan Sarpras Perpus */}
-          <div className="p-4 rounded-lg bg-emerald-50/70 border border-emerald-100">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-900">Sarpras Perpustakaan</span>
-              <Boxes className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-emerald-950">{invRate}%</span>
-              <span className="text-xs text-emerald-700 font-medium">kondisi baik</span>
-            </div>
-            <p className="text-[11px] text-emerald-600/90 mt-1">
-              {invBaik} dari {perpusInventories.length} item inventaris laik pakai
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* CATEGORY FILTER BUTTONS */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-        <button
-          type="button"
-          onClick={() => setActiveCategory('semua')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'semua'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Semua Layanan ({totalTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('sirkulasi_peminjaman')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'sirkulasi_peminjaman'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Sirkulasi Peminjaman ({sirkulasiTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('katalogisasi_buku')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'katalogisasi_buku'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Pengolahan DDC ({katalogTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('layanan_literasi')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'layanan_literasi'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Gerakan Literasi ({literasiTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('perawatan_buku')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'perawatan_buku'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Perawatan Koleksi ({perawatanTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('stock_opname')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'stock_opname'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Stock Opname ({stockOpnameTasks})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveCategory('administrasi_perpus')}
-          className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-            activeCategory === 'administrasi_perpus'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          Administrasi & Kartu ({adminPerpusTasks})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveCategory('tugas_lainnya')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold whitespace-nowrap transition-all ${
-            activeCategory === 'tugas_lainnya'
-              ? 'bg-amber-600 text-white shadow-xs'
-              : 'bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100'
-          }`}
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>Tugas Lainnya / Dinas Luar ({otherTasks})</span>
-        </button>
-      </div>
-
-      {/* TASKS LIST */}
+      {/* Catatan Tugas Harian */}
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
           <div className="flex items-center gap-2">
             {filteredTasks.length > 0 && (
               <input
@@ -363,12 +158,12 @@ export const PerpusView: React.FC = () => {
                 checked={allFilteredSelected}
                 onChange={handleToggleSelectAllTasks}
                 className="w-4 h-4 rounded text-purple-600 border-slate-300 focus:ring-purple-500 cursor-pointer"
-                title="Pilih semua tugas pada filter ini"
+                title="Pilih semua catatan tugas harian"
               />
             )}
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Jurnal Tugas Harian Perpustakaan ({filteredTasks.length})
+                Catatan Tugas Harian ({filteredTasks.length})
               </h3>
               <p className="text-[11px] text-slate-500">
                 {showAllMonths
@@ -431,7 +226,7 @@ export const PerpusView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-rose-50 border border-rose-200 rounded-xl animate-fadeIn">
             <div className="flex items-center gap-2 text-xs font-bold text-rose-900">
               <span className="w-2 h-2 rounded-full bg-rose-600"></span>
-              <span>{selectedTaskIds.length} tugas perpustakaan dipilih</span>
+              <span>{selectedTaskIds.length} catatan tugas harian dipilih</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -458,12 +253,12 @@ export const PerpusView: React.FC = () => {
             <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
             <h3 className="text-base font-bold text-slate-700">
               {showAllMonths
-                ? 'Belum ada tugas perpustakaan'
-                : `Belum ada jurnal harian perpustakaan bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}`}
+                ? 'Belum ada catatan tugas harian perpustakaan'
+                : `Belum ada catatan tugas harian perpustakaan bulan ${FULL_INDO_MONTH_NAMES[journalMonth - 1]} ${journalYear}`}
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
               {!showAllMonths && allPerpusTasks.length > 0
-                ? 'Memulai bulan baru — jurnal bulan sebelumnya tetap tersimpan aman di Laporan Bulanan & Pusat Cetak.'
+                ? 'Memulai bulan baru — catatan bulan sebelumnya tetap tersimpan aman di Laporan Bulanan & Pusat Cetak.'
                 : 'Catat kegiatan harian perpustakaan beserta lokasi, jenis surat, dan penerima surat / pelaksana.'}
             </p>
             <button
@@ -472,7 +267,7 @@ export const PerpusView: React.FC = () => {
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white font-semibold text-xs rounded-lg hover:bg-purple-700 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Catat Tugas Harian</span>
+              <span>Tambah Tugas Harian</span>
             </button>
           </div>
         ) : (
@@ -610,9 +405,9 @@ export const PerpusView: React.FC = () => {
                       onClick={() => setPreviewPhotoUrl(task.photoUrl || null)}
                       className="relative group rounded-lg overflow-hidden border border-slate-200 shadow-2xs hover:ring-2 hover:ring-purple-500 cursor-pointer"
                     >
-                      <img 
-                        src={task.photoUrl} 
-                        alt="Bukti Dokumentasi" 
+                      <img
+                        src={task.photoUrl}
+                        alt="Bukti Dokumentasi"
                         className="w-20 h-16 sm:w-24 sm:h-20 object-cover"
                       />
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[10px] font-bold">
@@ -689,7 +484,7 @@ export const PerpusView: React.FC = () => {
 
       {/* Photo Preview Modal */}
       {previewPhotoUrl && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-fadeIn"
           onClick={() => setPreviewPhotoUrl(null)}
         >
@@ -701,9 +496,9 @@ export const PerpusView: React.FC = () => {
             >
               <X className="w-5 h-5" />
             </button>
-            <img 
-              src={previewPhotoUrl} 
-              alt="Dokumentasi Pekerjaan Perpustakaan" 
+            <img
+              src={previewPhotoUrl}
+              alt="Dokumentasi Pekerjaan Perpustakaan"
               className="w-full max-h-[80vh] object-contain rounded-xl"
             />
           </div>

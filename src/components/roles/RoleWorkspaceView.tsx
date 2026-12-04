@@ -15,7 +15,6 @@ import {
   Users,
   ScrollText,
   Database,
-  CheckCircle2,
   LayoutDashboard
 } from 'lucide-react';
 import { SkeletonLoader } from '../common/SkeletonLoader';
@@ -114,24 +113,13 @@ const ACTIVE_TAB_META: Record<
 
 export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOpenPrint }) => {
   const {
-    tasks,
     roleSubTabs,
-    setRoleSubTab,
-    tupoksiDefinitions,
     inventories,
     syncStatus,
     isAdminAuthenticated
   } = useApp();
 
   const currentSubTab = roleSubTabs[role] || 'overview';
-
-  const roleTasks = tasks.filter(t => t.role === role);
-  const roleCompletedTasks = roleTasks.filter(t => t.status === 'selesai').length;
-  const completionPct =
-    roleTasks.length > 0 ? Math.round((roleCompletedTasks / roleTasks.length) * 100) : 0;
-  const roleTupoksiItems =
-    (tupoksiDefinitions[role]?.tupoksiList?.length || 0) +
-    (tupoksiDefinitions[role]?.tugasTambahanList?.length || 0);
   const roleInventories = inventories.filter(i => i.role === role);
 
   const roleMeta = {
@@ -222,85 +210,6 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
           </div>
         </div>
       </section>
-
-      {/* =================================================================== */}
-      {/* KPI SUMMARY CARDS (Clickable Shortcuts on non-dashboard sub-tabs)   */}
-      {/* =================================================================== */}
-      {currentSubTab !== 'overview' && (
-      <section
-        aria-label="Ringkasan Operasional"
-        className="no-print grid grid-cols-2 lg:grid-cols-4 gap-3"
-      >
-        <button
-          type="button"
-          onClick={() => setRoleSubTab(role, 'tasks')}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 bg-white/95 backdrop-blur-md transition-all cursor-pointer hover:border-sky-300 ${
-            currentSubTab === 'tasks' ? 'border-sky-400 ring-2 ring-sky-500/15' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-500">Total Tugas Harian</span>
-            <CalendarDays className="w-4 h-4 text-sky-600" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
-            {roleTasks.length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Tercatat pada ruang kerja Anda</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleSubTab(role, 'tasks')}
-          className="text-left rounded-2xl border border-slate-200 p-3.5 sm:p-4 bg-white/95 backdrop-blur-md transition-all cursor-pointer hover:border-emerald-300"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-500">Tugas Selesai</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="flex items-baseline gap-2 mt-1.5">
-            <p className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
-              {roleCompletedTasks}
-            </p>
-            <span className="text-xs font-bold text-slate-500 tabular-nums">({completionPct}%)</span>
-          </div>
-          <p className="text-[11px] text-slate-500 mt-0.5">Realisasi pekerjaan tuntas</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleSubTab(role, 'tupoksi')}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 bg-white/95 backdrop-blur-md transition-all cursor-pointer hover:border-indigo-300 ${
-            currentSubTab === 'tupoksi' ? 'border-indigo-400 ring-2 ring-indigo-500/15' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-500">Butir Tupoksi</span>
-            <CheckSquare className="w-4 h-4 text-indigo-600" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
-            {roleTupoksiItems}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Tugas pokok & tambahan</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleSubTab(role, 'inventory')}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 bg-white/95 backdrop-blur-md transition-all cursor-pointer hover:border-amber-300 ${
-            currentSubTab === 'inventory' ? 'border-amber-400 ring-2 ring-amber-500/15' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-500">Inventaris Sarpras</span>
-            <Boxes className="w-4 h-4 text-amber-600" />
-          </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
-            {roleInventories.length}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-0.5">Item terdaftar pada bidang</p>
-        </button>
-      </section>
-      )}
 
       {/* =================================================================== */}
       {/* DYNAMIC MAIN SECTION CONTENT (Cards & Lists)                        */}
