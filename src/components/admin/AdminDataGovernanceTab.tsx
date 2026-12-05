@@ -29,6 +29,7 @@ const EDITABLE_COLLECTIONS: { code: string; label: string }[] = [
   { code: 'annualReports', label: 'Laporan Tahunan (annualReports)' },
   { code: 'archives', label: 'Arsip Dokumen Resmi (archives)' },
   { code: 'beritaAcaraHistory', label: 'Riwayat Berita Acara TU (beritaAcaraHistory)' },
+  { code: 'tuAdminRecords', label: 'Pembukuan & Administrasi TU (tuAdminRecords)' },
   { code: 'customCategories', label: 'Kategori Tugas Kustom (customCategories)' }
 ];
 
@@ -38,6 +39,10 @@ function summarizeRecord(item: any): { title: string; subtitle: string } {
   }
   const title =
     item.title ||
+    item.perihal ||
+    item.namaGuru ||
+    item.namaSiswa ||
+    item.namaCalonSiswa ||
     item.namaBarang ||
     item.judul ||
     item.nama ||
@@ -70,6 +75,7 @@ export const AdminDataGovernanceTab: React.FC<AdminDataGovernanceTabProps> = ({
     annualReports,
     archives,
     beritaAcaraHistory,
+    tuAdminRecords,
     customCategories,
     adminDashboardData,
     refreshAccessState
@@ -125,6 +131,8 @@ export const AdminDataGovernanceTab: React.FC<AdminDataGovernanceTabProps> = ({
         return archives;
       case 'beritaAcaraHistory':
         return beritaAcaraHistory;
+      case 'tuAdminRecords':
+        return tuAdminRecords;
       case 'customCategories':
         return customCategories;
       default:
@@ -140,6 +148,7 @@ export const AdminDataGovernanceTab: React.FC<AdminDataGovernanceTabProps> = ({
     annualReports,
     archives,
     beritaAcaraHistory,
+    tuAdminRecords,
     customCategories,
     adminDashboardData.customDatabaseRecords
   ]);

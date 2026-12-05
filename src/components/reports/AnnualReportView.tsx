@@ -5,6 +5,8 @@ import { InventoryTable } from '../common/InventoryTable';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
 import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformanceHelper';
 import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
+import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { TuAdminReportSection } from './TuAdminReportSection';
 import { 
   Award, 
   Printer, 
@@ -120,6 +122,7 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
     libraryBooks,
     libraryMembers,
     libraryMemberStats,
+    tuAdminRecords,
     setIsPrintSettingsOpen
   } = useApp();
   const activeSchoolConfig = effectiveSchoolConfig || schoolConfig;
@@ -230,6 +233,11 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
     [libraryMembers, libraryMemberStats]
   );
   const totalAnggotaPerpus = memberRecap.grandTotal;
+  const isTuRole = effectiveRole === 'TU';
+  const tuAnnualRecap = useMemo(() => {
+    if (!isTuRole) return null;
+    return computeMonthlyTuAdminRecap(tuAdminRecords, selectedYear);
+  }, [isTuRole, tuAdminRecords, selectedYear]);
   const totalAllBookCopies = useMemo(() => {
     return libraryBooks.reduce((sum, b) => sum + (Number(b.jumlah) || 1), 0);
   }, [libraryBooks]);
@@ -655,7 +663,8 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
         monthlyReports,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const filename = `Laporan_Tahunan_${effectiveRole}_${selectedYear}.doc`;
       downloadWordBlob(docHtml, filename);
@@ -679,7 +688,8 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
         monthlyReports,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const filename = `Laporan_Tahunan_${effectiveRole}_${selectedYear}.docx`;
       await downloadDocxFile(doc, filename);
@@ -703,7 +713,8 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
         monthlyReports,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -2071,6 +2082,15 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* KHUSUS TATA USAHA: REKAPITULASI PEMBUKUAN & ADMINISTRASI TU */}
+      {isTuRole && tuAnnualRecap && tuAnnualRecap.totalAllRecords > 0 && (
+        <TuAdminReportSection
+          recap={tuAnnualRecap}
+          periodLabel={`Tahun ${selectedYear}`}
+          variant="screen"
+        />
       )}
 
       {/* Lampiran Buku Inventaris Lengkap */}

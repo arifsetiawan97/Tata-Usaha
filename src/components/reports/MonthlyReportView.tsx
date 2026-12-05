@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { RoleType, MonthlyReport, OperationalKPI } from '../../types';
+import { RoleType, MonthlyReport, OperationalKPI, TuAdminModuleType } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
 import { 
   getTaskClassification, 
@@ -17,6 +17,8 @@ import {
   computeMonthlyBookAdditions,
   computeMonthlyMemberAdditions
 } from '../../utils/libraryStatsHelper';
+import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { TuAdminReportSection } from './TuAdminReportSection';
 import { 
   FileText, 
   Printer, 
@@ -258,6 +260,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
     libraryBooks,
     libraryMembers,
     libraryMemberStats,
+    tuAdminRecords,
     effectiveSchoolConfig
   } = useApp();
   const activeSchoolConfig = effectiveSchoolConfig || schoolConfig;
@@ -389,6 +392,16 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
 
   // Khusus Perpustakaan: Rekapitulasi Pemustaka (L/P Akurat), Penambahan Anggota & Buku Masuk Bulan Berjalan
   const isPerpus = effectiveRole === 'PERPUS';
+  const isTuRole = effectiveRole === 'TU';
+
+  const tuMonthlyRecap = useMemo(() => {
+    if (!isTuRole) return null;
+    return computeMonthlyTuAdminRecap(
+      tuAdminRecords,
+      selectedYear,
+      isAllMonthsView ? undefined : selectedMonth
+    );
+  }, [isTuRole, tuAdminRecords, selectedYear, isAllMonthsView, selectedMonth]);
 
   const monthlyBookStats = useMemo(() => {
     if (!isPerpus) {
@@ -530,7 +543,10 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
     } else {
       const pokokStr = completedTupoksi.length > 0 ? completedTupoksi.slice(0, 3).map(t => t.title).join(', ') : 'tugas pokok operasional rutin';
       const tambahanStr = completedTambahan.length > 0 ? ` serta tugas tambahan berupa ${completedTambahan.slice(0, 2).map(t => t.title).join(', ')}` : '';
-      summaryText = `Kinerja Layanan Operasional ${roleTitle} pada bulan ${monthName} ${selectedYear} telah menuntaskan ${completedCount} dari ${monthTasks.length} kegiatan (${totalRate}% capaian SPM). Fokus pelaksanaan mencakup ${pokokStr}${tambahanStr} dengan hasil memuaskan dan memenuhi standar operasional sekolah.`;
+      const tuExtraStr = isTuRole && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0
+        ? ` Selain itu, telah dibukukan administrasi Tata Usaha sebanyak ${tuMonthlyRecap.suratList.length} surat (Masuk: ${tuMonthlyRecap.suratMasukCount}, Keluar: ${tuMonthlyRecap.suratKeluarCount}), ${tuMonthlyRecap.guruList.length} berkas administrasi guru, ${tuMonthlyRecap.mutasiList.length} mutasi siswa (Masuk: ${tuMonthlyRecap.mutasiMasukCount}, Keluar: ${tuMonthlyRecap.mutasiKeluarCount}), dan ${tuMonthlyRecap.ppdbTotalCount} pencatatan PPDB.`
+        : '';
+      summaryText = `Kinerja Layanan Operasional ${roleTitle} pada bulan ${monthName} ${selectedYear} telah menuntaskan ${completedCount} dari ${monthTasks.length} kegiatan (${totalRate}% capaian SPM). Fokus pelaksanaan mencakup ${pokokStr}${tambahanStr} dengan hasil memuaskan dan memenuhi standar operasional sekolah.${tuExtraStr}`;
     }
 
     // Dynamic Achievements
@@ -540,6 +556,20 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
     }
     if (completedTambahan.length > 0) {
       dynamicAchievements.push(`Penyelesaian ${completedTambahan.length} Tugas Tambahan: ${completedTambahan.slice(0, 3).map(t => t.title).join('; ')}`);
+    }
+    if (isTuRole && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0) {
+      if (tuMonthlyRecap.suratList.length > 0) {
+        dynamicAchievements.push(`Pembukuan ${tuMonthlyRecap.suratList.length} agenda surat (Surat Masuk: ${tuMonthlyRecap.suratMasukCount}, Surat Keluar: ${tuMonthlyRecap.suratKeluarCount})`);
+      }
+      if (tuMonthlyRecap.guruList.length > 0) {
+        dynamicAchievements.push(`Pencatatan ${tuMonthlyRecap.guruList.length} berkas administrasi guru & sertifikasi (${tuMonthlyRecap.guruLengkapCount} berkas lengkap)`);
+      }
+      if (tuMonthlyRecap.mutasiList.length > 0) {
+        dynamicAchievements.push(`Pencatatan ${tuMonthlyRecap.mutasiList.length} mutasi siswa (Masuk: ${tuMonthlyRecap.mutasiMasukCount}, Keluar: ${tuMonthlyRecap.mutasiKeluarCount})`);
+      }
+      if (tuMonthlyRecap.ppdbTotalCount > 0) {
+        dynamicAchievements.push(`Pencatatan PPDB sebanyak ${tuMonthlyRecap.ppdbTotalCount} calon siswa (Diterima/Terverifikasi: ${tuMonthlyRecap.ppdbDiterimaCount})`);
+      }
     }
     if (isPerpus && monthlyNewBooks.length > 0) {
       dynamicAchievements.push(`Inventarisasi & registrasi penambahan ${monthlyNewBooks.length} judul (${totalNewCopies} eksemplar) buku baru periode ${monthName} ${selectedYear}`);
@@ -745,7 +775,8 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
         tupoksiDefinitions,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const filename = `Laporan_Bulanan_${effectiveRole}_${selectedYear}_${String(selectedMonth).padStart(2, '0')}.doc`;
       downloadWordBlob(docHtml, filename);
@@ -768,7 +799,8 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
         tupoksiDefinitions,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const filename = `Laporan_Bulanan_${effectiveRole}_${selectedYear}_${String(selectedMonth).padStart(2, '0')}.docx`;
       await downloadDocxFile(doc, filename);
@@ -791,7 +823,8 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
         tupoksiDefinitions,
         libraryBooks: effectiveRole === 'PERPUS' ? libraryBooks : [],
         libraryMembers: effectiveRole === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: effectiveRole === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: effectiveRole === 'TU' ? tuAdminRecords : []
       });
       const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -2057,6 +2090,19 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* KHUSUS TATA USAHA: REKAPITULASI PEMBUKUAN & ADMINISTRASI TU */}
+      {isTuRole && tuMonthlyRecap && (
+        <TuAdminReportSection
+          recap={tuMonthlyRecap}
+          periodLabel={isAllMonthsView ? `Tahun ${selectedYear}` : `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`}
+          variant="screen"
+          onNavigateModule={(mod: TuAdminModuleType) => {
+            setRoleSubTab(effectiveRole, mod);
+            setActiveNavTab('dashboard');
+          }}
+        />
       )}
 
       {/* Lampiran Inventaris Terkait */}

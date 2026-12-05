@@ -1,6 +1,20 @@
 export type RoleType = 'TU' | 'PENJAGA' | 'SERVICE' | 'PERPUS' | 'LAB_IPA';
 
-export type RoleSubTab = 'overview' | 'tasks' | 'tupoksi' | 'monthly' | 'annual' | 'inventory' | 'buku' | 'anggota' | 'berita_acara' | 'buat_surat';
+export type RoleSubTab =
+  | 'overview'
+  | 'tasks'
+  | 'tupoksi'
+  | 'monthly'
+  | 'annual'
+  | 'inventory'
+  | 'buku'
+  | 'anggota'
+  | 'berita_acara'
+  | 'buat_surat'
+  | 'surat_agenda'
+  | 'admin_guru'
+  | 'mutasi_siswa'
+  | 'ppdb';
 
 export type LibraryBookCategory = 
   | 'Buku Teks Utama' 
@@ -761,4 +775,60 @@ export interface OperatorPrintSettings {
   repeatKopOnAttachments: boolean;
   updatedAt?: string;
 }
+
+export type TuAdminModuleType = 'surat_agenda' | 'admin_guru' | 'mutasi_siswa' | 'ppdb';
+
+export interface TuAdminRecord {
+  id: string;
+  role: 'TU';
+  moduleType: TuAdminModuleType;
+  tanggal: string; // YYYY-MM-DD (tanggal catat/terima/kirim/mutasi/daftar)
+  keterangan?: string;
+  petugas?: string;
+  linkedTaskId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  ownerUserId?: string;
+  ownerUsername?: string;
+
+  // 1. Pembukuan Surat Masuk & Keluar (surat_agenda)
+  jenisAgendaSurat?: 'masuk' | 'keluar';
+  nomorAgenda?: string;
+  nomorSurat?: string;
+  tanggalSurat?: string;
+  asalAtauTujuan?: string;
+  perihal?: string;
+  disposisi?: string;
+  statusAgenda?: 'terarsip' | 'didisposisi' | 'proses';
+
+  // 2. Pencatatan Administrasi Guru (admin_guru)
+  namaGuru?: string;
+  nipGuru?: string;
+  jenisBerkasGuru?: string;
+  periodeBerkas?: string;
+  nomorDokumenGuru?: string;
+  statusBerkasGuru?: 'lengkap' | 'kurang_berkas' | 'proses_verifikasi';
+
+  // 3. Mutasi Siswa Masuk & Keluar (mutasi_siswa)
+  jenisMutasi?: 'masuk' | 'keluar';
+  namaSiswa?: string;
+  nisNisn?: string;
+  jenisKelamin?: 'L' | 'P';
+  kelas?: string;
+  sekolahAsalTujuan?: string;
+  nomorSuratMutasi?: string;
+  alasanMutasi?: string;
+
+  // 4. Pencatatan PPDB (ppdb)
+  tahunAjaran?: string;
+  nomorPendaftaran?: string;
+  namaCalonSiswa?: string;
+  nisnNik?: string;
+  asalSekolahPpdb?: string;
+  jalurPendaftaran?: 'Zonasi / Domisili' | 'Afirmasi' | 'Prestasi' | 'Perpindahan Tugas Orang Tua' | 'Reguler';
+  statusPpdb?: 'diterima_daftar_ulang' | 'terverifikasi' | 'proses_seleksi' | 'tidak_diterima';
+  namaOrangTua?: string;
+  statusBerkasPpdb?: 'lengkap' | 'belum_lengkap';
+}
+
 

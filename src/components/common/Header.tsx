@@ -36,7 +36,11 @@ import {
   ChevronRight,
   Printer,
   FileSignature,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Mail,
+  GraduationCap,
+  ArrowLeftRight,
+  UserCheck
 } from 'lucide-react';
 import { initialSchoolConfig } from '../../data/initialData';
 import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
@@ -284,6 +288,7 @@ export const Header: React.FC = () => {
     libraryBooks,
     libraryMemberStats,
     beritaAcaraHistory,
+    tuAdminRecords,
     updateRolePin,
     currentUser,
     logoutAccessUser,
@@ -454,6 +459,34 @@ export const Header: React.FC = () => {
     },
     ...(currentRole === 'TU'
       ? [
+          {
+            id: 'surat_agenda' as RoleSubTab,
+            label: 'Surat Masuk & Keluar',
+            shortLabel: 'Agenda Surat',
+            icon: Mail,
+            count: tuAdminRecords.filter(r => r.moduleType === 'surat_agenda').length
+          },
+          {
+            id: 'admin_guru' as RoleSubTab,
+            label: 'Administrasi Guru',
+            shortLabel: 'Adm. Guru',
+            icon: GraduationCap,
+            count: tuAdminRecords.filter(r => r.moduleType === 'admin_guru').length
+          },
+          {
+            id: 'mutasi_siswa' as RoleSubTab,
+            label: 'Mutasi Siswa',
+            shortLabel: 'Mutasi Siswa',
+            icon: ArrowLeftRight,
+            count: tuAdminRecords.filter(r => r.moduleType === 'mutasi_siswa').length
+          },
+          {
+            id: 'ppdb' as RoleSubTab,
+            label: 'Pencatatan PPDB',
+            shortLabel: 'PPDB',
+            icon: UserCheck,
+            count: tuAdminRecords.filter(r => r.moduleType === 'ppdb').length
+          },
           {
             id: 'berita_acara' as RoleSubTab,
             label: 'Berita Acara & Surat',

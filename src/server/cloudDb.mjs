@@ -28,7 +28,8 @@ export const VALID_COLLECTIONS = [
   'customCategories',
   'libraryBooks',
   'libraryMembers',
-  'beritaAcaraHistory'
+  'beritaAcaraHistory',
+  'tuAdminRecords'
 ];
 
 export const DEFAULT_ACCESS_RULES = {
@@ -355,6 +356,7 @@ function buildFallbackSeedData() {
       lastUpdated: ''
     },
     beritaAcaraHistory: [],
+    tuAdminRecords: [],
     userTupoksiDefinitions: {},
     userLibraryMemberStats: {},
     userServiceBackgrounds: {},
@@ -461,6 +463,11 @@ function migrateAndNormalizeDb(parsed) {
 
   if (!Array.isArray(parsed.beritaAcaraHistory)) {
     parsed.beritaAcaraHistory = [];
+    patched = true;
+  }
+
+  if (!Array.isArray(parsed.tuAdminRecords)) {
+    parsed.tuAdminRecords = [];
     patched = true;
   }
 
@@ -1530,6 +1537,7 @@ export function buildStaffStateResponse(db, staffSession) {
     libraryMemberStats: userMemberStats,
     userServiceBackgrounds: scopedUserBackgrounds,
     beritaAcaraHistory: scopeCollectionForUser(db.beritaAcaraHistory, 'beritaAcaraHistory'),
+    tuAdminRecords: scopeCollectionForUser(db.tuAdminRecords, 'tuAdminRecords'),
     customDatabases: (db.databaseRegistry || []).filter(d => !d.isBuiltin),
     customDatabaseRecords: db.customDatabaseRecords || {},
     staffSubmissions: (db.staffSubmissions || []).filter(
@@ -1576,6 +1584,7 @@ export function buildAdminStateResponse(db) {
     userLibraryMemberStats: db.userLibraryMemberStats || {},
     userServiceBackgrounds: db.userServiceBackgrounds || {},
     beritaAcaraHistory: db.beritaAcaraHistory || [],
+    tuAdminRecords: db.tuAdminRecords || [],
     customDatabases: (db.databaseRegistry || []).filter(d => !d.isBuiltin),
     customDatabaseRecords: db.customDatabaseRecords || {},
     databaseRegistry: db.databaseRegistry || [],
@@ -1614,6 +1623,7 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
     libraryMemberStats,
     userLibraryMemberStats,
     beritaAcaraHistory,
+    tuAdminRecords,
     accessRules,
     siteSettings,
     clientHydratedFromServer
@@ -1708,6 +1718,7 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
       body?.userServiceBackgrounds
     ),
     beritaAcaraHistory: pickCollection(beritaAcaraHistory, current.beritaAcaraHistory),
+    tuAdminRecords: pickCollection(tuAdminRecords, current.tuAdminRecords),
     siteSettings:
       siteSettings && typeof siteSettings === 'object'
         ? { ...current.siteSettings, ...siteSettings, updatedAt: new Date().toISOString() }

@@ -5,6 +5,8 @@ import { KopSurat } from '../common/KopSurat';
 import { OfficialApprovalSheet } from '../common/OfficialApprovalSheet';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
 import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
+import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { TuAdminReportSection } from './TuAdminReportSection';
 import {
   getTaskClassification,
   isTaskInMonth,
@@ -140,6 +142,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     libraryBooks,
     libraryMembers,
     libraryMemberStats,
+    tuAdminRecords,
     archives,
     getCategoryLabel,
     customCategories,
@@ -307,6 +310,15 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     () => computeLibraryMemberRecap(libraryMembers || [], libraryMemberStats),
     [libraryMembers, libraryMemberStats]
   );
+
+  const tuRecap = useMemo(() => {
+    if (effectiveRole !== 'TU') return null;
+    return computeMonthlyTuAdminRecap(
+      tuAdminRecords,
+      filterYear,
+      selectedKind === 'monthly' ? filterMonth : undefined
+    );
+  }, [effectiveRole, tuAdminRecords, filterYear, selectedKind, filterMonth]);
 
   const isTaskBasedOtherDoc =
     otherDocKind === 'daily_journal' ||
@@ -653,12 +665,18 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       ? 3
       : filteredOtherRows.length;
 
-  const isEmptyDataset =
-    selectedKind === 'annual'
-      ? filteredAnnualTasks.length === 0
-      : hasLibraryAggregateFallback
-      ? false
-      : activePreviewRowCount === 0;
+  const hasTuAdminDataForKind =
+    (selectedKind === 'monthly' || selectedKind === 'annual') &&
+    effectiveRole === 'TU' &&
+    (tuRecap?.totalAllRecords || 0) > 0;
+
+  const isEmptyDataset = hasTuAdminDataForKind
+    ? false
+    : selectedKind === 'annual'
+    ? filteredAnnualTasks.length === 0
+    : hasLibraryAggregateFallback
+    ? false
+    : activePreviewRowCount === 0;
 
   return (
     <div className="space-y-5 print:space-y-0">
@@ -1433,6 +1451,15 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                     </table>
                   )}
 
+                  {selectedKind === 'monthly' && effectiveRole === 'TU' && tuRecap && tuRecap.totalAllRecords > 0 && (
+                    <TuAdminReportSection
+                      recap={tuRecap}
+                      periodLabel={`${MONTH_NAMES[filterMonth - 1]} ${filterYear}`}
+                      variant="print"
+                      sectionPrefix="IV."
+                    />
+                  )}
+
                   {/* TABLE 2: ANNUAL REPORT (12-Month Breakdown) */}
                   {selectedKind === 'annual' && (
                     <table className="w-full border-collapse text-xs">
@@ -1489,6 +1516,15 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                         ))}
                       </tbody>
                     </table>
+                  )}
+
+                  {selectedKind === 'annual' && effectiveRole === 'TU' && tuRecap && tuRecap.totalAllRecords > 0 && (
+                    <TuAdminReportSection
+                      recap={tuRecap}
+                      periodLabel={`Tahun ${filterYear}`}
+                      variant="print"
+                      sectionPrefix="IV."
+                    />
                   )}
 
                   {/* TABLE 3: INVENTORY REPORT */}

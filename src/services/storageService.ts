@@ -37,6 +37,7 @@ import {
   StaffSubmissionItem,
   TaskLog,
   TupoksiDefinitionsMap,
+  TuAdminRecord,
   UserAccountStatus,
   UserSchoolIdentity
 } from '../types';
@@ -61,6 +62,7 @@ export interface AppStateData {
   userLibraryMemberStats?: Record<string, LibraryMemberStats>;
   userServiceBackgrounds?: Record<string, BackgroundConfig>;
   beritaAcaraHistory?: SavedBeritaAcaraRecord[];
+  tuAdminRecords?: TuAdminRecord[];
   customDatabases?: DatabaseModuleMetrics[];
   customDatabaseRecords?: Record<string, any[]>;
   databaseRegistry?: DatabaseModuleMetrics[];
@@ -110,7 +112,8 @@ export type CrudCollection =
   | 'customCategories'
   | 'libraryBooks'
   | 'libraryMembers'
-  | 'beritaAcaraHistory';
+  | 'beritaAcaraHistory'
+  | 'tuAdminRecords';
 
 function resolveApiBaseUrl(): string {
   const envBase = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');

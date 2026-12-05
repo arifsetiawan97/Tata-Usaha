@@ -18,6 +18,8 @@ import {
 } from '../../utils/taskClassification';
 import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformanceHelper';
 import { computeLibraryMemberRecap, computeMonthlyMemberAdditions } from '../../utils/libraryStatsHelper';
+import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { TuAdminReportSection } from './TuAdminReportSection';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk, isMemberJoinedInMonth } from '../../utils/formatters';
 import { 
   Printer, 
@@ -74,6 +76,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
     libraryBooks,
     libraryMembers,
     libraryMemberStats,
+    tuAdminRecords,
     printSettings,
     updatePrintSettings,
     setIsPrintSettingsOpen
@@ -186,6 +189,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
 
   // Khusus Perpustakaan: Rekapitulasi Pemustaka (L/P Akurat)
   const isPerpus = role === 'PERPUS';
+  const isTu = role === 'TU';
+  const tuMonthlyRecap = useMemo(() => {
+    const yr = isMonthly && monthlyData ? monthlyData.year : (annualData?.year || 2026);
+    const mo = isMonthly && monthlyData ? monthlyData.month : undefined;
+    return computeMonthlyTuAdminRecap(tuAdminRecords, yr, mo);
+  }, [tuAdminRecords, isMonthly, monthlyData, annualData?.year]);
+  const hasTuAdminExtraContent = isTu && tuMonthlyRecap.totalAllRecords > 0;
+  const tuPeriodLabel = isMonthly && monthlyData
+    ? `${MONTH_NAMES[(monthlyData.month || 9) - 1]} ${monthlyData.year || 2026}`
+    : `Tahun ${annualData?.year || 2026}`;
+
   const memberRecap = useMemo(
     () => computeLibraryMemberRecap(libraryMembers, libraryMemberStats),
     [libraryMembers, libraryMemberStats]
@@ -502,7 +516,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
         monthlyReports,
         libraryBooks: role === 'PERPUS' ? libraryBooks : [],
         libraryMembers: role === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: role === 'TU' ? tuAdminRecords : []
       });
 
       const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
@@ -537,7 +552,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
         monthlyReports,
         libraryBooks: role === 'PERPUS' ? libraryBooks : [],
         libraryMembers: role === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: role === 'TU' ? tuAdminRecords : []
       });
 
       const filename = `${isMonthly ? 'Laporan_Bulanan' : 'Laporan_Tahunan'}_${role}_${new Date().toISOString().split('T')[0]}.doc`;
@@ -566,7 +582,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
         monthlyReports,
         libraryBooks: role === 'PERPUS' ? libraryBooks : [],
         libraryMembers: role === 'PERPUS' ? libraryMembers : [],
-        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined
+        libraryMemberStats: role === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: role === 'TU' ? tuAdminRecords : []
       });
 
       const filename = `${isMonthly ? 'Laporan_Bulanan' : 'Laporan_Tahunan'}_${role}_${new Date().toISOString().split('T')[0]}.docx`;
@@ -981,6 +998,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
               isPerpus && (isAnnual || monthlyNewBooks.length > 0);
             const hasLampiranSarprasOrPerpusOrPhotos =
               hasPerpusExtraContent ||
+              hasTuAdminExtraContent ||
               roleInventories.length > 0 ||
               tasksWithPhotos.length > 0;
 
@@ -1622,12 +1640,22 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
+                    {/* KHUSUS TATA USAHA: PEMBUKUAN & ADMINISTRASI TU */}
+                    {hasTuAdminExtraContent && (
+                      <TuAdminReportSection
+                        recap={tuMonthlyRecap}
+                        periodLabel={tuPeriodLabel}
+                        variant="print"
+                        sectionPrefix="IV."
+                      />
+                    )}
+
                     {/* LAMPIRAN SARANA & PRASARANA OPERASIONAL */}
                     {roleInventories.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
                         <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
-                            {isAnnual ? (isPerpus ? 'V.' : 'IV.') : isPerpus ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL ({roleTitle.toUpperCase()})
+                            {isAnnual ? (isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.') : isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL ({roleTitle.toUpperCase()})
                           </h4>
                           <span className="font-mono text-[9.5px] text-slate-600">{roleInventories.length} Barang Terdata</span>
                         </div>
@@ -2432,7 +2460,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                         <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200">
                           <FileText className="w-3.5 h-3.5" />
                           <span>
-                            Lembar {invPageNum} dari {totalPages} (Lampiran Sarpras{tasksWithPhotos.length > 0 ? ' & Dokumentasi Foto' : ''})
+                            Lembar {invPageNum} dari {totalPages} (Lampiran {hasTuAdminExtraContent ? 'Pembukuan TU & ' : ''}Sarpras{tasksWithPhotos.length > 0 ? ' & Dokumentasi Foto' : ''})
                           </span>
                         </span>
                         <span className="text-[11px] text-slate-500 font-mono">Full {printSettings.paperSize}</span>
@@ -2449,6 +2477,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             `Lampiran II: ${
                               isPerpus
                                 ? 'Koleksi Perpustakaan, Sarana Prasarana & Dokumentasi'
+                                : hasTuAdminExtraContent
+                                ? 'Pembukuan Administrasi TU, Sarpras & Dokumentasi'
                                 : 'Sarana Prasarana & Dokumentasi'
                             }${lampiranInvBatches.length > 1 ? ` (Bagian ${invBatchIdx + 1})` : ''}`
                           )}
@@ -2703,12 +2733,22 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             </div>
                           )}
 
+                          {/* KHUSUS TATA USAHA: PEMBUKUAN & ADMINISTRASI TU */}
+                          {isFirstLampiranSheet && hasTuAdminExtraContent && (
+                            <TuAdminReportSection
+                              recap={tuMonthlyRecap}
+                              periodLabel={tuPeriodLabel}
+                              variant="print"
+                              sectionPrefix="IV."
+                            />
+                          )}
+
                           {/* LAMPIRAN INVENTARIS SARANA PRASARANA KERJA (LENGKAP, TIDAK TERPOTONG 8 ITEM) */}
                           {invBatch.items.length > 0 && (
                             <div className="my-2 text-xs">
                               <div className="flex justify-between items-center mb-1 break-inside-avoid border-b border-slate-300 pb-1 print:border-black">
                                 <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase">
-                                  {isPerpus ? 'V.' : 'IV.'} LAMPIRAN DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL (
+                                  {isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} LAMPIRAN DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL (
                                   {roleTitle.toUpperCase()}
                                   {lampiranInvBatches.length > 1 ? ` - BAGIAN ${invBatchIdx + 1}` : ''})
                                 </h4>
@@ -2768,7 +2808,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           {isLastLampiranSheet && tasksWithPhotos.length > 0 && (
                             <div className="mt-3 pt-2 border-t border-slate-300 print:border-black text-xs">
                               <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-2 print:border-black break-inside-avoid">
-                                {isPerpus ? 'VI.' : 'V.'} LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN LAPANGAN ({tasksWithPhotos.length} FOTO)
+                                {isPerpus || hasTuAdminExtraContent ? 'VI.' : 'V.'} LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN LAPANGAN ({tasksWithPhotos.length} FOTO)
                               </h4>
                               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 print:grid-cols-4">
                                 {tasksWithPhotos.slice(0, 8).map((t) => (

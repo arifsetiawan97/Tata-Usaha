@@ -23,7 +23,8 @@ import {
   TupoksiDefinitionsMap,
   LibraryBookItem,
   LibraryMemberItem,
-  LibraryMemberStats
+  LibraryMemberStats,
+  TuAdminRecord
 } from '../types';
 import {
   isTaskInMonth,
@@ -40,6 +41,11 @@ import {
   computeMonthlyBookAdditions,
   computeMonthlyMemberAdditions
 } from './libraryStatsHelper';
+import {
+  computeMonthlyTuAdminRecap,
+  formatGuruStatusLabel,
+  formatPpdbStatusLabel
+} from './tuStatsHelper';
 import { ROLE_OPERATIONAL_SPECS } from '../data/roleOperationalSpecs';
 import {
   formatOfficialNameWithDegree,
@@ -119,6 +125,7 @@ export interface OfficialDocxParams {
   libraryBooks?: LibraryBookItem[];
   libraryMembers?: LibraryMemberItem[];
   libraryMemberStats?: LibraryMemberStats;
+  tuAdminRecords?: TuAdminRecord[];
 }
 
 export interface LibraryMemberDocxParams {
@@ -916,7 +923,8 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     monthlyReports = [],
     libraryBooks = [],
     libraryMembers = [],
-    libraryMemberStats
+    libraryMemberStats,
+    tuAdminRecords = []
   } = params;
 
   const isMonthly = reportType === 'monthly';
@@ -990,6 +998,11 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     : `31 Desember ${targetYear}`;
   const docDate = (manualDate || reportData.manualDocDate || '').trim() ||
     (placeName ? `${placeName}, ${defaultDateText}` : defaultDateText);
+
+  const tuMonthlyRecap = role === 'TU'
+    ? computeMonthlyTuAdminRecap(tuAdminRecords, targetYear, isMonthly ? targetMonth : undefined)
+    : null;
+  const hasTuExtra = Boolean(role === 'TU' && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0);
 
   const docChildren: (Paragraph | Table)[] = [];
 
@@ -1798,8 +1811,240 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     );
   }
 
+  // 9B. KHUSUS TATA USAHA: REKAPITULASI PEMBUKUAN & ADMINISTRASI TU
+  if (hasTuExtra && tuMonthlyRecap) {
+    docChildren.push(
+      createSectionHeader(`IV. REKAPITULASI PEMBUKUAN & ADMINISTRASI TATA USAHA (${periodLabel.toUpperCase()})`)
+    );
+
+    // Ringkasan 4 Modul (4 cols: 450 + 2650 + 850 + 3987 = 7937 DXA)
+    const tuSumW = [450, 2650, 850, 3987];
+    docChildren.push(
+      new Table({
+        width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+        borders: tableBordersAll,
+        rows: [
+          new TableRow({
+            cantSplit: true,
+            tableHeader: true,
+            children: [
+              createHeaderCell('No', tuSumW[0]),
+              createHeaderCell('Bidang Pembukuan / Administrasi TU', tuSumW[1], AlignmentType.LEFT),
+              createHeaderCell('Jumlah', tuSumW[2]),
+              createHeaderCell('Rincian Rekapitulasi', tuSumW[3], AlignmentType.LEFT)
+            ]
+          }),
+          new TableRow({
+            cantSplit: true,
+            children: [
+              createBodyCell('1', tuSumW[0], { align: AlignmentType.CENTER, size: 19 }),
+              createBodyCell('Pembukuan Surat Masuk & Keluar', tuSumW[1], { bold: true, size: 19 }),
+              createBodyCell(String(tuMonthlyRecap.suratList.length), tuSumW[2], { align: AlignmentType.CENTER, bold: true, size: 19 }),
+              createBodyCell(`Surat Masuk: ${tuMonthlyRecap.suratMasukCount} · Surat Keluar: ${tuMonthlyRecap.suratKeluarCount}`, tuSumW[3], { size: 19 })
+            ]
+          }),
+          new TableRow({
+            cantSplit: true,
+            children: [
+              createBodyCell('2', tuSumW[0], { align: AlignmentType.CENTER, size: 19 }),
+              createBodyCell('Pencatatan Administrasi Guru (Sertifikasi & PTK)', tuSumW[1], { bold: true, size: 19 }),
+              createBodyCell(String(tuMonthlyRecap.guruList.length), tuSumW[2], { align: AlignmentType.CENTER, bold: true, size: 19 }),
+              createBodyCell(`Lengkap: ${tuMonthlyRecap.guruLengkapCount} · Proses/Kurang: ${tuMonthlyRecap.guruProsesCount}`, tuSumW[3], { size: 19 })
+            ]
+          }),
+          new TableRow({
+            cantSplit: true,
+            children: [
+              createBodyCell('3', tuSumW[0], { align: AlignmentType.CENTER, size: 19 }),
+              createBodyCell('Mutasi Siswa (Masuk & Keluar)', tuSumW[1], { bold: true, size: 19 }),
+              createBodyCell(String(tuMonthlyRecap.mutasiList.length), tuSumW[2], { align: AlignmentType.CENTER, bold: true, size: 19 }),
+              createBodyCell(`Masuk: ${tuMonthlyRecap.mutasiMasukCount} (L:${tuMonthlyRecap.mutasiMasukL}/P:${tuMonthlyRecap.mutasiMasukP}) · Keluar: ${tuMonthlyRecap.mutasiKeluarCount} (L:${tuMonthlyRecap.mutasiKeluarL}/P:${tuMonthlyRecap.mutasiKeluarP})`, tuSumW[3], { size: 19 })
+            ]
+          }),
+          new TableRow({
+            cantSplit: true,
+            children: [
+              createBodyCell('4', tuSumW[0], { align: AlignmentType.CENTER, size: 19 }),
+              createBodyCell('Pencatatan PPDB', tuSumW[1], { bold: true, size: 19 }),
+              createBodyCell(String(tuMonthlyRecap.ppdbTotalCount), tuSumW[2], { align: AlignmentType.CENTER, bold: true, size: 19 }),
+              createBodyCell(`Pendaftar: ${tuMonthlyRecap.ppdbTotalCount} (L:${tuMonthlyRecap.ppdbLaki}/P:${tuMonthlyRecap.ppdbPerempuan}) · Diterima/Terverifikasi: ${tuMonthlyRecap.ppdbDiterimaCount}`, tuSumW[3], { size: 19 })
+            ]
+          })
+        ]
+      })
+    );
+
+    if (tuMonthlyRecap.suratList.length > 0) {
+      docChildren.push(
+        createBodyParagraph(`A. Buku Agenda Surat Masuk & Keluar (${tuMonthlyRecap.suratList.length} Surat)`, { bold: true, size: 22 })
+      );
+      // 6 cols: 400 + 1050 + 1050 + 1350 + 1750 + 2337 = 7937 DXA
+      const suratW = [400, 1050, 1050, 1350, 1750, 2337];
+      docChildren.push(
+        new Table({
+          width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+          borders: tableBordersAll,
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              tableHeader: true,
+              children: [
+                createHeaderCell('No', suratW[0]),
+                createHeaderCell('Tanggal', suratW[1]),
+                createHeaderCell('Jenis / Agenda', suratW[2]),
+                createHeaderCell('Nomor Surat', suratW[3], AlignmentType.LEFT),
+                createHeaderCell('Asal / Tujuan', suratW[4], AlignmentType.LEFT),
+                createHeaderCell('Perihal & Disposisi', suratW[5], AlignmentType.LEFT)
+              ]
+            }),
+            ...tuMonthlyRecap.suratList.map((s, idx) =>
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  createBodyCell(String(idx + 1), suratW[0], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(formatIndonesianDate(s.tanggal), suratW[1], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(`${(s.jenisAgendaSurat || 'masuk') === 'masuk' ? 'Masuk' : 'Keluar'}${s.nomorAgenda ? ` (#${s.nomorAgenda})` : ''}`, suratW[2], { bold: true, size: 18 }),
+                  createBodyCell(s.nomorSurat || '-', suratW[3], { size: 18 }),
+                  createBodyCell(s.asalAtauTujuan || '-', suratW[4], { size: 18 }),
+                  createBodyCell(s.perihal || '-', suratW[5], { bold: true, size: 18, subtext: s.disposisi || undefined })
+                ]
+              })
+            )
+          ]
+        })
+      );
+    }
+
+    if (tuMonthlyRecap.guruList.length > 0) {
+      docChildren.push(
+        createBodyParagraph(`B. Pencatatan Administrasi Guru & Berkas Sertifikasi (${tuMonthlyRecap.guruList.length} Berkas)`, { bold: true, size: 22 })
+      );
+      // 6 cols: 400 + 1050 + 1750 + 1350 + 2150 + 1237 = 7937 DXA
+      const guruW = [400, 1050, 1750, 1350, 2150, 1237];
+      docChildren.push(
+        new Table({
+          width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+          borders: tableBordersAll,
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              tableHeader: true,
+              children: [
+                createHeaderCell('No', guruW[0]),
+                createHeaderCell('Tanggal', guruW[1]),
+                createHeaderCell('Nama Guru / PTK', guruW[2], AlignmentType.LEFT),
+                createHeaderCell('NIP / NUPTK', guruW[3], AlignmentType.LEFT),
+                createHeaderCell('Jenis Berkas & Periode', guruW[4], AlignmentType.LEFT),
+                createHeaderCell('Kelengkapan', guruW[5])
+              ]
+            }),
+            ...tuMonthlyRecap.guruList.map((g, idx) =>
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  createBodyCell(String(idx + 1), guruW[0], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(formatIndonesianDate(g.tanggal), guruW[1], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(g.namaGuru || '-', guruW[2], { bold: true, size: 18 }),
+                  createBodyCell(g.nipGuru || '-', guruW[3], { size: 18 }),
+                  createBodyCell(`${g.jenisBerkasGuru || 'Berkas Sertifikasi'}${g.periodeBerkas ? ` · ${g.periodeBerkas}` : ''}`, guruW[4], { size: 18 }),
+                  createBodyCell(formatGuruStatusLabel(g.statusBerkasGuru), guruW[5], { align: AlignmentType.CENTER, bold: true, size: 18 })
+                ]
+              })
+            )
+          ]
+        })
+      );
+    }
+
+    if (tuMonthlyRecap.mutasiList.length > 0) {
+      docChildren.push(
+        createBodyParagraph(`C. Buku Mutasi Siswa Masuk & Keluar (${tuMonthlyRecap.mutasiList.length} Siswa)`, { bold: true, size: 22 })
+      );
+      // 7 cols: 380 + 980 + 720 + 1800 + 820 + 1650 + 1587 = 7937 DXA
+      const mutW = [380, 980, 720, 1800, 820, 1650, 1587];
+      docChildren.push(
+        new Table({
+          width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+          borders: tableBordersAll,
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              tableHeader: true,
+              children: [
+                createHeaderCell('No', mutW[0]),
+                createHeaderCell('Tanggal', mutW[1]),
+                createHeaderCell('Jenis', mutW[2]),
+                createHeaderCell('Nama Siswa & NISN', mutW[3], AlignmentType.LEFT),
+                createHeaderCell('L/P · Kls', mutW[4]),
+                createHeaderCell('Asal / Tujuan Sekolah', mutW[5], AlignmentType.LEFT),
+                createHeaderCell('No. Surat & Alasan', mutW[6], AlignmentType.LEFT)
+              ]
+            }),
+            ...tuMonthlyRecap.mutasiList.map((m, idx) =>
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  createBodyCell(String(idx + 1), mutW[0], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(formatIndonesianDate(m.tanggal), mutW[1], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell((m.jenisMutasi || 'masuk') === 'masuk' ? 'Masuk' : 'Keluar', mutW[2], { align: AlignmentType.CENTER, bold: true, size: 18 }),
+                  createBodyCell(m.namaSiswa || '-', mutW[3], { bold: true, size: 18, subtext: m.nisNisn || undefined }),
+                  createBodyCell(`${m.jenisKelamin || 'L'} · ${m.kelas || '-'}`, mutW[4], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(m.sekolahAsalTujuan || '-', mutW[5], { size: 18 }),
+                  createBodyCell(`${m.nomorSuratMutasi || '-'}${m.alasanMutasi ? ` · ${m.alasanMutasi}` : ''}`, mutW[6], { size: 18 })
+                ]
+              })
+            )
+          ]
+        })
+      );
+    }
+
+    if (tuMonthlyRecap.ppdbList.length > 0) {
+      docChildren.push(
+        createBodyParagraph(`D. Pencatatan PPDB (${tuMonthlyRecap.ppdbTotalCount} Peserta)`, { bold: true, size: 22 })
+      );
+      // 7 cols: 380 + 980 + 1050 + 1850 + 480 + 1850 + 1347 = 7937 DXA
+      const ppdbW = [380, 980, 1050, 1850, 480, 1850, 1347];
+      docChildren.push(
+        new Table({
+          width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+          borders: tableBordersAll,
+          rows: [
+            new TableRow({
+              cantSplit: true,
+              tableHeader: true,
+              children: [
+                createHeaderCell('No', ppdbW[0]),
+                createHeaderCell('Tanggal', ppdbW[1]),
+                createHeaderCell('No. Daftar', ppdbW[2], AlignmentType.LEFT),
+                createHeaderCell('Calon Siswa & NISN', ppdbW[3], AlignmentType.LEFT),
+                createHeaderCell('L/P', ppdbW[4]),
+                createHeaderCell('Asal Sekolah & Jalur', ppdbW[5], AlignmentType.LEFT),
+                createHeaderCell('Status', ppdbW[6])
+              ]
+            }),
+            ...tuMonthlyRecap.ppdbList.map((p, idx) =>
+              new TableRow({
+                cantSplit: true,
+                children: [
+                  createBodyCell(String(idx + 1), ppdbW[0], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(formatIndonesianDate(p.tanggal), ppdbW[1], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(p.nomorPendaftaran || '-', ppdbW[2], { size: 18 }),
+                  createBodyCell(p.namaCalonSiswa || '-', ppdbW[3], { bold: true, size: 18, subtext: p.nisnNik || undefined }),
+                  createBodyCell(p.jenisKelamin || 'L', ppdbW[4], { align: AlignmentType.CENTER, size: 18 }),
+                  createBodyCell(`${p.asalSekolahPpdb || '-'} (${p.jalurPendaftaran || 'Zonasi'})`, ppdbW[5], { size: 18 }),
+                  createBodyCell(formatPpdbStatusLabel(p.statusPpdb), ppdbW[6], { align: AlignmentType.CENTER, bold: true, size: 18 })
+                ]
+              })
+            )
+          ]
+        })
+      );
+    }
+  }
+
   // 10. DAFTAR SARANA & PRASARANA OPERASIONAL (6 Kolom Persis UI)
-  const sarprasSecNumber = isPerpus ? 'V.' : 'IV.';
+  const sarprasSecNumber = isPerpus || hasTuExtra ? 'V.' : 'IV.';
   docChildren.push(
     createSectionHeader(`${sarprasSecNumber} DAFTAR SARANA & PRASARANA OPERASIONAL (${roleTitle.toUpperCase()})`)
   );

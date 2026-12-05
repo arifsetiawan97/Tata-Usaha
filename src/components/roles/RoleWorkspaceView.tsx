@@ -17,7 +17,11 @@ import {
   Database,
   LayoutDashboard,
   FileSignature,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Mail,
+  GraduationCap,
+  ArrowLeftRight,
+  UserCheck
 } from 'lucide-react';
 import { SkeletonLoader } from '../common/SkeletonLoader';
 
@@ -52,6 +56,9 @@ const BeritaAcaraManager = lazy(() =>
 );
 const SuratResmiManager = lazy(() =>
   import('./SuratResmiManager').then(m => ({ default: m.SuratResmiManager }))
+);
+const TuAdministrationManager = lazy(() =>
+  import('./TuAdministrationManager').then(m => ({ default: m.TuAdministrationManager }))
 );
 
 interface RoleWorkspaceViewProps {
@@ -119,12 +126,33 @@ const ACTIVE_TAB_META: Record<
     title: 'Data Anggota Perpustakaan',
     description: 'Kelola statistik keanggotaan siswa, pendidik, dan tenaga kependidikan.',
     icon: Users
+  },
+  surat_agenda: {
+    title: 'Pembukuan Surat Masuk & Keluar',
+    description: 'Pencatatan agenda surat masuk dan surat keluar yang otomatis terkompilasi ke Laporan Bulanan siap cetak.',
+    icon: Mail
+  },
+  admin_guru: {
+    title: 'Pencatatan Administrasi Guru',
+    description: 'Pendataan berkas sertifikasi (TPG/PPG), kepegawaian PTK, KGB, dan kelengkapan dokumen guru yang otomatis masuk ke Laporan Bulanan.',
+    icon: GraduationCap
+  },
+  mutasi_siswa: {
+    title: 'Buku Mutasi Siswa (Masuk & Keluar)',
+    description: 'Pencatatan siswa masuk dan siswa keluar per periode yang otomatis terlaporkan pada Laporan Bulanan siap cetak.',
+    icon: ArrowLeftRight
+  },
+  ppdb: {
+    title: 'Pencatatan PPDB',
+    description: 'Pendataan calon peserta didik baru per jalur pendaftaran & status berkas yang otomatis tercatat di Laporan Bulanan.',
+    icon: UserCheck
   }
 };
 
 export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOpenPrint }) => {
   const {
     roleSubTabs,
+    setRoleSubTab,
     inventories,
     syncStatus,
     isAdminAuthenticated,
@@ -288,6 +316,17 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
           {currentSubTab === 'anggota' && <LibraryMemberManager />}
 
           {currentSubTab === 'berita_acara' && role === 'TU' && <BeritaAcaraManager />}
+
+          {(currentSubTab === 'surat_agenda' ||
+            currentSubTab === 'admin_guru' ||
+            currentSubTab === 'mutasi_siswa' ||
+            currentSubTab === 'ppdb') &&
+            role === 'TU' && (
+              <TuAdministrationManager
+                activeModule={currentSubTab}
+                onChangeModule={mod => setRoleSubTab('TU', mod)}
+              />
+            )}
 
           {currentSubTab === 'buat_surat' && <SuratResmiManager role={role} />}
         </Suspense>

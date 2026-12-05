@@ -35,7 +35,8 @@ import {
   BackgroundConfig,
   StaffSubmissionItem,
   MigrationReport,
-  OperatorPrintSettings
+  OperatorPrintSettings,
+  TuAdminRecord
 } from '../types';
 import {
   initialSchoolConfig,
@@ -139,6 +140,10 @@ interface AppContextType {
   beritaAcaraHistory: SavedBeritaAcaraRecord[];
   saveBeritaAcaraRecord: (record: SavedBeritaAcaraRecord) => Promise<{ ok: boolean; message?: string }>;
   deleteBeritaAcaraRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
+  tuAdminRecords: TuAdminRecord[];
+  saveTuAdminRecord: (record: Omit<TuAdminRecord, 'id'> & { id?: string }) => Promise<{ ok: boolean; savedRecord?: TuAdminRecord; message?: string }>;
+  deleteTuAdminRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
+  deleteMultipleTuAdminRecords: (ids: string[]) => Promise<boolean>;
   schoolConfig: SchoolConfig;
   effectiveSchoolConfig: SchoolConfig;
   hasCustomLetterhead: boolean;
@@ -442,6 +447,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [annualReports, setAnnualReports] = useState<AnnualReport[]>(initialAnnualReports);
   const [archives, setArchives] = useState<ArchiveDocument[]>(initialArchives);
   const [beritaAcaraHistory, setBeritaAcaraHistory] = useState<SavedBeritaAcaraRecord[]>([]);
+  const [tuAdminRecords, setTuAdminRecords] = useState<TuAdminRecord[]>([]);
   const [schoolConfig, setSchoolConfig] = useState<SchoolConfig>(initialSchoolConfig);
   const [tupoksiDefinitions, setTupoksiDefinitions] = useState<TupoksiDefinitionsMap>(() =>
     JSON.parse(JSON.stringify(OFFICIAL_TUPOKSI_DEFINITIONS))
@@ -578,6 +584,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(serverData.annualReports)) setAnnualReports(serverData.annualReports);
       if (Array.isArray(serverData.archives)) setArchives(serverData.archives);
       if (Array.isArray(serverData.beritaAcaraHistory)) setBeritaAcaraHistory(serverData.beritaAcaraHistory);
+      if (Array.isArray(serverData.tuAdminRecords)) setTuAdminRecords(serverData.tuAdminRecords);
     if (serverData.tupoksiDefinitions) {
       const baseTupoksi: any = {
         ...OFFICIAL_TUPOKSI_DEFINITIONS,
@@ -1846,6 +1853,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, message: res.message || 'Gagal menghapus Riwayat Berita Acara.' };
   };
 
+  // Tata Usaha Central Administration Records (Surat Masuk/Keluar, Adm. Guru, Mutasi Siswa, PPDB)
+  const saveTuAdminRecord = async (
+    record: Omit<TuAdminRecord, 'id'> & { id?: string }
+  ): Promise<{ ok: boolean; savedRecord?: TuAdminRecord; message?: string }> => {
+    const payload: TuAdminRecord = {
+      ...record,
+      role: 'TU',
+      id: record.id || `tuadm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: record.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
+    };
+    const exists = tuAdminRecords.some(r => r.id === payload.id);
+    const res = await persistRecordPermanent(
+      'tuAdminRecords',
+      exists ? 'UPDATE' : 'CREATE',
+      payload,
+      'Administrasi TU'
+    );
+    if (res.ok) {
+      const saved = (res.savedRecord as TuAdminRecord) || payload;
+      setTuAdminRecords(prev => upsertIntoStateList(prev, saved, res.replacedId, true));
+      return {
+        ok: true,
+        savedRecord: saved,
+        message: res.message || 'Catatan administrasi TU berhasil disimpan permanen.'
+      };
+    }
+    return { ok: false, message: res.message || 'Gagal menyimpan catatan administrasi TU.' };
+  };
+
+  const deleteTuAdminRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
+    const res = await performUserOrAdminSoftDelete('tuAdminRecords', id, 'Administrasi TU');
+    if (res.ok) {
+      setTuAdminRecords(prev => prev.filter(r => r.id !== id));
+      return { ok: true, message: res.message };
+    }
+    return { ok: false, message: res.message || 'Gagal menghapus catatan administrasi TU.' };
+  };
+
+  const deleteMultipleTuAdminRecords = async (ids: string[]): Promise<boolean> => {
+    if (!ids || ids.length === 0) return false;
+    const res = await performUserOrAdminBatchSoftDelete('tuAdminRecords', ids, 'Administrasi TU');
+    if (res.ok) {
+      const idSet = new Set(res.deletedIds);
+      setTuAdminRecords(prev => prev.filter(r => !idSet.has(r.id)));
+      return true;
+    }
+    return false;
+  };
+
   // Multi-Tenant Letterhead & Signature (Permanent Auto-Save & Isolated Per User)
   const saveUserLetterhead = (kop: Partial<UserLetterheadConfig> & { logoAplikasiUrl?: string }) => {
     const userKey = getUserIsolationKey(currentUser);
@@ -2378,7 +2436,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       monthlyReports,
       annualReports,
       archives,
-      beritaAcaraHistory
+      beritaAcaraHistory,
+      tuAdminRecords
     };
     const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -3027,6 +3086,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         beritaAcaraHistory,
         saveBeritaAcaraRecord,
         deleteBeritaAcaraRecord,
+        tuAdminRecords,
+        saveTuAdminRecord,
+        deleteTuAdminRecord,
+        deleteMultipleTuAdminRecords,
         schoolConfig,
         effectiveSchoolConfig,
         hasCustomLetterhead,

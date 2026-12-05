@@ -52,6 +52,7 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
     libraryBooks,
     libraryMembers,
     libraryMemberStats,
+    tuAdminRecords,
     currentRole 
   } = useApp();
 
@@ -169,6 +170,7 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
         libraryBooks: doc.role === 'PERPUS' ? libraryBooks : [],
         libraryMembers: doc.role === 'PERPUS' ? libraryMembers : [],
         libraryMemberStats: doc.role === 'PERPUS' ? libraryMemberStats : undefined,
+        tuAdminRecords: doc.role === 'TU' ? tuAdminRecords : [],
         manualDate: doc.reportData?.manualDocDate,
         nomorSurat: doc.nomorSurat
       });

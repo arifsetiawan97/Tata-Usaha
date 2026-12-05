@@ -1,4 +1,4 @@
-import { SchoolConfig, MonthlyReport, AnnualReport, RoleType, TaskLog, InventoryItem, TupoksiDefinitionsMap, LibraryBookItem, LibraryMemberStats, LibraryMemberItem } from '../types';
+import { SchoolConfig, MonthlyReport, AnnualReport, RoleType, TaskLog, InventoryItem, TupoksiDefinitionsMap, LibraryBookItem, LibraryMemberStats, LibraryMemberItem, TuAdminRecord } from '../types';
 import { 
   isTaskInMonth, 
   isTaskInYear, 
@@ -14,6 +14,10 @@ import {
   computeMonthlyBookAdditions,
   computeMonthlyMemberAdditions
 } from './libraryStatsHelper';
+import {
+  computeMonthlyTuAdminRecap,
+  buildTuMonthlyHtmlSections
+} from './tuStatsHelper';
 import { ROLE_OPERATIONAL_SPECS } from '../data/roleOperationalSpecs';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from './formatters';
 
@@ -30,6 +34,7 @@ interface DocumentExportParams {
   libraryBooks?: LibraryBookItem[];
   libraryMembers?: LibraryMemberItem[];
   libraryMemberStats?: LibraryMemberStats;
+  tuAdminRecords?: TuAdminRecord[];
 }
 
 const MONTH_NAMES = [
@@ -56,7 +61,8 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
     monthlyReports = [],
     libraryBooks = [],
     libraryMembers = [],
-    libraryMemberStats
+    libraryMemberStats,
+    tuAdminRecords = []
   } = params;
 
   const isMonthly = reportType === 'monthly';
@@ -195,6 +201,11 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
         ? (monthlyAddBreakdown?.members || [])
         : libraryMembers.filter(m => (m.tanggalBergabung || m.tanggalTerdaftar || '').trim().startsWith(String(targetYear))))
     : [];
+
+  const tuMonthlyRecap = role === 'TU'
+    ? computeMonthlyTuAdminRecap(tuAdminRecords, targetYear, isMonthly ? targetMonth : undefined)
+    : null;
+  const hasTuExtra = Boolean(role === 'TU' && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0);
 
   // Reusable Kop Surat Generator with user-uploaded logos and dynamic divider border
   const getKopBorderCss = (style?: SchoolConfig['kopBorderStyle']) => {
@@ -1258,8 +1269,10 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
         </tbody>
       </table>` : ''}
 
+      ${hasTuExtra && tuMonthlyRecap ? buildTuMonthlyHtmlSections(tuMonthlyRecap, periodString, 'IV.', 'section-title') : ''}
+
       <!-- IV. INVENTARIS SARANA PRASARANA KERJA -->
-      <div class="section-title">${role === 'PERPUS' ? 'V.' : 'IV.'} DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL KERJA</div>
+      <div class="section-title">${role === 'PERPUS' || hasTuExtra ? 'V.' : 'IV.'} DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL KERJA</div>
       <table class="data-table">
         <thead>
           <tr>
@@ -1293,9 +1306,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
         </tbody>
       </table>
 
-      <!-- IV. LAMPIRAN DOKUMENTASI FOTO (JIKA ADA) -->
+      <!-- LAMPIRAN DOKUMENTASI FOTO (JIKA ADA) -->
       ${tasksWithPhotos.length > 0 ? `
-      <div class="section-title">IV. LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN</div>
+      <div class="section-title">${role === 'PERPUS' || hasTuExtra ? 'VI.' : 'V.'} LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN</div>
       <div class="photo-grid">
         ${tasksWithPhotos.slice(0, 4).map((item, idx) => `
           <div class="photo-card">

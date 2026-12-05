@@ -90,6 +90,15 @@ export const BUILTIN_DATABASE_DEFS = [
     capacityLimitBytes: 256 * 1024,
     maxRecords: 1000,
     isBuiltin: true
+  },
+  {
+    code: 'tuAdminRecords',
+    name: 'Pembukuan & Administrasi TU',
+    module: 'Layanan Tata Usaha (TU)',
+    description: 'Pembukuan Surat Masuk & Keluar, Administrasi Guru (Sertifikasi), Mutasi Siswa (Masuk/Keluar), dan Pencatatan PPDB.',
+    capacityLimitBytes: 1024 * 1024,
+    maxRecords: 5000,
+    isBuiltin: true
   }
 ];
 
@@ -445,6 +454,48 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
             name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''),
           classification: record.classification === 'tambahan' ? 'tambahan' : 'pokok',
           createdAt: asTrimmedString(record.createdAt, 30) || new Date().toISOString().slice(0, 10)
+        }
+      };
+    }
+
+    case 'tuAdminRecords': {
+      const validModules = ['surat_agenda', 'admin_guru', 'mutasi_siswa', 'ppdb'];
+      const moduleType = validModules.includes(record.moduleType) ? record.moduleType : 'surat_agenda';
+      const tanggal = asTrimmedString(record.tanggal, 30) || new Date().toISOString().slice(0, 10);
+
+      if (moduleType === 'surat_agenda') {
+        const checkText = asTrimmedString(record.perihal || record.nomorSurat || record.asalAtauTujuan, 300);
+        if (!checkText) {
+          return { valid: false, error: 'Perihal, nomor surat, atau asal/tujuan surat wajib diisi.' };
+        }
+      } else if (moduleType === 'admin_guru') {
+        if (!asTrimmedString(record.namaGuru, 160)) {
+          return { valid: false, error: 'Nama guru / PTK wajib diisi.' };
+        }
+      } else if (moduleType === 'mutasi_siswa') {
+        if (!asTrimmedString(record.namaSiswa, 160)) {
+          return { valid: false, error: 'Nama siswa mutasi wajib diisi.' };
+        }
+      } else if (moduleType === 'ppdb') {
+        if (!asTrimmedString(record.namaCalonSiswa, 160)) {
+          return { valid: false, error: 'Nama calon peserta didik (PPDB) wajib diisi.' };
+        }
+      }
+
+      return {
+        valid: true,
+        record: {
+          ...record,
+          id: isValidIdentifier(record.id)
+            ? record.id
+            : `tuadm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role: 'TU',
+          moduleType,
+          tanggal,
+          keterangan: asTrimmedString(record.keterangan, 500),
+          petugas: asTrimmedString(record.petugas, 160),
+          createdAt: asTrimmedString(record.createdAt, 40) || new Date().toISOString(),
+          updatedAt: new Date().toISOString()
         }
       };
     }

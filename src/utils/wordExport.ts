@@ -16,7 +16,8 @@ import {
   TupoksiDefinitionsMap,
   LibraryBookItem,
   LibraryMemberStats,
-  LibraryMemberItem
+  LibraryMemberItem,
+  TuAdminRecord
 } from '../types';
 import {
   isTaskInMonth,
@@ -33,6 +34,10 @@ import {
   computeMonthlyBookAdditions,
   computeMonthlyMemberAdditions
 } from './libraryStatsHelper';
+import {
+  computeMonthlyTuAdminRecap,
+  buildTuMonthlyHtmlSections
+} from './tuStatsHelper';
 import { ROLE_OPERATIONAL_SPECS } from '../data/roleOperationalSpecs';
 import {
   formatOfficialNameWithDegree,
@@ -58,6 +63,7 @@ export interface WordExportParams {
   libraryBooks?: LibraryBookItem[];
   libraryMembers?: LibraryMemberItem[];
   libraryMemberStats?: LibraryMemberStats;
+  tuAdminRecords?: TuAdminRecord[];
 }
 
 export interface LibraryMemberWordParams {
@@ -347,7 +353,8 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
     monthlyReports = [],
     libraryBooks = [],
     libraryMembers = [],
-    libraryMemberStats
+    libraryMemberStats,
+    tuAdminRecords = []
   } = params;
 
   const isMonthly = reportType === 'monthly';
@@ -455,6 +462,11 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
         libraryMembers
       })
     : null;
+
+  const tuMonthlyRecap = role === 'TU'
+    ? computeMonthlyTuAdminRecap(tuAdminRecords, targetYear, isMonthly ? targetMonth : undefined)
+    : null;
+  const hasTuExtra = Boolean(role === 'TU' && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0);
 
   return `
     <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
@@ -922,9 +934,11 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
           </table>
         ` : ''}
 
+        ${hasTuExtra && tuMonthlyRecap ? buildTuMonthlyHtmlSections(tuMonthlyRecap, periodLabel, 'IV.', 'section-header') : ''}
+
         <!-- DAFTAR SARANA & PRASARANA OPERASIONAL -->
         <div class="section-header">
-          ${isPerpus ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL (${roleTitle.toUpperCase()})
+          ${isPerpus || hasTuExtra ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL (${roleTitle.toUpperCase()})
         </div>
         <table class="data-table">
           <thead>
