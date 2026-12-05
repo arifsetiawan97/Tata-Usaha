@@ -5,6 +5,7 @@ import {
   getTaskClassification, 
   isExternalOrOtherTask,
   formatIndonesianDate,
+  sortTasksByDateAsc,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -115,17 +116,19 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
   const docDate = manualDate || (exportPlace ? `${exportPlace}, ${defaultDateText}` : defaultDateText);
   const noSurat = nomorSurat || `800/${isMonthly ? `LAP-BLN/${monthlyData?.month || 9}` : 'LAP-THN'}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`;
 
-  // Relevant tasks for this report using robust string date parsing
-  const relevantTasks = tasks.filter(t => {
-    if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
-    if (isMonthly && monthlyData) {
-      return isTaskInMonth(t.date, monthlyData.month, monthlyData.year);
-    }
-    if (!isMonthly && annualData) {
-      return isTaskInYear(t.date, annualData.year);
-    }
-    return true;
-  });
+  // Relevant tasks for this report sorted chronologically from day 1 to end of month
+  const relevantTasks = sortTasksByDateAsc(
+    tasks.filter(t => {
+      if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
+      if (isMonthly && monthlyData) {
+        return isTaskInMonth(t.date, monthlyData.month, monthlyData.year);
+      }
+      if (!isMonthly && annualData) {
+        return isTaskInYear(t.date, annualData.year);
+      }
+      return true;
+    })
+  );
 
   const tupoksiTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'pokok');
   const tambahanTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'tambahan');

@@ -8,7 +8,7 @@ import {
   SchoolConfig,
   TaskLog
 } from '../types';
-import { getTaskClassification, isTaskInMonth, isExternalOrOtherTask, formatIndonesianDate } from './taskClassification';
+import { getTaskClassification, isTaskInMonth, isExternalOrOtherTask, formatIndonesianDate, sortTasksByDateAsc } from './taskClassification';
 import {
   computeLibraryMemberRecap,
   computeMonthlyBookAdditions,
@@ -92,8 +92,10 @@ export function calculateAnnualPerformanceSummary(
     const monthName = MONTH_NAMES[m - 1];
     const monthKey = `${year}-${String(m).padStart(2, '0')}`;
 
-    const realMonthTasks = (tasks || []).filter(
-      (t) => t.role && t.role.toUpperCase() === role.toUpperCase() && isTaskInMonth(t.date, m, year)
+    const realMonthTasks = sortTasksByDateAsc(
+      (tasks || []).filter(
+        (t) => t.role && t.role.toUpperCase() === role.toUpperCase() && isTaskInMonth(t.date, m, year)
+      )
     );
 
     const mReport = monthlyReports.find(

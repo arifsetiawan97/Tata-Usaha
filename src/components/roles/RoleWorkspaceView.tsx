@@ -16,7 +16,8 @@ import {
   ScrollText,
   Database,
   LayoutDashboard,
-  FileSignature
+  FileSignature,
+  SlidersHorizontal
 } from 'lucide-react';
 import { SkeletonLoader } from '../common/SkeletonLoader';
 
@@ -126,7 +127,9 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
     roleSubTabs,
     inventories,
     syncStatus,
-    isAdminAuthenticated
+    isAdminAuthenticated,
+    setIsPrintSettingsOpen,
+    printSettings
   } = useApp();
 
   const currentSubTab = roleSubTabs[role] || 'overview';
@@ -175,49 +178,64 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
       {/* ACTIVE PAGE HEADER CARD (Clean & Non-Duplicative with Sidebar)      */}
       {/* =================================================================== */}
       <section className="no-print bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div
-            className={`w-11 h-11 rounded-xl ${roleMeta.iconWrap} flex items-center justify-center shrink-0 shadow-xs`}
-          >
-            <ActiveSectionIcon className="w-5 h-5" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${roleMeta.accentBadge}`}
-              >
-                <RoleIcon className="w-3 h-3" />
-                <span>{roleMeta.title}</span>
-              </span>
-              {isAdminAuthenticated && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
-                    syncStatus === 'saving'
-                      ? 'bg-amber-50 border-amber-200 text-amber-800'
-                      : syncStatus === 'synced'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-rose-50 border-rose-200 text-rose-800'
-                  }`}
-                >
-                  <Database className="w-3 h-3" />
-                  <span>
-                    {syncStatus === 'saving'
-                      ? 'Menyimpan...'
-                      : syncStatus === 'synced'
-                      ? 'Data Tersinkronisasi'
-                      : 'Koneksi Terputus'}
-                  </span>
-                </span>
-              )}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3.5 min-w-0">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className={`w-11 h-11 rounded-xl ${roleMeta.iconWrap} flex items-center justify-center shrink-0 shadow-xs`}
+            >
+              <ActiveSectionIcon className="w-5 h-5" />
             </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${roleMeta.accentBadge}`}
+                >
+                  <RoleIcon className="w-3 h-3" />
+                  <span>{roleMeta.title}</span>
+                </span>
+                {isAdminAuthenticated && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                      syncStatus === 'saving'
+                        ? 'bg-amber-50 border-amber-200 text-amber-800'
+                        : syncStatus === 'synced'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}
+                  >
+                    <Database className="w-3 h-3" />
+                    <span>
+                      {syncStatus === 'saving'
+                        ? 'Menyimpan...'
+                        : syncStatus === 'synced'
+                        ? 'Data Tersinkronisasi'
+                        : 'Koneksi Terputus'}
+                    </span>
+                  </span>
+                )}
+              </div>
 
-            <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-              {activeSection.title}
-            </h1>
-            <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-              {activeSection.description}
-            </p>
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                {activeSection.title}
+              </h1>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
+                {activeSection.description}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="whitespace-nowrap shrink-0 self-start inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+            title="Atur kertas A4/F4, format padat atau per lembar, margin, dan pengesahan"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+            <span>Pengaturan Cetak</span>
+            <span className="font-mono text-[10px] text-slate-500">
+              ({printSettings.paperSize})
+            </span>
+          </button>
         </div>
       </section>
 

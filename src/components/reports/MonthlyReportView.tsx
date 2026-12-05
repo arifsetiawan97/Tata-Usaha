@@ -8,6 +8,7 @@ import {
   isTaskInMonth, 
   isExternalOrOtherTask,
   formatIndonesianDate,
+  sortTasksByDateAsc,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from '../../utils/taskClassification';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
@@ -252,6 +253,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
     tupoksiDefinitions,
     setRoleSubTab,
     lastAddedTaskMonthYear,
+    setIsPrintSettingsOpen,
     setActiveNavTab,
     libraryBooks,
     libraryMembers,
@@ -366,10 +368,12 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
 
   const [taskFilterTab, setTaskFilterTab] = useState<'all' | 'pokok' | 'tambahan'>('all');
 
-  // Tasks in this month for this role (using safe date parsing, or all months if isAllMonthsView)
-  const monthTasks = isAllMonthsView
-    ? allRoleTasks
-    : allRoleTasks.filter(t => isTaskInMonth(t.date, selectedMonth, selectedYear));
+  // Tasks in this month for this role sorted chronologically from day 1 to last day of month
+  const monthTasks = sortTasksByDateAsc(
+    isAllMonthsView
+      ? allRoleTasks
+      : allRoleTasks.filter(t => isTaskInMonth(t.date, selectedMonth, selectedYear))
+  );
 
   // Segregate Tasks into Tugas Pokok (Tupoksi) vs Tugas Tambahan (honoring t.taskType)
   const tupoksiTasks = monthTasks.filter(t => getTaskClassification(effectiveRole, t.category, t.taskType) === 'pokok');
@@ -919,6 +923,17 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>
+          </button>
+
+          {/* Pengaturan Cetak */}
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            title="Buka Pengaturan Cetak (Kertas A4/F4, Padat/Per Lembar, Margin, Kop)"
+          >
+            <Sliders className="w-3.5 h-3.5 text-sky-700" />
+            <span>Pengaturan Cetak</span>
           </button>
 
           {/* Direct Print Document (1-Click) */}

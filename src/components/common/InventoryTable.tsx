@@ -30,7 +30,8 @@ import {
   Printer,
   Bot,
   Calendar,
-  Edit3
+  Edit3,
+  SlidersHorizontal
 } from 'lucide-react';
 
 interface InventoryTableProps {
@@ -46,7 +47,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
   readOnly = false,
   title
 }) => {
-  const { inventories, addInventory, updateInventory, deleteInventory, deleteMultipleInventories, importInventories, currentRole, effectiveSchoolConfig: schoolConfig } = useApp();
+  const { inventories, addInventory, updateInventory, deleteInventory, deleteMultipleInventories, importInventories, currentRole, effectiveSchoolConfig: schoolConfig, setIsPrintSettingsOpen } = useApp();
   const effectiveRole = role || currentRole || 'TU';
   const roleTitle = 
     effectiveRole === 'TU' ? 'Tata Usaha' : 
@@ -408,6 +409,17 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                 <option value="Rusak Ringan">Rusak Ringan</option>
                 <option value="Rusak Berat">Rusak Berat</option>
               </select>
+
+              {/* Pengaturan Cetak */}
+              <button
+                type="button"
+                onClick={() => setIsPrintSettingsOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                title="Buka Pengaturan Cetak (Kertas A4/F4, Margin, Kepadatan)"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-sky-700" />
+                <span>Pengaturan Cetak</span>
+              </button>
 
               {/* Direct Print KIR Button */}
               <button

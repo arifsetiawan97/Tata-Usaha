@@ -25,6 +25,9 @@ const AiAssistantModal = lazy(() =>
 const AdminAccessPanelModal = lazy(() =>
   import('./components/common/AdminAccessPanelModal').then(m => ({ default: m.AdminAccessPanelModal }))
 );
+const PrintSettingsModal = lazy(() =>
+  import('./components/common/PrintSettingsModal').then(m => ({ default: m.PrintSettingsModal }))
+);
 
 const LazyViewFallback = () => <SkeletonLoader variant="workspace" theme="light" />;
 
@@ -234,10 +237,15 @@ function MainLayout() {
 }
 
 function SafeAppShell() {
-  const { setCurrentRole } = useApp();
+  const { setCurrentRole, isPrintSettingsOpen } = useApp();
   return (
     <ErrorBoundary onResetHome={() => setCurrentRole(null)}>
       <MainLayout />
+      {isPrintSettingsOpen && (
+        <Suspense fallback={null}>
+          <PrintSettingsModal />
+        </Suspense>
+      )}
     </ErrorBoundary>
   );
 }

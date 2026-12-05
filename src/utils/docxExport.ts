@@ -31,6 +31,7 @@ import {
   getTaskClassification,
   isExternalOrOtherTask,
   formatIndonesianDate,
+  sortTasksByDateAsc,
   OFFICIAL_TUPOKSI_DEFINITIONS
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -937,13 +938,15 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
 
   const isPerpus = role === 'PERPUS';
 
-  // Strict role isolation
-  const relevantTasks = tasks.filter(t => {
-    if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
-    return isMonthly
-      ? isTaskInMonth(t.date, monthlyData?.month || 9, monthlyData?.year || 2026)
-      : isTaskInYear(t.date, annualData?.year || 2026);
-  });
+  // Strict role isolation & chronological sort (day 1 -> end of month)
+  const relevantTasks = sortTasksByDateAsc(
+    tasks.filter(t => {
+      if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
+      return isMonthly
+        ? isTaskInMonth(t.date, monthlyData?.month || 9, monthlyData?.year || 2026)
+        : isTaskInYear(t.date, annualData?.year || 2026);
+    })
+  );
 
   const roleInventories = inventories.filter(
     inv => inv.role && inv.role.trim().toUpperCase() === role.trim().toUpperCase()

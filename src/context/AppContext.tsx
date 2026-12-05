@@ -34,7 +34,8 @@ import {
   AuditLogEntry,
   BackgroundConfig,
   StaffSubmissionItem,
-  MigrationReport
+  MigrationReport,
+  OperatorPrintSettings
 } from '../types';
 import {
   initialSchoolConfig,
@@ -54,7 +55,8 @@ import {
   isTaskInMonth,
   getTaskClassification,
   OFFICIAL_TUPOKSI_DEFINITIONS,
-  parseTaskMonthYear
+  parseTaskMonthYear,
+  sortTasksByDateAsc
 } from '../utils/taskClassification';
 import {
   DEFAULT_ACCESS_RULES,
@@ -256,6 +258,11 @@ interface AppContextType {
   getServiceBackground: (role: RoleType) => BackgroundConfig | null;
   saveServiceBackground: (role: RoleType, config: BackgroundConfig) => Promise<{ ok: boolean; message: string }>;
   resetServiceBackground: (role: RoleType) => Promise<{ ok: boolean; message: string }>;
+  printSettings: OperatorPrintSettings;
+  updatePrintSettings: (updates: Partial<OperatorPrintSettings>, targetRole?: RoleType) => void;
+  resetPrintSettings: (targetRole?: RoleType) => void;
+  isPrintSettingsOpen: boolean;
+  setIsPrintSettingsOpen: (open: boolean) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -271,7 +278,22 @@ const ROLE_LABELS_MAP: Record<RoleType, string> = {
 const STORAGE_KEYS = {
   TRACKED_USERNAME: 'siops_tracked_username',
   SUBTABS: 'siops_role_subtabs',
-  PINS: 'siops_role_pins'
+  PINS: 'siops_role_pins',
+  PRINT_SETTINGS: 'siops_operator_print_settings'
+};
+
+export const DEFAULT_OPERATOR_PRINT_SETTINGS: OperatorPrintSettings = {
+  paperSize: 'A4',
+  orientation: 'portrait',
+  layoutMode: 'compact',
+  marginPreset: 'full_kertas',
+  density: 'padat',
+  fontScale: 95,
+  showKopSurat: true,
+  showApprovalSheet: true,
+  showSignatures: true,
+  showStamp: true,
+  repeatKopOnAttachments: false
 };
 
 const EMPTY_ROLE_COUNTS: Record<RoleType, number> = {
@@ -1175,7 +1197,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     existingList: MonthlyReport[],
     forceFresh: boolean = false
   ): MonthlyReport => {
-    const roleTasks = allTasks.filter(t => t.role === role && isTaskInMonth(t.date, month, year));
+    const roleTasks = sortTasksByDateAsc(allTasks.filter(t => t.role === role && isTaskInMonth(t.date, month, year)));
     const completed = roleTasks.filter(t => t.status === 'selesai');
     const tupoksiTasks = roleTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'pokok');
     const tambahanTasks = roleTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'tambahan');
@@ -2593,6 +2615,130 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, message: errMsg };
   };
 
+  // =========================================================================
+  // PENGATURAN CETAK TERPADU UNTUK SEMUA LAYANAN OPERATOR
+  // =========================================================================
+  const [isPrintSettingsOpen, setIsPrintSettingsOpen] = useState<boolean>(false);
+  const [printSettingsMap, setPrintSettingsMap] = useState<Record<string, OperatorPrintSettings>>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.PRINT_SETTINGS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return {};
+  });
+
+  const activePrintStorageKey = useMemo(() => {
+    const userKey = getUserIsolationKey(currentUser) || (isAdminAuthenticated ? 'admin-root' : 'guest');
+    const roleKey = currentRole || 'TU';
+    return `${userKey}:${roleKey}`;
+  }, [currentUser, isAdminAuthenticated, currentRole]);
+
+  const printSettings = useMemo<OperatorPrintSettings>(() => {
+    const stored = printSettingsMap[activePrintStorageKey];
+    if (!stored) return DEFAULT_OPERATOR_PRINT_SETTINGS;
+    return {
+      ...DEFAULT_OPERATOR_PRINT_SETTINGS,
+      ...stored
+    };
+  }, [printSettingsMap, activePrintStorageKey]);
+
+  const updatePrintSettings = useCallback(
+    (updates: Partial<OperatorPrintSettings>, targetRole?: RoleType) => {
+      const userKey = getUserIsolationKey(currentUser) || (isAdminAuthenticated ? 'admin-root' : 'guest');
+      const roleKey = targetRole || currentRole || 'TU';
+      const storageKey = `${userKey}:${roleKey}`;
+      setPrintSettingsMap(prev => {
+        const current = prev[storageKey]
+          ? { ...DEFAULT_OPERATOR_PRINT_SETTINGS, ...prev[storageKey] }
+          : DEFAULT_OPERATOR_PRINT_SETTINGS;
+        const merged: OperatorPrintSettings = {
+          ...current,
+          ...updates,
+          updatedAt: new Date().toISOString()
+        };
+        const nextMap = { ...prev, [storageKey]: merged };
+        try {
+          localStorage.setItem(STORAGE_KEYS.PRINT_SETTINGS, JSON.stringify(nextMap));
+        } catch {
+          // Ignore quota error
+        }
+        return nextMap;
+      });
+    },
+    [currentUser, isAdminAuthenticated, currentRole]
+  );
+
+  const resetPrintSettings = useCallback(
+    (targetRole?: RoleType) => {
+      const userKey = getUserIsolationKey(currentUser) || (isAdminAuthenticated ? 'admin-root' : 'guest');
+      const roleKey = targetRole || currentRole || 'TU';
+      const storageKey = `${userKey}:${roleKey}`;
+      setPrintSettingsMap(prev => {
+        const nextMap = {
+          ...prev,
+          [storageKey]: { ...DEFAULT_OPERATOR_PRINT_SETTINGS, updatedAt: new Date().toISOString() }
+        };
+        try {
+          localStorage.setItem(STORAGE_KEYS.PRINT_SETTINGS, JSON.stringify(nextMap));
+        } catch {
+          // Ignore quota error
+        }
+        return nextMap;
+      });
+    },
+    [currentUser, isAdminAuthenticated, currentRole]
+  );
+
+  // Sync @page & print density dynamically across all operator services
+  useEffect(() => {
+    const styleId = 'siops-dynamic-print-style';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+
+    const pageSizeCss =
+      printSettings.paperSize === 'F4'
+        ? printSettings.orientation === 'landscape'
+          ? '330mm 215mm'
+          : '215mm 330mm'
+        : printSettings.orientation === 'landscape'
+        ? 'A4 landscape'
+        : 'A4 portrait';
+
+    const pageMarginCss =
+      printSettings.marginPreset === 'full_kertas'
+        ? '6mm 8mm 7mm 8mm'
+        : '10mm 12mm 10mm 12mm';
+
+    const basePt = Number((9.5 * ((printSettings.fontScale || 95) / 100)).toFixed(2));
+    const tableCellPad = printSettings.density === 'padat' ? '2px 4px' : '4px 6px';
+    const lineHeightCss = printSettings.density === 'padat' ? '1.22' : '1.32';
+
+    styleEl.textContent = `
+      @media print {
+        @page {
+          size: ${pageSizeCss};
+          margin: ${pageMarginCss};
+        }
+        html, body {
+          font-size: ${basePt}pt !important;
+          line-height: ${lineHeightCss} !important;
+        }
+        .print-page td, .print-page th {
+          padding: ${tableCellPad} !important;
+        }
+      }
+    `;
+  }, [printSettings]);
+
   const requestPasswordReset = async (payload: { username: string; note?: string }): Promise<AuthActionResult> => {
     const res = await storageService.authRequestReset(payload);
     if (!res.ok) {
@@ -2967,7 +3113,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userServiceBackgrounds,
         getServiceBackground,
         saveServiceBackground,
-        resetServiceBackground
+        resetServiceBackground,
+        printSettings,
+        updatePrintSettings,
+        resetPrintSettings,
+        isPrintSettingsOpen,
+        setIsPrintSettingsOpen
       }}
     >
       {children}

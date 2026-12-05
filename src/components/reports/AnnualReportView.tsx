@@ -119,7 +119,8 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
     tupoksiDefinitions,
     libraryBooks,
     libraryMembers,
-    libraryMemberStats
+    libraryMemberStats,
+    setIsPrintSettingsOpen
   } = useApp();
   const activeSchoolConfig = effectiveSchoolConfig || schoolConfig;
 
@@ -798,6 +799,17 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
           >
             <Save className="w-3.5 h-3.5" />
             <span>Simpan</span>
+          </button>
+
+          {/* Pengaturan Cetak */}
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            title="Buka Pengaturan Cetak (Kertas A4/F4, Padat/Per Lembar, Margin, Kop)"
+          >
+            <Sliders className="w-3.5 h-3.5 text-sky-700" />
+            <span>Pengaturan Cetak</span>
           </button>
 
           {/* Direct Print Document (1-Click) */}

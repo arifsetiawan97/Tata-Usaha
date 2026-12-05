@@ -24,6 +24,7 @@ import {
   getTaskClassification,
   isExternalOrOtherTask,
   formatIndonesianDate,
+  sortTasksByDateAsc,
   OFFICIAL_TUPOKSI_DEFINITIONS
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
@@ -385,11 +386,13 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
     ? `${placeName}, ${new Date(targetYear, targetMonth, 0).getDate()} ${MONTH_NAMES[targetMonth - 1]} ${targetYear}`
     : `${placeName}, 31 Desember ${targetYear}`;
 
-  // Filter Tasks Strictly for this Role
-  const relevantTasks = tasks.filter(t => {
-    if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
-    return isMonthly ? isTaskInMonth(t.date, targetMonth, targetYear) : isTaskInYear(t.date, targetYear);
-  });
+  // Filter Tasks Strictly for this Role & sort chronologically (day 1 -> end of month)
+  const relevantTasks = sortTasksByDateAsc(
+    tasks.filter(t => {
+      if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
+      return isMonthly ? isTaskInMonth(t.date, targetMonth, targetYear) : isTaskInYear(t.date, targetYear);
+    })
+  );
 
   // Filter Inventories Strictly for this Role
   const roleInventories = inventories.filter(inv => inv.role && inv.role.trim().toUpperCase() === role.trim().toUpperCase());

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useApp } from '../../context/AppContext';
 import { SchoolConfig, RoleType } from '../../types';
 import { initialSchoolConfig } from '../../data/initialData';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
@@ -34,6 +35,8 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
   className = "",
   isPrintVersion = false
 }) => {
+  const { printSettings } = useApp();
+  const showSignatures = printSettings?.showSignatures ?? true;
   const [isEditingDate, setIsEditingDate] = useState(false);
   const [tempDate, setTempDate] = useState(manualDate);
 
@@ -386,7 +389,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
       )}
 
       {/* LAYOUT LEMBAR PENGESAHAN DOKUMEN RESMI (TERTINGGI -> TERENDAH) */}
-      {layoutMode === '2_col' && (
+      {showSignatures && layoutMode === '2_col' && (
         <div
           className="grid grid-cols-2 gap-4 sm:gap-8 pt-2 relative items-start break-inside-avoid print:grid-cols-2"
           style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
@@ -396,7 +399,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
         </div>
       )}
 
-      {layoutMode === '2_col_wakasek' && (
+      {showSignatures && layoutMode === '2_col_wakasek' && (
         <div
           className="grid grid-cols-2 gap-4 sm:gap-8 pt-2 relative items-start break-inside-avoid print:grid-cols-2"
           style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
@@ -406,7 +409,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
         </div>
       )}
 
-      {layoutMode === '3_col_wakasek' && (
+      {showSignatures && layoutMode === '3_col_wakasek' && (
         <div
           className="grid grid-cols-3 gap-3 pt-2 relative items-start break-inside-avoid print:grid-cols-3"
           style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
@@ -417,7 +420,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
         </div>
       )}
 
-      {layoutMode === '3_col' && (
+      {showSignatures && layoutMode === '3_col' && (
         <div
           className="grid grid-cols-3 gap-3 pt-2 relative items-start break-inside-avoid print:grid-cols-3"
           style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
@@ -428,7 +431,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
         </div>
       )}
 
-      {layoutMode === '4_col_hierarchy' && (
+      {showSignatures && layoutMode === '4_col_hierarchy' && (
         <div className="space-y-5 pt-2">
           <div
             className="grid grid-cols-2 gap-4 sm:gap-8 relative items-start break-inside-avoid print:grid-cols-2"

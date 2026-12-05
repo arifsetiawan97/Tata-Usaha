@@ -2,8 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { KopSurat } from '../common/KopSurat';
 import { OfficialApprovalSheet } from '../common/OfficialApprovalSheet';
-import { InventoryTable } from '../common/InventoryTable';
-import { MonthlyReport, AnnualReport, RoleType } from '../../types';
+import { MonthlyReport, AnnualReport, RoleType, TaskLog } from '../../types';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
@@ -14,6 +13,7 @@ import {
   getTaskClassification, 
   isExternalOrOtherTask,
   formatIndonesianDate,
+  sortTasksByDateAsc,
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from '../../utils/taskClassification';
 import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformanceHelper';
@@ -73,7 +73,10 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
     tupoksiDefinitions,
     libraryBooks,
     libraryMembers,
-    libraryMemberStats
+    libraryMemberStats,
+    printSettings,
+    updatePrintSettings,
+    setIsPrintSettingsOpen
   } = useApp();
   const printableRef = useRef<HTMLDivElement>(null);
 
@@ -142,20 +145,25 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
   const [downloadSuccess, setDownloadSuccess] = useState<string | null>(null);
   const [archivedSuccess, setArchivedSuccess] = useState<string | null>(null);
   const [mobileFitScale, setMobileFitScale] = useState(false);
-  const [printLayoutMode, setPrintLayoutMode] = useState<'compact' | 'segmented'>('compact');
+  const printLayoutMode = printSettings.layoutMode;
+  const setPrintLayoutMode = (mode: 'compact' | 'segmented') =>
+    updatePrintSettings({ layoutMode: mode });
   const [isGeneratingDocx, setIsGeneratingDocx] = useState(false);
 
-  // Relevant tasks for this report using robust string date parsing
-  const relevantTasks = tasks.filter(t => {
-    if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
-    if (isMonthly && monthlyData) {
-      return isTaskInMonth(t.date, monthlyData.month, monthlyData.year);
-    }
-    if (!isMonthly && annualData) {
-      return isTaskInYear(t.date, annualData.year);
-    }
-    return true;
-  });
+  // Relevant tasks for this report sorted chronologically (Tanggal 1 s.d. akhir bulan)
+  const relevantTasks = useMemo(() => {
+    const filtered = tasks.filter(t => {
+      if (!t.role || t.role.trim().toUpperCase() !== role.trim().toUpperCase()) return false;
+      if (isMonthly && monthlyData) {
+        return isTaskInMonth(t.date, monthlyData.month, monthlyData.year);
+      }
+      if (!isMonthly && annualData) {
+        return isTaskInYear(t.date, annualData.year);
+      }
+      return true;
+    });
+    return sortTasksByDateAsc(filtered);
+  }, [tasks, role, isMonthly, monthlyData, annualData]);
 
   const tupoksiTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'pokok');
   const tambahanTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'tambahan');
@@ -669,6 +677,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
             />
           </div>
 
+          {/* PENGATURAN CETAK */}
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-lg transition-colors border border-slate-600 cursor-pointer whitespace-nowrap"
+            title="Atur kertas A4/F4, orientasi, margin, kepadatan baris & kop surat"
+          >
+            <Settings2 className="w-3.5 h-3.5 text-amber-300" />
+            <span>Pengaturan Cetak ({printSettings.paperSize})</span>
+          </button>
+
           {/* CETAK LANGSUNG (PRINT) */}
           <button
             type="button"
@@ -676,7 +695,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
             className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-black bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white rounded-lg transition-all shadow-md cursor-pointer ring-2 ring-emerald-400/40"
             title="Cetak langsung dokumen resmi sekarang (Ctrl + P)"
           >
-            <Printer className="w-4 h-4 text-emerald-100 animate-pulse" />
+            <Printer className="w-4 h-4 text-emerald-100" />
             <span>Cetak Langsung (Ctrl + P)</span>
           </button>
 
@@ -807,48 +826,183 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
               <span>Per Lembar Terpisah</span>
             </button>
           </div>
-          <span className="text-[11px] text-slate-500 hidden md:inline">
-            {printLayoutMode === 'compact'
-              ? '✨ Seluruh tugas & sarpras mengalir rapi mengisi halaman pertama & kedua secara penuh tanpa kekosongan kertas.'
-              : 'Format lembar terpisah per bab.'}
-          </span>
-        </div>
+              <span className="text-[11px] text-slate-600 hidden md:inline">
+                {printLayoutMode === 'compact'
+                  ? 'Mengalir rapat dari atas ke bawah mengisi penuh kertas tanpa halaman kosong.'
+                  : 'Setiap lembar dipaginasi penuh kertas tanpa ruang kosong maupun lembar sisa.'}
+              </span>
+            </div>
 
-        <button
-          type="button"
-          onClick={() => setMobileFitScale(!mobileFitScale)}
-          className="flex items-center gap-1 font-bold text-amber-900 bg-amber-200/80 hover:bg-amber-300/80 px-2.5 py-1 rounded text-[11px] cursor-pointer transition-colors"
-        >
-          {mobileFitScale ? <Monitor className="w-3.5 h-3.5" /> : <Smartphone className="w-3.5 h-3.5" />}
-          <span>{mobileFitScale ? 'Ukuran A4 Asli' : 'Paskan Layar'}</span>
-        </button>
-      </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsPrintSettingsOpen(true)}
+                className="flex items-center gap-1 font-bold text-slate-800 bg-white hover:bg-slate-200/70 border border-slate-300 px-2.5 py-1 rounded text-[11px] cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-sky-700" />
+                <span>{printSettings.paperSize} · {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFitScale(!mobileFitScale)}
+                className="flex items-center gap-1 font-bold text-amber-900 bg-amber-200/80 hover:bg-amber-300/80 px-2.5 py-1 rounded text-[11px] cursor-pointer transition-colors whitespace-nowrap"
+              >
+                {mobileFitScale ? <Monitor className="w-3.5 h-3.5" /> : <Smartphone className="w-3.5 h-3.5" />}
+                <span>{mobileFitScale ? `Ukuran ${printSettings.paperSize} Asli` : 'Paskan Layar'}</span>
+              </button>
+            </div>
+          </div>
 
       {/* PRINTABLE OFFICIAL DOCUMENT CONTAINER (A4 CALIBRATED PAGES) */}
       <div className="overflow-x-auto pb-10 print:overflow-visible print:pb-0 print:m-0 print:p-0">
         <div ref={printableRef} className="space-y-8 max-w-[850px] mx-auto print:space-y-0 print:max-w-none print:w-full print:m-0 print:p-0 print-page-container">
           {(() => {
-            // Lembar 1 task capacity:
-            // For monthly report: 5-6 tasks on page 1, remaining chunked to subsequent pages
-            // For annual report: only display the monthly performance recap table on Lembar 1 (NO subsequent daily task sheets)
             const isAnnual = !isMonthly;
-            const page1Limit = isPerpus ? 5 : 6;
-            const tasksPage1 = relevantTasks.slice(0, page1Limit);
-            const remainingTasks = isAnnual ? [] : relevantTasks.slice(page1Limit);
-            const tasksPerPageSubsequent = 12;
-            const subsequentTaskChunks: typeof relevantTasks[] = [];
-            if (!isAnnual) {
-              for (let i = 0; i < remainingTasks.length; i += tasksPerPageSubsequent) {
-                subsequentTaskChunks.push(remainingTasks.slice(i, i + tasksPerPageSubsequent));
-              }
-            }
-            const roleInventories = inventories.filter(inv => inv.role && inv.role.trim().toUpperCase() === role.trim().toUpperCase());
+            const roleInventories = inventories.filter(
+              inv => inv.role && inv.role.trim().toUpperCase() === role.trim().toUpperCase()
+            );
             const tasksWithPhotos = relevantTasks.filter(t => !!t.photoUrl);
-            const totalPages = 1 + subsequentTaskChunks.length + 1 + 1; // Lembar 1 + N Task Sheets + Lampiran Sarpras & Foto + Lembar Pengesahan
+
+            // Calibration multiplier derived from active printSettings
+            const paperFactor = printSettings.paperSize === 'F4' ? 1.16 : 1.0;
+            const orientFactor = printSettings.orientation === 'landscape' ? 0.78 : 1.0;
+            const marginFactor = printSettings.marginPreset === 'full_kertas' ? 1.06 : 0.96;
+            const densityFactor = printSettings.density === 'padat' ? 1.14 : 0.95;
+            const fontFactor = 95 / (printSettings.fontScale || 95);
+            const capMultiplier = paperFactor * orientFactor * marginFactor * densityFactor * fontFactor;
+
+            // Row-weight estimator so dense descriptions take realistic vertical room
+            const estimateTaskWeight = (t: TaskLog): number => {
+              const isExt = isExternalOrOtherTask(t.category);
+              let w = 1.0;
+              if (t.jenisSurat || t.penerimaSurat) w += 0.45;
+              if (t.petugas) w += 0.35;
+              if (!isExt && t.description) {
+                w += Math.min(2.2, Math.ceil(t.description.length / 68) * 0.42);
+              }
+              if (t.notes) {
+                w += Math.min(1.2, Math.ceil(t.notes.length / 72) * 0.35);
+              }
+              return w;
+            };
+
+            const packTasksByBudget = (
+              list: TaskLog[],
+              budget: number,
+              startOffset: number
+            ): { chunks: Array<{ items: TaskLog[]; startIndex: number }> } => {
+              const chunks: Array<{ items: TaskLog[]; startIndex: number }> = [];
+              let current: TaskLog[] = [];
+              let currentStart = startOffset;
+              let usedWeight = 0;
+
+              list.forEach((task, idx) => {
+                const w = estimateTaskWeight(task);
+                if (current.length > 0 && usedWeight + w > budget) {
+                  chunks.push({ items: current, startIndex: currentStart });
+                  current = [task];
+                  currentStart = startOffset + idx;
+                  usedWeight = w;
+                } else {
+                  current.push(task);
+                  usedWeight += w;
+                }
+              });
+
+              if (current.length > 0) {
+                chunks.push({ items: current, startIndex: currentStart });
+              }
+              return { chunks };
+            };
+
+            // Estimate Lembar 1 remaining height so Sheet 1 fills cleanly without overflowing or underfilling
+            const fullSheetUnits = 24.5 * capMultiplier;
+            const summaryLen = (reportData.summary || '').length;
+            const achCount = isMonthly
+              ? monthlyData?.achievements?.length || 0
+              : annualData?.annualMilestones?.length || 0;
+            const obsCount = isMonthly
+              ? Math.max(monthlyData?.obstacles?.length || 0, monthlyData?.solutions?.length || 0)
+              : (annualData?.obstacles?.length || 0) + (annualData?.strategicRecommendations?.length || 0);
+            const tupoksiRowsEst = Math.max(roleTupoksiList.length, roleTambahanList.length);
+            const introUnits =
+              (printSettings.showKopSurat ? 3.5 : 0.4) +
+              2.1 + // Heading
+              2.2 + // Identitas table
+              1.1 +
+              Math.ceil(summaryLen / 95) * 0.48 +
+              0.9 +
+              achCount * 0.62 +
+              0.8 +
+              obsCount * 0.55 +
+              1.4 +
+              tupoksiRowsEst * 0.52 +
+              1.6 +
+              printKpis.length * 0.78 +
+              (isPerpus ? 2.4 + (monthlyNewMembers.length > 0 ? 1.2 + monthlyNewMembers.length * 0.55 : 0.8) : 0);
+
+            const remUnitsPage1 = fullSheetUnits - introUnits;
+
+            let tasksPage1: TaskLog[] = [];
+            let remainingTasks: TaskLog[] = [];
+            if (!isAnnual) {
+              if (remUnitsPage1 >= 3.2 && relevantTasks.length > 0) {
+                let acc = 0;
+                for (let i = 0; i < relevantTasks.length; i++) {
+                  const w = estimateTaskWeight(relevantTasks[i]);
+                  if (tasksPage1.length > 0 && acc + w > remUnitsPage1) {
+                    break;
+                  }
+                  tasksPage1.push(relevantTasks[i]);
+                  acc += w;
+                }
+              }
+              remainingTasks = relevantTasks.slice(tasksPage1.length);
+            }
+
+            const showFullKopOnCont =
+              printSettings.showKopSurat && printSettings.repeatKopOnAttachments;
+            const subsequentBudget = (showFullKopOnCont ? 19.2 : 23.2) * capMultiplier;
+            const { chunks: subsequentTaskChunks } = isAnnual
+              ? { chunks: [] }
+              : packTasksByBudget(remainingTasks, subsequentBudget, tasksPage1.length);
+
+            // Chunk roleInventories so large inventory lists fill pages without overflowing
+            const invPerSheet = Math.max(12, Math.round(18 * capMultiplier));
+            const inventoryChunks: Array<{ items: typeof roleInventories; startIndex: number }> = [];
+            for (let i = 0; i < roleInventories.length; i += invPerSheet) {
+              inventoryChunks.push({
+                items: roleInventories.slice(i, i + invPerSheet),
+                startIndex: i
+              });
+            }
+
+            const hasPerpusExtraContent =
+              isPerpus && (isAnnual || monthlyNewBooks.length > 0);
+            const hasLampiranSarprasOrPerpusOrPhotos =
+              hasPerpusExtraContent ||
+              roleInventories.length > 0 ||
+              tasksWithPhotos.length > 0;
+
+            const segmentedLampiranSheetsCount = hasLampiranSarprasOrPerpusOrPhotos
+              ? Math.max(1, inventoryChunks.length)
+              : 0;
+            const totalPages =
+              1 +
+              subsequentTaskChunks.length +
+              segmentedLampiranSheetsCount +
+              (printSettings.showApprovalSheet ? 1 : 0);
+
+            const sheetHeightClass =
+              printSettings.paperSize === 'F4'
+                ? 'sm:min-h-[940px] print:min-h-0 print:h-auto'
+                : 'sm:min-h-[840px] print:min-h-0 print:h-auto';
+
+            const paperWidthClass =
+              printSettings.orientation === 'landscape' ? 'max-w-[1060px]' : '';
 
             // ========================================================
-            // MODE 1: FORMAT CETAK LANGSUNG: PADAT & TERISI PENUH (SEAMLESS CONTINUOUS)
-            // Mengisi halaman 1, 2, dst secara penuh tanpa kekosongan dan tanpa split paksa
+            // MODE 1: FORMAT CETAK LANGSUNG: PADAT & TERISI PENUH
             // ========================================================
             if (printLayoutMode === 'compact') {
               return (
@@ -856,36 +1010,39 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                   <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
                     <span className="flex items-center gap-1.5 text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
                       <FileText className="w-3.5 h-3.5" />
-                      <span>Format Cetak Langsung: Padat & Terisi Penuh (Tanpa Halaman Kosong / Hemat Kertas)</span>
+                      <span>
+                        Format Cetak Langsung: Padat &amp; Terisi Penuh ({printSettings.paperSize} ·{' '}
+                        {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'})
+                      </span>
                     </span>
-                    <span className="text-[11px] text-slate-400">Standar Resmi Dinas Pendidikan</span>
+                    <span className="text-[11px] text-slate-500">Tanpa Halaman Kosong</span>
                   </div>
 
-                  <div 
-                    className={`print-page print-continuous bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-8 text-slate-900 leading-normal print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none w-full ${
+                  <div
+                    className={`print-page print-continuous bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-8 text-slate-900 leading-normal print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none w-full ${paperWidthClass} ${
                       mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
                     }`}
                     style={{ boxSizing: 'border-box' }}
                   >
                     {/* KOP SURAT RESMI 3 KOLOM */}
-                    <KopSurat config={schoolConfig} isPrintVersion={true} />
+                    {printSettings.showKopSurat && (
+                      <KopSurat config={schoolConfig} isPrintVersion={true} />
+                    )}
 
                     {/* DOKUMEN HEADING */}
                     <div className="text-center my-2.5 break-inside-avoid">
                       <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wide text-slate-950">
-                        {isMonthly 
-                          ? `LAPORAN BULANAN KINERJA OPERATOR LAYANAN OPERASIONAL`
-                          : `LAPORAN TAHUNAN KINERJA OPERATOR LAYANAN OPERASIONAL`
-                        }
+                        {isMonthly
+                          ? 'LAPORAN BULANAN KINERJA OPERATOR LAYANAN OPERASIONAL'
+                          : 'LAPORAN TAHUNAN KINERJA OPERATOR LAYANAN OPERASIONAL'}
                       </h2>
                       <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800 mt-0.5">
                         BIDANG: {roleTitle.toUpperCase()}
                       </h3>
                       <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                        {isMonthly 
+                        {isMonthly
                           ? `Periode: Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}`
-                          : `Tahun Anggaran: ${annualData?.year || 2026}`
-                        }
+                          : `Tahun Anggaran: ${annualData?.year || 2026}`}
                       </p>
                       <div className="flex items-center justify-center gap-2 mt-1">
                         <p className="text-[11px] font-mono text-slate-700">
@@ -935,9 +1092,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                     </div>
 
                     {/* RINGKASAN EKSEKUTIF KINERJA */}
-                    <div className="my-2 text-xs break-inside-avoid">
-                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black">
-                        I. RINGKASAN EKSEKUTIF KINERJA & CAPAIAN TARGET OPERASIONAL ({roleTitle.toUpperCase()})
+                    <div className="my-2 text-xs">
+                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black break-inside-avoid">
+                        I. RINGKASAN EKSEKUTIF KINERJA &amp; CAPAIAN TARGET OPERASIONAL ({roleTitle.toUpperCase()})
                       </h4>
                       <p className="text-justify leading-relaxed text-slate-800 indent-6">
                         {reportData.summary}
@@ -949,15 +1106,17 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           Rincian Capaian Indikator Kinerja yang Terlaksana ({roleTitle}):
                         </p>
                         <ol className="list-decimal pl-5 space-y-1 text-slate-800">
-                          {isMonthly ? (
-                            monthlyData?.achievements.map((item, idx) => (
-                              <li key={idx} className="leading-snug">{item}</li>
-                            ))
-                          ) : (
-                            annualData?.annualMilestones.map((item, idx) => (
-                              <li key={idx} className="leading-snug">{item}</li>
-                            ))
-                          )}
+                          {isMonthly
+                            ? monthlyData?.achievements.map((item, idx) => (
+                                <li key={idx} className="leading-snug">
+                                  {item}
+                                </li>
+                              ))
+                            : annualData?.annualMilestones.map((item, idx) => (
+                                <li key={idx} className="leading-snug">
+                                  {item}
+                                </li>
+                              ))}
                         </ol>
                       </div>
 
@@ -973,7 +1132,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             </ul>
                           </div>
                           <div>
-                            <p className="font-semibold text-slate-900 mb-1">Solusi & Upaya Pemecahan Masalah:</p>
+                            <p className="font-semibold text-slate-900 mb-1">Solusi &amp; Upaya Pemecahan Masalah:</p>
                             <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                               {monthlyData.solutions.map((sol, idx) => (
                                 <li key={idx}>{sol}</li>
@@ -988,7 +1147,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           {annualData.obstacles && annualData.obstacles.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                               <div>
-                                <p className="font-semibold text-slate-900 mb-1">Evaluasi Kendala / Hambatan Lapangan Terakumulasi:</p>
+                                <p className="font-semibold text-slate-900 mb-1">
+                                  Evaluasi Kendala / Hambatan Lapangan Terakumulasi:
+                                </p>
                                 <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                                   {annualData.obstacles.map((obs, idx) => (
                                     <li key={idx}>{obs}</li>
@@ -996,7 +1157,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 </ul>
                               </div>
                               <div>
-                                <p className="font-semibold text-slate-900 mb-1">Solusi & Mitigasi Kendala:</p>
+                                <p className="font-semibold text-slate-900 mb-1">Solusi &amp; Mitigasi Kendala:</p>
                                 <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                                   {(annualData.solutions || []).map((sol, idx) => (
                                     <li key={idx}>{sol}</li>
@@ -1006,7 +1167,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             </div>
                           )}
                           <div>
-                            <p className="font-semibold text-slate-900 mb-1">Rekomendasi Rencana Strategis & Kebutuhan Operasional:</p>
+                            <p className="font-semibold text-slate-900 mb-1">
+                              Rekomendasi Rencana Strategis &amp; Kebutuhan Operasional:
+                            </p>
                             <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                               {annualData.strategicRecommendations.map((rec, idx) => (
                                 <li key={idx}>{rec}</li>
@@ -1018,30 +1181,38 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                     </div>
 
                     {/* STANDAR TUPOKSI DAN TUGAS TAMBAHAN */}
-                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black">
+                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black break-inside-avoid">
                         II. STANDAR TUGAS POKOK (TUPOKSI) DAN TUGAS TAMBAHAN LAYANAN OPERASIONAL
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
                           <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
                             <span>A. Tugas Pokok (Tupoksi Standar):</span>
-                            <span className="font-mono text-[9.5px] text-blue-800 font-bold">({tupoksiCompleted.length}/{tupoksiTasks.length} Tuntas)</span>
+                            <span className="font-mono text-[9.5px] text-blue-800 font-bold">
+                              ({tupoksiCompleted.length}/{tupoksiTasks.length} Tuntas)
+                            </span>
                           </p>
                           <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
                             {roleTupoksiList.map((item, idx) => (
-                              <li key={idx} className="leading-tight">{item}</li>
+                              <li key={idx} className="leading-tight">
+                                {item}
+                              </li>
                             ))}
                           </ul>
                         </div>
                         <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
                           <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
-                            <span>B. Tugas Tambahan & Insidental:</span>
-                            <span className="font-mono text-[9.5px] text-amber-800 font-bold">({tambahanCompleted.length}/{tambahanTasks.length} Tuntas)</span>
+                            <span>B. Tugas Tambahan &amp; Insidental:</span>
+                            <span className="font-mono text-[9.5px] text-amber-800 font-bold">
+                              ({tambahanCompleted.length}/{tambahanTasks.length} Tuntas)
+                            </span>
                           </p>
                           <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
                             {roleTambahanList.map((item, idx) => (
-                              <li key={idx} className="leading-tight">{item}</li>
+                              <li key={idx} className="leading-tight">
+                                {item}
+                              </li>
                             ))}
                           </ul>
                         </div>
@@ -1049,14 +1220,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                     </div>
 
                     {/* MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}
-                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                      <div className="flex justify-between items-center mb-1">
+                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                      <div className="flex justify-between items-center mb-1 break-inside-avoid">
                         <h4 className="font-bold text-xs text-slate-900 uppercase">
-                          MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) - {roleTitle.toUpperCase()}
+                          MATRIKS TARGET OPERASIONAL &amp; INDIKATOR KINERJA KUNCI (KPI) - {roleTitle.toUpperCase()}
                         </h4>
-                        <span className="font-mono text-[9.5px] text-slate-600">
-                          Standar Tata Kelola Satdik
-                        </span>
+                        <span className="font-mono text-[9.5px] text-slate-600">Standar Tata Kelola Satdik</span>
                       </div>
                       <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
                         <thead>
@@ -1072,11 +1241,19 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                         <tbody>
                           {printKpis.map((kpi, idx) => (
                             <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60 print:bg-transparent' : ''}>
-                              <td className="py-1 px-1.5 border border-slate-300 font-mono text-center font-bold text-slate-700">{kpi.code}</td>
-                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-900">{kpi.name}</td>
+                              <td className="py-1 px-1.5 border border-slate-300 font-mono text-center font-bold text-slate-700">
+                                {kpi.code}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-900">
+                                {kpi.name}
+                              </td>
                               <td className="py-1 px-1.5 border border-slate-300 text-slate-700">{kpi.target}</td>
-                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-800">{kpi.realization}</td>
-                              <td className="py-1 px-1.5 border border-slate-300 text-center text-slate-600">{kpi.unit}</td>
+                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-800">
+                                {kpi.realization}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 text-center text-slate-600">
+                                {kpi.unit}
+                              </td>
                               <td className="py-1 px-1.5 border border-slate-300 text-center font-bold text-emerald-800">
                                 {kpi.status === 'tercapai' ? 'Tercapai' : 'Proses'}
                               </td>
@@ -1088,8 +1265,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
 
                     {/* DATA REKAPITULASI ANGGOTA PERPUSTAKAAN (IF PERPUS) */}
                     {isPerpus && (
-                      <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                        <div className="flex justify-between items-center mb-1">
+                      <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
                             III. DATA REKAPITULASI ANGGOTA PERPUSTAKAAN (PEMUSTAKA SEKOLAH)
                           </h4>
@@ -1123,7 +1300,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               </td>
                               <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaLaki} orang</td>
                               <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaPerempuan} orang</td>
-                              <td className="py-1 px-2 text-center font-bold border border-slate-300 text-blue-900 font-mono">{totalAnggotaPerpus} orang</td>
+                              <td className="py-1 px-2 text-center font-bold border border-slate-300 text-blue-900 font-mono">
+                                {totalAnggotaPerpus} orang
+                              </td>
                             </tr>
                           </tbody>
                         </table>
@@ -1134,8 +1313,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               <span className="font-bold text-[10px] text-slate-800">
                                 {isMonthly && monthlyData
                                   ? `Rekapitulasi Penambahan Anggota Baru Bulan ${MONTH_NAMES[monthlyData.month - 1]} ${monthlyData.year} (${monthlyNewMembers.length} Orang):`
-                                  : `Rekapitulasi Penambahan Anggota Baru Tahun ${annualYear} (${monthlyNewMembers.length} Orang):`
-                                }
+                                  : `Rekapitulasi Penambahan Anggota Baru Tahun ${annualYear} (${monthlyNewMembers.length} Orang):`}
                               </span>
                               {monthlyMemberAdditionsSummary && (
                                 <span className="text-[9.5px] font-mono text-slate-700">
@@ -1162,10 +1340,14 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{idx + 1}</td>
                                       <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">{m.nomorAnggota || '-'}</td>
                                       <td className="py-0.5 px-1.5 font-semibold border border-slate-300">{m.nama}</td>
-                                      <td className="py-0.5 px-1.5 text-center border border-slate-300">{m.tipeAnggota === 'GURU' ? 'Pendidik' : m.tipeAnggota === 'STAFF' ? 'Tendik' : 'Siswa'}</td>
+                                      <td className="py-0.5 px-1.5 text-center border border-slate-300">
+                                        {m.tipeAnggota === 'GURU' ? 'Pendidik' : m.tipeAnggota === 'STAFF' ? 'Tendik' : 'Siswa'}
+                                      </td>
                                       <td className="py-0.5 px-1.5 border border-slate-300">{m.kelasAtauJabatan || '-'}</td>
                                       <td className="py-0.5 px-1 text-center font-bold border border-slate-300">{m.jenisKelamin || 'L'}</td>
-                                      <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">{m.tanggalBergabung || m.tanggalTerdaftar || '-'}</td>
+                                      <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">
+                                        {m.tanggalBergabung || m.tanggalTerdaftar || '-'}
+                                      </td>
                                     </tr>
                                   ))
                                 ) : (
@@ -1182,13 +1364,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
-                    {/* REKAPITULASI TUGAS: TAMPILAN TAHUNAN (PERSENTASE & VOLUME PER BULAN) ATAU BULANAN (RINCIAN LENGKAP HARIAN) */}
+                    {/* REKAPITULASI TUGAS: TAHUNAN ATAU BULANAN */}
                     {isAnnual ? (
-                      /* LAPOR TAHUNAN: REKAPITULASI & PERSENTASE KINERJA OPERASIONAL PER BULAN */
-                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                        <div className="flex justify-between items-center mb-1">
+                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
-                            {isPerpus ? 'IV.' : 'III.'} REKAPITULASI & PERSENTASE KINERJA OPERASIONAL PER BULAN (TUGAS POKOK & TUGAS TAMBAHAN)
+                            {isPerpus ? 'IV.' : 'III.'} REKAPITULASI &amp; PERSENTASE KINERJA OPERASIONAL PER BULAN (TUGAS POKOK &amp; TUGAS TAMBAHAN)
                           </h4>
                           <span className="font-mono text-[9.5px] text-slate-600">
                             Tahun Anggaran {annualData?.year || 2026} (12 Bulan Pelaksanaan)
@@ -1204,33 +1385,51 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200 print:border-black">
                                 <th className="py-1 px-1 text-center w-6 border border-slate-400 print:border-black">No</th>
                                 <th className="py-1 px-1.5 w-20 border border-slate-400 print:border-black font-bold">Bulan</th>
-                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[200px]">Realisasi Tugas Pokok & Volume Hasil</th>
-                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[180px]">Realisasi Tugas Tambahan & Volume Hasil</th>
-                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">Kegiatan</th>
-                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">Tuntas</th>
-                                <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black w-14 whitespace-nowrap font-bold">Capaian</th>
+                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[200px]">
+                                  Realisasi Tugas Pokok &amp; Volume Hasil
+                                </th>
+                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[180px]">
+                                  Realisasi Tugas Tambahan &amp; Volume Hasil
+                                </th>
+                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">
+                                  Kegiatan
+                                </th>
+                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">
+                                  Tuntas
+                                </th>
+                                <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black w-14 whitespace-nowrap font-bold">
+                                  Capaian
+                                </th>
                               </tr>
                             </thead>
                             <tbody>
                               {annualPerformance.items.map((item, idx) => (
                                 <tr key={item.monthIndex} className="border-b border-slate-300 print:border-black">
                                   <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">{idx + 1}</td>
-                                  <td className="py-0.5 px-1.5 font-semibold text-slate-900 border border-slate-300 print:border-black whitespace-nowrap">{item.monthName}</td>
+                                  <td className="py-0.5 px-1.5 font-semibold text-slate-900 border border-slate-300 print:border-black whitespace-nowrap">
+                                    {item.monthName}
+                                  </td>
                                   <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-800 border border-slate-300 print:border-black">
                                     {item.tupoksiSummary}
                                   </td>
                                   <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-700 border border-slate-300 print:border-black">
                                     {item.tambahanSummary}
                                   </td>
-                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">{item.totalTasks}</td>
-                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black text-emerald-800 font-semibold">{item.completedTasks}</td>
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">
+                                    {item.totalTasks}
+                                  </td>
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black text-emerald-800 font-semibold">
+                                    {item.completedTasks}
+                                  </td>
                                   <td className="py-0.5 px-1.5 text-center font-mono font-bold text-emerald-700 border border-slate-300 print:border-black">
                                     {item.percentage}%
                                   </td>
                                 </tr>
                               ))}
                               <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200 print:border-black text-[9.5px]">
-                                <td colSpan={2} className="py-1 px-1.5 text-center font-bold">TOTAL TAHUNAN</td>
+                                <td colSpan={2} className="py-1 px-1.5 text-center font-bold">
+                                  TOTAL TAHUNAN
+                                </td>
                                 <td className="py-1 px-2 text-[9px]">
                                   Total {annualPerformance.totalTupoksi} Kegiatan Tugas Pokok Terlaksana
                                 </td>
@@ -1238,7 +1437,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                   Total {annualPerformance.totalTambahan} Kegiatan Tugas Tambahan Terlaksana
                                 </td>
                                 <td className="py-1 px-1 text-center font-mono">{annualPerformance.totalTasks}</td>
-                                <td className="py-1 px-1 text-center font-mono text-emerald-800">{annualPerformance.totalCompleted}</td>
+                                <td className="py-1 px-1 text-center font-mono text-emerald-800">
+                                  {annualPerformance.totalCompleted}
+                                </td>
                                 <td className="py-1 px-1.5 text-center font-mono text-emerald-900 font-black">
                                   {annualPerformance.averagePercentage.toFixed(1)}%
                                 </td>
@@ -1248,14 +1449,13 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      /* LAPOR BULANAN: REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL LENGKAP SECARA KONTINU (TANPA TERPOTONG) */
                       <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
                         <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
                             {isPerpus ? 'IV.' : 'III.'} REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL YANG DILAKSANAKAN
                           </h4>
                           <span className="font-mono text-[9.5px] text-slate-600">
-                            {relevantTasks.length} Tugas Tercatat Lengkap
+                            {relevantTasks.length} Tugas (Urut Tgl 1 s.d. Akhir Bulan)
                           </span>
                         </div>
 
@@ -1268,7 +1468,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 <th className="py-1 px-1.5 w-22 border border-slate-400 print:border-black">Klasifikasi</th>
                                 <th className="py-1 px-2 border border-slate-400 print:border-black">Uraian Tugas Kedinasan</th>
                                 <th className="py-1 px-1.5 border border-slate-400 print:border-black">Lokasi</th>
-                                <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">Waktu</th>
+                                <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">
+                                  Waktu
+                                </th>
                                 <th className="py-1 px-1 text-center w-12 border border-slate-400 print:border-black">Volume</th>
                                 <th className="py-1 px-1.5 text-center w-14 border border-slate-400 print:border-black">Status</th>
                               </tr>
@@ -1279,23 +1481,31 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                   const isTupoksi = task.taskType !== 'tambahan';
                                   const isExternal = isExternalOrOtherTask(task.category);
                                   return (
-                                    <tr 
-                                      key={task.id || idx} 
+                                    <tr
+                                      key={task.id || idx}
                                       className={`border-b border-slate-300 print:border-black break-inside-avoid ${
                                         idx % 2 === 1 ? 'bg-slate-50/50 print:bg-transparent' : ''
                                       }`}
                                     >
-                                      <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">{idx + 1}</td>
+                                      <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
+                                        {idx + 1}
+                                      </td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9.5px]">
                                         {isExternal ? formatIndonesianDate(task.date) : task.date}
                                       </td>
                                       <td className="py-1 px-1.5 border border-slate-300 print:border-black">
-                                        <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-bold ${
-                                          isTupoksi 
-                                            ? 'bg-blue-100 text-blue-900 print:bg-transparent print:text-black' 
-                                            : 'bg-amber-100 text-amber-900 print:bg-transparent print:text-black'
-                                        }`}>
-                                          {isExternal ? 'Dinas Luar / Lainnya' : isTupoksi ? 'Tugas Pokok' : 'Tugas Tambahan'}
+                                        <span
+                                          className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-bold ${
+                                            isTupoksi
+                                              ? 'bg-blue-100 text-blue-900 print:bg-transparent print:text-black'
+                                              : 'bg-amber-100 text-amber-900 print:bg-transparent print:text-black'
+                                          }`}
+                                        >
+                                          {isExternal
+                                            ? 'Dinas Luar / Lainnya'
+                                            : isTupoksi
+                                            ? 'Tugas Pokok'
+                                            : 'Tugas Tambahan'}
                                         </span>
                                       </td>
                                       <td className="py-1 px-2 border border-slate-300 print:border-black">
@@ -1305,16 +1515,24 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                             {[
                                               task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
                                               task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
-                                            ].filter(Boolean).join(' · ')}
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
                                           </span>
                                         )}
                                         {task.petugas && (
-                                          <span className={`text-[8.5px] block mt-0.5 leading-snug print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
+                                          <span
+                                            className={`text-[8.5px] block mt-0.5 leading-snug print:text-black ${
+                                              isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'
+                                            }`}
+                                          >
                                             Pelaksana / Pembuat Surat: <strong>{task.petugas}</strong>
                                           </span>
                                         )}
                                         {!isExternal && task.description && (
-                                          <span className="text-[9px] text-slate-600 block mt-0.5 leading-snug">{task.description}</span>
+                                          <span className="text-[9px] text-slate-600 block mt-0.5 leading-snug">
+                                            {task.description}
+                                          </span>
                                         )}
                                         {task.notes && (
                                           <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-snug">
@@ -1326,14 +1544,16 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         {task.location || '-'}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                        {isExternal || (!task.timeStart && !task.timeEnd) ? '-' : `${task.timeStart}${task.timeEnd ? ` - ${task.timeEnd}` : ''}`}
+                                        {isExternal || (!task.timeStart && !task.timeEnd)
+                                          ? '-'
+                                          : `${task.timeStart}${task.timeEnd ? ` - ${task.timeEnd}` : ''}`}
                                       </td>
                                       <td className="py-1 px-1 text-center font-mono border border-slate-300 print:border-black text-[9px]">
                                         {isExternal || !task.volumeUnit ? '-' : task.volumeUnit}
                                       </td>
                                       <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black">
                                         <span className="text-[8.5px] font-bold text-emerald-800 print:text-black">
-                                          {isExternal ? '-' : (task.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana')}
+                                          {isExternal ? '-' : task.status === 'selesai' ? 'Tuntas 100%' : 'Terlaksana'}
                                         </span>
                                       </td>
                                     </tr>
@@ -1352,12 +1572,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
-                    {/* KHUSUS PERPUSTAKAAN (COMPACT MODE): REKAPITULASI PENAMBAHAN BUKU & ANGGOTA PER BULAN (L/P) */}
+                    {/* KHUSUS PERPUSTAKAAN (COMPACT MODE): REKAPITULASI PENAMBAHAN BUKU & ANGGOTA PER BULAN */}
                     {isAnnual && isPerpus && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs break-inside-avoid print:border-black space-y-2.5">
+                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black space-y-2.5">
                         <div>
-                          <h4 className="font-bold text-xs text-slate-900 uppercase mb-1">
-                            IV.A. REKAPITULASI PENAMBAHAN BUKU & ANGGOTA PERPUSTAKAAN PER BULAN ({annualYear})
+                          <h4 className="font-bold text-xs text-slate-900 uppercase mb-1 break-inside-avoid">
+                            IV.A. REKAPITULASI PENAMBAHAN BUKU &amp; ANGGOTA PERPUSTAKAAN PER BULAN ({annualYear})
                           </h4>
                           <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
                             <thead>
@@ -1402,16 +1622,14 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
-                    {/* LAMPIRAN SARANA & PRASARANA OPERASIONAL (ISOLASI DATA PER LAYANAN) */}
+                    {/* LAMPIRAN SARANA & PRASARANA OPERASIONAL */}
                     {roleInventories.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
                         <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
-                            {isAnnual ? (isPerpus ? 'V.' : 'IV.') : (isPerpus ? 'V.' : 'IV.')} DAFTAR SARANA & PRASARANA OPERASIONAL ({roleTitle.toUpperCase()})
+                            {isAnnual ? (isPerpus ? 'V.' : 'IV.') : isPerpus ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL ({roleTitle.toUpperCase()})
                           </h4>
-                          <span className="font-mono text-[9.5px] text-slate-600">
-                            {roleInventories.length} Barang Terdata
-                          </span>
+                          <span className="font-mono text-[9.5px] text-slate-600">{roleInventories.length} Barang Terdata</span>
                         </div>
                         <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
                           <thead>
@@ -1431,7 +1649,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 <td className="py-0.5 px-1.5 font-mono border border-slate-300">{inv.kodeBarang || '-'}</td>
                                 <td className="py-0.5 px-2 font-semibold text-slate-900 border border-slate-300">{inv.namaBarang}</td>
                                 <td className="py-0.5 px-1.5 border border-slate-300">{inv.lokasiPenyimpanan || '-'}</td>
-                                <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{inv.jumlah} {inv.satuan}</td>
+                                <td className="py-0.5 px-1 text-center font-mono border border-slate-300">
+                                  {inv.jumlah} {inv.satuan}
+                                </td>
                                 <td className="py-0.5 px-1.5 text-center font-semibold border border-slate-300">
                                   <span className={inv.kondisi === 'Baik' ? 'text-emerald-800' : 'text-amber-800'}>
                                     {inv.kondisi}
@@ -1444,28 +1664,36 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
-                    {/* LEMBAR PENGESAHAN RESMI (TANDA TANGAN & STEMPEL - DIJAMIN UTUH TANPA TERPOTONG) */}
-                    <div className="mt-3 pt-2 border-t-2 border-slate-400 print:border-black break-inside-avoid">
-                      <div className="text-center mb-2">
-                        <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-950 underline decoration-1 underline-offset-2">
-                          LEMBAR PENGESAHAN KEDINASAN RESMI
-                        </h4>
-                        <p className="text-[10px] text-slate-600 mt-0.5">
-                          Laporan kinerja ini telah diperiksa, diverifikasi, dan disahkan secara berjenjang oleh Kepala Sekolah dan Pengelola Layanan.
-                        </p>
+                    {/* LEMBAR PENGESAHAN RESMI */}
+                    {printSettings.showApprovalSheet && (
+                      <div className="mt-3 pt-2 border-t-2 border-slate-400 print:border-black break-inside-avoid">
+                        <div className="text-center mb-2">
+                          <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-950 underline decoration-1 underline-offset-2">
+                            LEMBAR PENGESAHAN KEDINASAN RESMI
+                          </h4>
+                          <p className="text-[10px] text-slate-600 mt-0.5">
+                            Laporan kinerja ini telah diperiksa, diverifikasi, dan disahkan secara berjenjang oleh Kepala Sekolah dan Pengelola Layanan.
+                          </p>
+                        </div>
+                        <OfficialApprovalSheet
+                          config={schoolConfig}
+                          role={role}
+                          manualDate={manualDate}
+                          onDateChange={(d) => setManualDate(d)}
+                          isPrintVersion={false}
+                        />
                       </div>
-                      <OfficialApprovalSheet
-                        config={schoolConfig}
-                        role={role}
-                        manualDate={manualDate}
-                        onDateChange={(d) => setManualDate(d)}
-                        isPrintVersion={false}
-                      />
-                    </div>
+                    )}
 
                     {/* FOOTER RESMI */}
                     <div className="pt-3 mt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono break-inside-avoid">
-                      <span>{schoolConfig.namaSekolah} · Laporan Kinerja Resmi {roleTitle} · {isMonthly ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} ${monthlyData?.year || 2026}` : `Tahun ${annualData?.year || 2026}`} · Dokumen Akuntabilitas Kedinasan</span>
+                      <span>
+                        {schoolConfig.namaSekolah} · Laporan Kinerja Resmi {roleTitle} ·{' '}
+                        {isMonthly
+                          ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} ${monthlyData?.year || 2026}`
+                          : `Tahun ${annualData?.year || 2026}`}{' '}
+                        · Dokumen Akuntabilitas Kedinasan
+                      </span>
                     </div>
                   </div>
                 </>
@@ -1473,49 +1701,157 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
             }
 
             // ========================================================
-            // MODE 2: FORMAT LEMBAR TERPISAH (PAGINATED SEGMENTED)
+            // MODE 2: FORMAT PER LEMBAR TERPISAH (FULL KERTAS, TANPA HALAMAN KOSONG)
             // ========================================================
+            const renderContinuationHeader = (label: string) => {
+              if (showFullKopOnCont) {
+                return (
+                  <>
+                    <KopSurat config={schoolConfig} isPrintVersion={true} className="mb-2" />
+                    <div className="border-b border-slate-400 print:border-black pb-1 mb-2 text-xs flex justify-between items-center font-semibold text-slate-700">
+                      <span>{schoolConfig.namaSekolah} — {label}</span>
+                      <span className="font-mono text-[10.5px]">No: {nomorSurat}</span>
+                    </div>
+                  </>
+                );
+              }
+              return (
+                <div className="border-b-2 border-slate-700 print:border-black pb-1 mb-2 text-[11px] flex justify-between items-center font-bold text-slate-800">
+                  <span>{schoolConfig.namaSekolah} · {roleTitle} · {label}</span>
+                  <span className="font-mono text-[10px]">No: {nomorSurat}</span>
+                </div>
+              );
+            };
+
+            const renderTaskTableRows = (list: TaskLog[], startIndex: number) =>
+              list.map((t, idx) => {
+                const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
+                const isExternal = isExternalOrOtherTask(t.category);
+                return (
+                  <tr
+                    key={t.id || `${startIndex}-${idx}`}
+                    className={`border-b border-slate-300 print:border-black ${
+                      idx % 2 === 1 ? 'bg-slate-50/40 print:bg-transparent' : ''
+                    }`}
+                  >
+                    <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
+                      {startIndex + idx + 1}
+                    </td>
+                    <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">
+                      {isExternal ? formatIndonesianDate(t.date) : t.date}
+                    </td>
+                    <td className="py-1 px-1.5 text-[9px] border border-slate-300 print:border-black whitespace-nowrap">
+                      <span className={`font-bold ${isPokok ? 'text-blue-900 print:text-black' : 'text-amber-900 print:text-black'}`}>
+                        {isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
+                      </span>
+                    </td>
+                    <td className="py-1 px-2 border border-slate-300 print:border-black">
+                      <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
+                      {(t.jenisSurat || t.penerimaSurat) && (
+                        <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
+                          {[
+                            t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                            t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                      {t.petugas && (
+                        <span
+                          className={`text-[8.5px] block mt-0.5 leading-tight print:text-black ${
+                            isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'
+                          }`}
+                        >
+                          Pelaksana / Pembuat Surat: <strong>{t.petugas}</strong>
+                        </span>
+                      )}
+                      {!isExternal && t.description && (
+                        <span className="text-[9px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
+                      )}
+                      {t.notes && (
+                        <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-tight">
+                          Ket: {t.notes}
+                        </span>
+                      )}
+                      {t.photoUrl && (
+                        <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">
+                          Ada bukti foto
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.location || '-'}</td>
+                    <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
+                      {isExternal || (!t.timeStart && !t.timeEnd)
+                        ? '-'
+                        : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}
+                    </td>
+                    <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">
+                      {isExternal || !t.volumeUnit ? '-' : t.volumeUnit}
+                    </td>
+                    <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold text-[9px]">
+                      {isExternal ? (
+                        <span className="text-slate-400">-</span>
+                      ) : t.status === 'selesai' ? (
+                        <span className="text-emerald-700 print:text-black font-bold">Selesai 100%</span>
+                      ) : (
+                        <span className="text-amber-700 print:text-black font-bold">Proses</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              });
+
+            const lampiranInvBatches =
+              hasLampiranSarprasOrPerpusOrPhotos && inventoryChunks.length > 0
+                ? inventoryChunks
+                : hasLampiranSarprasOrPerpusOrPhotos
+                ? [{ items: [], startIndex: 0 }]
+                : [];
+
             return (
               <>
                 {/* ========================================================
-                    LEMBAR 1: KOP SURAT, IDENTITAS, RINGKASAN KINERJA
+                    LEMBAR 1: DOKUMEN INDUK LAPORAN KINERJA (FULL KERTAS)
                     ======================================================== */}
                 <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
                   <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200">
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Lembar 1 dari {totalPages} (Dokumen Induk Laporan Kinerja)</span>
+                    <span>
+                      Lembar 1 dari {totalPages} (Dokumen Induk · Full {printSettings.paperSize})
+                    </span>
                   </span>
-                  <span className="text-[11px] text-slate-400">Standar A4 Kedinasan</span>
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    {printSettings.paperSize} · {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'}
+                  </span>
                 </div>
 
-                <div 
-                  className={`print-page bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none min-h-[960px] sm:min-h-[1020px] print:min-h-0 print:h-auto ${
+                <div
+                  className={`print-page print-sheet-segmented bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none ${sheetHeightClass} ${paperWidthClass} ${
                     mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
                   }`}
-                  style={{ 
-                    boxSizing: 'border-box'
-                  }}
+                  style={{ boxSizing: 'border-box' }}
                 >
                   <div>
                     {/* KOP SURAT 3 KOLOM */}
-                    <KopSurat config={schoolConfig} isPrintVersion={true} />
+                    {printSettings.showKopSurat && (
+                      <KopSurat config={schoolConfig} isPrintVersion={true} />
+                    )}
 
                     {/* DOKUMEN HEADING */}
-                    <div className="text-center my-2.5 break-inside-avoid">
+                    <div className="text-center my-2 break-inside-avoid">
                       <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wide text-slate-950">
-                        {isMonthly 
-                          ? `LAPORAN BULANAN KINERJA OPERATOR LAYANAN OPERASIONAL`
-                          : `LAPORAN TAHUNAN KINERJA OPERATOR LAYANAN OPERASIONAL`
-                        }
+                        {isMonthly
+                          ? 'LAPORAN BULANAN KINERJA OPERATOR LAYANAN OPERASIONAL'
+                          : 'LAPORAN TAHUNAN KINERJA OPERATOR LAYANAN OPERASIONAL'}
                       </h2>
                       <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800 mt-0.5">
                         BIDANG: {roleTitle.toUpperCase()}
                       </h3>
                       <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                        {isMonthly 
+                        {isMonthly
                           ? `Periode: Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}`
-                          : `Tahun Anggaran: ${annualData?.year || 2026}`
-                        }
+                          : `Tahun Anggaran: ${annualData?.year || 2026}`}
                       </p>
                       <div className="flex items-center justify-center gap-2 mt-1">
                         <p className="text-[11px] font-mono text-slate-700">
@@ -1564,38 +1900,38 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </table>
                     </div>
 
-                    {/* RINGKASAN KINERJA */}
-                    <div className="my-2 text-xs break-inside-avoid">
-                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black">
-                        I. RINGKASAN EKSEKUTIF KINERJA & CAPAIAN TARGET OPERASIONAL ({roleTitle.toUpperCase()})
+                    {/* I. RINGKASAN EKSEKUTIF KINERJA (TANPA break-inside-avoid RAKSASA) */}
+                    <div className="my-2 text-xs">
+                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black break-inside-avoid">
+                        I. RINGKASAN EKSEKUTIF KINERJA &amp; CAPAIAN TARGET OPERASIONAL ({roleTitle.toUpperCase()})
                       </h4>
                       <p className="text-justify leading-relaxed text-slate-800 indent-6">
                         {reportData.summary}
                       </p>
 
-                      {/* CAPAIAN / MILESTONES */}
-                      <div className="mt-2.5">
+                      <div className="mt-2">
                         <p className="font-semibold text-slate-900 mb-1">
                           Rincian Capaian Indikator Kinerja yang Terlaksana ({roleTitle}):
                         </p>
-                        <ol className="list-decimal pl-5 space-y-1 text-slate-800">
-                          {isMonthly ? (
-                            monthlyData?.achievements.map((item, idx) => (
-                              <li key={idx} className="leading-snug">{item}</li>
-                            ))
-                          ) : (
-                            annualData?.annualMilestones.map((item, idx) => (
-                              <li key={idx} className="leading-snug">{item}</li>
-                            ))
-                          )}
+                        <ol className="list-decimal pl-5 space-y-0.5 text-slate-800">
+                          {isMonthly
+                            ? monthlyData?.achievements.map((item, idx) => (
+                                <li key={idx} className="leading-snug">
+                                  {item}
+                                </li>
+                              ))
+                            : annualData?.annualMilestones.map((item, idx) => (
+                                <li key={idx} className="leading-snug">
+                                  {item}
+                                </li>
+                              ))}
                         </ol>
                       </div>
 
-                      {/* KENDALA & SOLUSI / REKOMENDASI */}
                       {isMonthly && monthlyData && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-2.5 pt-1.5 border-t border-slate-200">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2 pt-1.5 border-t border-slate-200">
                           <div>
-                            <p className="font-semibold text-slate-900 mb-1">Kendala / Hambatan di Lapangan:</p>
+                            <p className="font-semibold text-slate-900 mb-0.5">Kendala / Hambatan di Lapangan:</p>
                             <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                               {monthlyData.obstacles.map((obs, idx) => (
                                 <li key={idx}>{obs}</li>
@@ -1603,7 +1939,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             </ul>
                           </div>
                           <div>
-                            <p className="font-semibold text-slate-900 mb-1">Solusi & Upaya Pemecahan Masalah:</p>
+                            <p className="font-semibold text-slate-900 mb-0.5">Solusi &amp; Upaya Pemecahan Masalah:</p>
                             <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                               {monthlyData.solutions.map((sol, idx) => (
                                 <li key={idx}>{sol}</li>
@@ -1614,11 +1950,13 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       )}
 
                       {!isMonthly && annualData && (
-                        <div className="mt-2.5 pt-1.5 border-t border-slate-200 space-y-2">
+                        <div className="mt-2 pt-1.5 border-t border-slate-200 space-y-1.5">
                           {annualData.obstacles && annualData.obstacles.length > 0 && (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
-                                <p className="font-semibold text-slate-900 mb-1">Evaluasi Kendala / Hambatan Lapangan Terakumulasi:</p>
+                                <p className="font-semibold text-slate-900 mb-0.5">
+                                  Evaluasi Kendala / Hambatan Lapangan Terakumulasi:
+                                </p>
                                 <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                                   {annualData.obstacles.map((obs, idx) => (
                                     <li key={idx}>{obs}</li>
@@ -1626,7 +1964,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 </ul>
                               </div>
                               <div>
-                                <p className="font-semibold text-slate-900 mb-1">Solusi & Mitigasi Kendala:</p>
+                                <p className="font-semibold text-slate-900 mb-0.5">Solusi &amp; Mitigasi Kendala:</p>
                                 <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                                   {(annualData.solutions || []).map((sol, idx) => (
                                     <li key={idx}>{sol}</li>
@@ -1636,7 +1974,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             </div>
                           )}
                           <div>
-                            <p className="font-semibold text-slate-900 mb-1">Rekomendasi Rencana Strategis & Kebutuhan Operasional:</p>
+                            <p className="font-semibold text-slate-900 mb-0.5">
+                              Rekomendasi Rencana Strategis &amp; Kebutuhan Operasional:
+                            </p>
                             <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
                               {annualData.strategicRecommendations.map((rec, idx) => (
                                 <li key={idx}>{rec}</li>
@@ -1645,253 +1985,286 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           </div>
                         </div>
                       )}
+                    </div>
 
-                      {/* ========================================================
-                          II. STANDAR TUGAS POKOK (TUPOKSI) DAN TUGAS TAMBAHAN
-                          ======================================================== */}
-                      <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                        <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black">
-                          II. STANDAR TUGAS POKOK (TUPOKSI) DAN TUGAS TAMBAHAN LAYANAN OPERASIONAL
-                        </h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
-                            <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
-                              <span>A. Tugas Pokok (Tupoksi Standar):</span>
-                              <span className="font-mono text-[9.5px] text-blue-800 font-bold">({tupoksiCompleted.length}/{tupoksiTasks.length} Tuntas)</span>
-                            </p>
-                            <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
-                              {roleTupoksiList.map((item, idx) => (
-                                <li key={idx} className="leading-tight">{item}</li>
-                              ))}
-                            </ul>
-                          </div>
-                          <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
-                            <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
-                              <span>B. Tugas Tambahan & Insidental:</span>
-                              <span className="font-mono text-[9.5px] text-amber-800 font-bold">({tambahanCompleted.length}/{tambahanTasks.length} Tuntas)</span>
-                            </p>
-                            <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
-                              {roleTambahanList.map((item, idx) => (
-                                <li key={idx} className="leading-tight">{item}</li>
-                              ))}
-                            </ul>
-                          </div>
+                    {/* II. STANDAR TUGAS POKOK (TUPOKSI) DAN TUGAS TAMBAHAN */}
+                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                      <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-0.5 mb-1.5 print:border-black break-inside-avoid">
+                        II. STANDAR TUGAS POKOK (TUPOKSI) DAN TUGAS TAMBAHAN LAYANAN OPERASIONAL
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
+                          <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
+                            <span>A. Tugas Pokok (Tupoksi Standar):</span>
+                            <span className="font-mono text-[9.5px] text-blue-800 font-bold">
+                              ({tupoksiCompleted.length}/{tupoksiTasks.length} Tuntas)
+                            </span>
+                          </p>
+                          <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
+                            {roleTupoksiList.map((item, idx) => (
+                              <li key={idx} className="leading-tight">
+                                {item}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="p-2 bg-slate-50 border border-slate-300 rounded print:border-black print:bg-transparent">
+                          <p className="font-bold text-slate-900 mb-1 flex items-center justify-between text-[10.5px]">
+                            <span>B. Tugas Tambahan &amp; Insidental:</span>
+                            <span className="font-mono text-[9.5px] text-amber-800 font-bold">
+                              ({tambahanCompleted.length}/{tambahanTasks.length} Tuntas)
+                            </span>
+                          </p>
+                          <ul className="list-disc pl-3.5 space-y-0.5 text-slate-800 text-[9.5px]">
+                            {roleTambahanList.map((item, idx) => (
+                              <li key={idx} className="leading-tight">
+                                {item}
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       </div>
+                    </div>
 
-                      {/* MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}
-                      <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                        <div className="flex justify-between items-center mb-1">
+                    {/* MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}
+                    <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                      <div className="flex justify-between items-center mb-1 break-inside-avoid">
+                        <h4 className="font-bold text-xs text-slate-900 uppercase">
+                          MATRIKS TARGET OPERASIONAL &amp; INDIKATOR KINERJA KUNCI (KPI) - {roleTitle.toUpperCase()}
+                        </h4>
+                        <span className="font-mono text-[9.5px] text-slate-600">Standar Tata Kelola Satdik</span>
+                      </div>
+                      <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
+                        <thead>
+                          <tr className="bg-slate-100 font-bold border-b border-slate-400 print:bg-slate-200">
+                            <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Kode</th>
+                            <th className="py-1 px-1.5 border border-slate-400">Indikator Kinerja Kunci (KPI)</th>
+                            <th className="py-1 px-1.5 border border-slate-400 w-36">Target Kerja</th>
+                            <th className="py-1 px-1.5 border border-slate-400 w-44">Realisasi Lapangan</th>
+                            <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Satuan</th>
+                            <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {printKpis.map((kpi, idx) => (
+                            <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60 print:bg-transparent' : ''}>
+                              <td className="py-1 px-1.5 border border-slate-300 font-mono text-center font-bold text-slate-700">
+                                {kpi.code}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-900">
+                                {kpi.name}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 text-slate-700">{kpi.target}</td>
+                              <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-800">
+                                {kpi.realization}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 text-center text-slate-600">
+                                {kpi.unit}
+                              </td>
+                              <td className="py-1 px-1.5 border border-slate-300 text-center font-bold text-emerald-800">
+                                {kpi.status === 'tercapai' ? 'Tercapai' : 'Proses'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* DATA REKAPITULASI ANGGOTA PERPUSTAKAAN */}
+                    {isPerpus && (
+                      <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
-                            MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) - {roleTitle.toUpperCase()}
+                            III. DATA REKAPITULASI ANGGOTA PERPUSTAKAAN (PEMUSTAKA SEKOLAH)
                           </h4>
-                          <span className="font-mono text-[9.5px] text-slate-600">
-                            Standar Tata Kelola Satdik
+                          <span className="font-mono text-[10px] font-bold text-slate-800">
+                            Total: {totalAnggotaPerpus} Orang
                           </span>
                         </div>
-                        <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
+                        <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10.5px]">
                           <thead>
                             <tr className="bg-slate-100 font-bold border-b border-slate-400 print:bg-slate-200">
-                              <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Kode</th>
-                              <th className="py-1 px-1.5 border border-slate-400">Indikator Kinerja Kunci (KPI)</th>
-                              <th className="py-1 px-1.5 border border-slate-400 w-36">Target Kerja</th>
-                              <th className="py-1 px-1.5 border border-slate-400 w-44">Realisasi Lapangan</th>
-                              <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Satuan</th>
-                              <th className="py-1 px-1.5 border border-slate-400 w-16 text-center">Status</th>
+                              <th className="py-1 px-2 border border-slate-400">Guru (Pendidik)</th>
+                              <th className="py-1 px-2 border border-slate-400">Tenaga Kependidikan (Staff/TU)</th>
+                              <th className="py-1 px-2 border border-slate-400 text-center">Siswa Laki-laki</th>
+                              <th className="py-1 px-2 border border-slate-400 text-center">Siswa Perempuan</th>
+                              <th className="py-1 px-2 border border-slate-400 text-center font-bold">Total Seluruh Anggota</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {printKpis.map((kpi, idx) => (
-                              <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60 print:bg-transparent' : ''}>
-                                <td className="py-1 px-1.5 border border-slate-300 font-mono text-center font-bold text-slate-700">{kpi.code}</td>
-                                <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-900">{kpi.name}</td>
-                                <td className="py-1 px-1.5 border border-slate-300 text-slate-700">{kpi.target}</td>
-                                <td className="py-1 px-1.5 border border-slate-300 font-semibold text-slate-800">{kpi.realization}</td>
-                                <td className="py-1 px-1.5 border border-slate-300 text-center text-slate-600">{kpi.unit}</td>
-                                <td className="py-1 px-1.5 border border-slate-300 text-center font-bold text-emerald-800">
-                                  {kpi.status === 'tercapai' ? 'Tercapai' : 'Proses'}
-                                </td>
-                              </tr>
-                            ))}
+                            <tr>
+                              <td className="py-1 px-2 border border-slate-300">
+                                <span className="font-bold block text-slate-900">{totalGuru} orang</span>
+                                <span className="text-[9.5px] text-slate-600 font-mono">
+                                  (L: {guruLaki}, P: {guruPerempuan})
+                                </span>
+                              </td>
+                              <td className="py-1 px-2 border border-slate-300">
+                                <span className="font-bold block text-slate-900">{totalStaff} orang</span>
+                                <span className="text-[9.5px] text-slate-600 font-mono">
+                                  (L: {staffLaki}, P: {staffPerempuan})
+                                </span>
+                              </td>
+                              <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaLaki} orang</td>
+                              <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaPerempuan} orang</td>
+                              <td className="py-1 px-2 text-center font-bold border border-slate-300 text-blue-900 font-mono">
+                                {totalAnggotaPerpus} orang
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
-                      </div>
 
-                      {/* DATA REKAPITULASI ANGGOTA PERPUSTAKAAN (GURU, STAFF, SISWA) */}
-                      {isPerpus && (
-                        <div className="mt-2 pt-1.5 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                          <div className="flex justify-between items-center mb-1">
-                            <h4 className="font-bold text-xs text-slate-900 uppercase">
-                              III. DATA REKAPITULASI ANGGOTA PERPUSTAKAAN (PEMUSTAKA SEKOLAH)
-                            </h4>
-                            <span className="font-mono text-[10px] font-bold text-slate-800">
-                              Total: {totalAnggotaPerpus} Orang
-                            </span>
-                          </div>
-                          <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10.5px]">
-                            <thead>
-                              <tr className="bg-slate-100 font-bold border-b border-slate-400 print:bg-slate-200">
-                                <th className="py-1 px-2 border border-slate-400">Guru (Pendidik)</th>
-                                <th className="py-1 px-2 border border-slate-400">Tenaga Kependidikan (Staff/TU)</th>
-                                <th className="py-1 px-2 border border-slate-400 text-center">Siswa Laki-laki</th>
-                                <th className="py-1 px-2 border border-slate-400 text-center">Siswa Perempuan</th>
-                                <th className="py-1 px-2 border border-slate-400 text-center font-bold">Total Seluruh Anggota</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                <td className="py-1 px-2 border border-slate-300">
-                                  <span className="font-bold block text-slate-900">{totalGuru} orang</span>
-                                  <span className="text-[9.5px] text-slate-600 font-mono">
-                                    (L: {guruLaki}, P: {guruPerempuan})
-                                  </span>
-                                </td>
-                                <td className="py-1 px-2 border border-slate-300">
-                                  <span className="font-bold block text-slate-900">{totalStaff} orang</span>
-                                  <span className="text-[9.5px] text-slate-600 font-mono">
-                                    (L: {staffLaki}, P: {staffPerempuan})
-                                  </span>
-                                </td>
-                                <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaLaki} orang</td>
-                                <td className="py-1 px-2 text-center border border-slate-300 font-semibold">{siswaPerempuan} orang</td>
-                                <td className="py-1 px-2 text-center font-bold border border-slate-300 text-blue-900 font-mono">{totalAnggotaPerpus} orang</td>
-                              </tr>
-                            </tbody>
-                          </table>
-
-                          {(monthlyNewMembers.length > 0 || isMonthly) && (
-                            <div className="mt-2">
-                              <div className="flex flex-wrap justify-between items-center gap-1 mb-1">
-                                <span className="font-bold text-[10px] text-slate-800">
-                                  {isMonthly && monthlyData
-                                    ? `Rekapitulasi Penambahan Anggota Baru Bulan ${MONTH_NAMES[monthlyData.month - 1]} ${monthlyData.year} (${monthlyNewMembers.length} Orang):`
-                                    : `Rekapitulasi Penambahan Anggota Baru Tahun ${annualYear} (${monthlyNewMembers.length} Orang):`
-                                  }
+                        {(monthlyNewMembers.length > 0 || isMonthly) && (
+                          <div className="mt-2">
+                            <div className="flex flex-wrap justify-between items-center gap-1 mb-1">
+                              <span className="font-bold text-[10px] text-slate-800">
+                                {isMonthly && monthlyData
+                                  ? `Rekapitulasi Penambahan Anggota Baru Bulan ${MONTH_NAMES[monthlyData.month - 1]} ${monthlyData.year} (${monthlyNewMembers.length} Orang):`
+                                  : `Rekapitulasi Penambahan Anggota Baru Tahun ${annualYear} (${monthlyNewMembers.length} Orang):`}
+                              </span>
+                              {monthlyMemberAdditionsSummary && (
+                                <span className="text-[9.5px] font-mono text-slate-700">
+                                  Pendidik L:{monthlyMemberAdditionsSummary.guruLaki}/P:{monthlyMemberAdditionsSummary.guruPerempuan} · Tendik L:{monthlyMemberAdditionsSummary.staffLaki}/P:{monthlyMemberAdditionsSummary.staffPerempuan} · Siswa L:{monthlyMemberAdditionsSummary.siswaLaki}/P:{monthlyMemberAdditionsSummary.siswaPerempuan}
                                 </span>
-                                {monthlyMemberAdditionsSummary && (
-                                  <span className="text-[9.5px] font-mono text-slate-700">
-                                    Pendidik L:{monthlyMemberAdditionsSummary.guruLaki}/P:{monthlyMemberAdditionsSummary.guruPerempuan} · Tendik L:{monthlyMemberAdditionsSummary.staffLaki}/P:{monthlyMemberAdditionsSummary.staffPerempuan} · Siswa L:{monthlyMemberAdditionsSummary.siswaLaki}/P:{monthlyMemberAdditionsSummary.siswaPerempuan}
-                                  </span>
-                                )}
-                              </div>
-                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
-                                <thead>
-                                  <tr className="bg-slate-100 font-bold border-b border-slate-400 print:bg-slate-200">
-                                    <th className="py-0.5 px-1 text-center w-6 border border-slate-400">No</th>
-                                    <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">No. Anggota</th>
-                                    <th className="py-0.5 px-1.5 border border-slate-400">Nama Lengkap</th>
-                                    <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">Kategori</th>
-                                    <th className="py-0.5 px-1.5 w-24 border border-slate-400">Kelas / Jabatan</th>
-                                    <th className="py-0.5 px-1 w-8 border border-slate-400 text-center">L/P</th>
-                                    <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">Tgl Daftar</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {monthlyNewMembers.length > 0 ? (
-                                    monthlyNewMembers.map((m, idx) => (
-                                      <tr key={m.id || idx} className="border-b border-slate-300">
-                                        <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{idx + 1}</td>
-                                        <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">{m.nomorAnggota || '-'}</td>
-                                        <td className="py-0.5 px-1.5 font-semibold border border-slate-300">{m.nama}</td>
-                                        <td className="py-0.5 px-1.5 text-center border border-slate-300">{m.tipeAnggota === 'GURU' ? 'Pendidik' : m.tipeAnggota === 'STAFF' ? 'Tendik' : 'Siswa'}</td>
-                                        <td className="py-0.5 px-1.5 border border-slate-300">{m.kelasAtauJabatan || '-'}</td>
-                                        <td className="py-0.5 px-1 text-center font-bold border border-slate-300">{m.jenisKelamin || 'L'}</td>
-                                        <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">{m.tanggalBergabung || m.tanggalTerdaftar || '-'}</td>
-                                      </tr>
-                                    ))
-                                  ) : (
-                                    <tr>
-                                      <td colSpan={7} className="py-1.5 text-center text-slate-500 italic border border-slate-300">
-                                        Tidak terdapat penambahan anggota baru pada bulan {MONTH_NAMES[(monthlyData?.month || 1) - 1]} {monthlyData?.year || 2026}.
-                                      </td>
-                                    </tr>
-                                  )}
-                                </tbody>
-                              </table>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* REKAPITULASI TUGAS: TAMPILAN TAHUNAN (PERSENTASE & VOLUME PER BULAN) ATAU BULANAN (RINCIAN HARIAN) */}
-                      {isAnnual ? (
-                        /* ========================================================
-                           LAPOR TAHUNAN: REKAPITULASI & PERSENTASE KINERJA OPERASIONAL PER BULAN
-                           (TUGAS POKOK & TUGAS TAMBAHAN DENGAN VOLUME HASIL DAN PERSENTASE %)
-                           ======================================================== */
-                        <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                          <div className="flex justify-between items-center mb-1">
-                            <h4 className="font-bold text-xs text-slate-900 uppercase">
-                              {isPerpus ? 'IV.' : 'III.'} REKAPITULASI & PERSENTASE KINERJA OPERASIONAL PER BULAN (TUGAS POKOK & TUGAS TAMBAHAN)
-                            </h4>
-                            <span className="font-mono text-[9.5px] text-slate-600">
-                              Tahun Anggaran {annualData?.year || 2026} (12 Bulan Pelaksanaan)
-                            </span>
-                          </div>
-                          <p className="text-[9.5px] text-slate-500 mb-1 leading-tight">
-                            Rekapitulasi volume realisasi tugas kedinasan per bulan yang disesuaikan menurut bagian Tugas Pokok dan Tugas Tambahan beserta persentase capaian operasional:
-                          </p>
-
-                          <div className="w-full overflow-hidden">
                             <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
                               <thead>
-                                <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200 print:border-black">
-                                  <th className="py-1 px-1 text-center w-6 border border-slate-400 print:border-black">No</th>
-                                  <th className="py-1 px-1.5 w-20 border border-slate-400 print:border-black font-bold">Bulan</th>
-                                  <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[200px]">Realisasi Tugas Pokok & Volume Hasil</th>
-                                  <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[180px]">Realisasi Tugas Tambahan & Volume Hasil</th>
-                                  <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">Kegiatan</th>
-                                  <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">Tuntas</th>
-                                  <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black w-14 whitespace-nowrap font-bold">Capaian</th>
+                                <tr className="bg-slate-100 font-bold border-b border-slate-400 print:bg-slate-200">
+                                  <th className="py-0.5 px-1 text-center w-6 border border-slate-400">No</th>
+                                  <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">No. Anggota</th>
+                                  <th className="py-0.5 px-1.5 border border-slate-400">Nama Lengkap</th>
+                                  <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">Kategori</th>
+                                  <th className="py-0.5 px-1.5 w-24 border border-slate-400">Kelas / Jabatan</th>
+                                  <th className="py-0.5 px-1 w-8 border border-slate-400 text-center">L/P</th>
+                                  <th className="py-0.5 px-1.5 w-20 border border-slate-400 text-center">Tgl Daftar</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {annualPerformance.items.map((item, idx) => (
-                                  <tr key={item.monthIndex} className="border-b border-slate-300 print:border-black">
-                                    <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">{idx + 1}</td>
-                                    <td className="py-0.5 px-1.5 font-semibold text-slate-900 border border-slate-300 print:border-black whitespace-nowrap">{item.monthName}</td>
-                                    <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-800 border border-slate-300 print:border-black">
-                                      {item.tupoksiSummary}
-                                    </td>
-                                    <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-700 border border-slate-300 print:border-black">
-                                      {item.tambahanSummary}
-                                    </td>
-                                    <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">{item.totalTasks}</td>
-                                    <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black text-emerald-800 font-semibold">{item.completedTasks}</td>
-                                    <td className="py-0.5 px-1.5 text-center font-mono font-bold text-emerald-700 border border-slate-300 print:border-black">
-                                      {item.percentage}%
+                                {monthlyNewMembers.length > 0 ? (
+                                  monthlyNewMembers.map((m, idx) => (
+                                    <tr key={m.id || idx} className="border-b border-slate-300">
+                                      <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                      <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">{m.nomorAnggota || '-'}</td>
+                                      <td className="py-0.5 px-1.5 font-semibold border border-slate-300">{m.nama}</td>
+                                      <td className="py-0.5 px-1.5 text-center border border-slate-300">
+                                        {m.tipeAnggota === 'GURU' ? 'Pendidik' : m.tipeAnggota === 'STAFF' ? 'Tendik' : 'Siswa'}
+                                      </td>
+                                      <td className="py-0.5 px-1.5 border border-slate-300">{m.kelasAtauJabatan || '-'}</td>
+                                      <td className="py-0.5 px-1 text-center font-bold border border-slate-300">{m.jenisKelamin || 'L'}</td>
+                                      <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300">
+                                        {m.tanggalBergabung || m.tanggalTerdaftar || '-'}
+                                      </td>
+                                    </tr>
+                                  ))
+                                ) : (
+                                  <tr>
+                                    <td colSpan={7} className="py-1.5 text-center text-slate-500 italic border border-slate-300">
+                                      Tidak terdapat penambahan anggota baru pada bulan {MONTH_NAMES[(monthlyData?.month || 1) - 1]} {monthlyData?.year || 2026}.
                                     </td>
                                   </tr>
-                                ))}
-                                <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200 print:border-black text-[9.5px]">
-                                  <td colSpan={2} className="py-1 px-1.5 text-center font-bold">TOTAL TAHUNAN</td>
-                                  <td className="py-1 px-2 text-[9px]">
-                                    Total {annualPerformance.totalTupoksi} Kegiatan Tugas Pokok Terlaksana
-                                  </td>
-                                  <td className="py-1 px-2 text-[9px]">
-                                    Total {annualPerformance.totalTambahan} Kegiatan Tugas Tambahan Terlaksana
-                                  </td>
-                                  <td className="py-1 px-1 text-center font-mono">{annualPerformance.totalTasks}</td>
-                                  <td className="py-1 px-1 text-center font-mono text-emerald-800">{annualPerformance.totalCompleted}</td>
-                                  <td className="py-1 px-1.5 text-center font-mono text-emerald-900 font-black">
-                                    {annualPerformance.averagePercentage.toFixed(1)}%
-                                  </td>
-                                </tr>
+                                )}
                               </tbody>
                             </table>
                           </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* REKAPITULASI TUGAS PADA LEMBAR 1 */}
+                    {isAnnual ? (
+                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
+                          <h4 className="font-bold text-xs text-slate-900 uppercase">
+                            {isPerpus ? 'IV.' : 'III.'} REKAPITULASI &amp; PERSENTASE KINERJA OPERASIONAL PER BULAN (TUGAS POKOK &amp; TUGAS TAMBAHAN)
+                          </h4>
+                          <span className="font-mono text-[9.5px] text-slate-600">
+                            Tahun Anggaran {annualData?.year || 2026} (12 Bulan Pelaksanaan)
+                          </span>
                         </div>
-                      ) : (
-                        /* ========================================================
-                           LAPOR BULANAN: REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL
-                           ======================================================== */
-                        <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs break-inside-avoid print:border-black">
-                          <div className="flex justify-between items-center mb-1">
+                        <p className="text-[9.5px] text-slate-500 mb-1 leading-tight">
+                          Rekapitulasi volume realisasi tugas kedinasan per bulan yang disesuaikan menurut bagian Tugas Pokok dan Tugas Tambahan beserta persentase capaian operasional:
+                        </p>
+
+                        <div className="w-full overflow-hidden">
+                          <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
+                            <thead>
+                              <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200 print:border-black">
+                                <th className="py-1 px-1 text-center w-6 border border-slate-400 print:border-black">No</th>
+                                <th className="py-1 px-1.5 w-20 border border-slate-400 print:border-black font-bold">Bulan</th>
+                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[200px]">
+                                  Realisasi Tugas Pokok &amp; Volume Hasil
+                                </th>
+                                <th className="py-1 px-2 border border-slate-400 print:border-black min-w-[180px]">
+                                  Realisasi Tugas Tambahan &amp; Volume Hasil
+                                </th>
+                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">
+                                  Kegiatan
+                                </th>
+                                <th className="py-1 px-1 text-center border border-slate-400 print:border-black w-12 whitespace-nowrap">
+                                  Tuntas
+                                </th>
+                                <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black w-14 whitespace-nowrap font-bold">
+                                  Capaian
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {annualPerformance.items.map((item, idx) => (
+                                <tr key={item.monthIndex} className="border-b border-slate-300 print:border-black">
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">{idx + 1}</td>
+                                  <td className="py-0.5 px-1.5 font-semibold text-slate-900 border border-slate-300 print:border-black whitespace-nowrap">
+                                    {item.monthName}
+                                  </td>
+                                  <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-800 border border-slate-300 print:border-black">
+                                    {item.tupoksiSummary}
+                                  </td>
+                                  <td className="py-0.5 px-2 text-[9px] leading-tight text-slate-700 border border-slate-300 print:border-black">
+                                    {item.tambahanSummary}
+                                  </td>
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black">
+                                    {item.totalTasks}
+                                  </td>
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300 print:border-black text-emerald-800 font-semibold">
+                                    {item.completedTasks}
+                                  </td>
+                                  <td className="py-0.5 px-1.5 text-center font-mono font-bold text-emerald-700 border border-slate-300 print:border-black">
+                                    {item.percentage}%
+                                  </td>
+                                </tr>
+                              ))}
+                              <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200 print:border-black text-[9.5px]">
+                                <td colSpan={2} className="py-1 px-1.5 text-center font-bold">
+                                  TOTAL TAHUNAN
+                                </td>
+                                <td className="py-1 px-2 text-[9px]">
+                                  Total {annualPerformance.totalTupoksi} Kegiatan Tugas Pokok Terlaksana
+                                </td>
+                                <td className="py-1 px-2 text-[9px]">
+                                  Total {annualPerformance.totalTambahan} Kegiatan Tugas Tambahan Terlaksana
+                                </td>
+                                <td className="py-1 px-1 text-center font-mono">{annualPerformance.totalTasks}</td>
+                                <td className="py-1 px-1 text-center font-mono text-emerald-800">
+                                  {annualPerformance.totalCompleted}
+                                </td>
+                                <td className="py-1 px-1.5 text-center font-mono text-emerald-900 font-black">
+                                  {annualPerformance.averagePercentage.toFixed(1)}%
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ) : (
+                      (tasksPage1.length > 0 || relevantTasks.length === 0) && (
+                        <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
+                          <div className="flex justify-between items-center mb-1 break-inside-avoid">
                             <h4 className="font-bold text-xs text-slate-900 uppercase">
-                              {isPerpus ? 'IV.' : 'III.'} REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL YANG DILAKSANAKAN {remainingTasks.length > 0 ? '(BAGIAN 1)' : ''}
+                              {isPerpus ? 'IV.' : 'III.'} REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL YANG DILAKSANAKAN{' '}
+                              {remainingTasks.length > 0 ? '(BAGIAN 1)' : ''}
                             </h4>
                             <span className="font-mono text-[9.5px] text-slate-600">
-                              {tasksPage1.length} dari {relevantTasks.length} Tugas Tercatat
+                              {tasksPage1.length} dari {relevantTasks.length} Tugas (Urut Tgl 1 s.d. Akhir Bulan)
                             </span>
                           </div>
 
@@ -1904,7 +2277,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                   <th className="py-1 px-1.5 w-22 border border-slate-400 print:border-black">Klasifikasi</th>
                                   <th className="py-1 px-2 border border-slate-400 print:border-black">Uraian Tugas Kedinasan</th>
                                   <th className="py-1 px-1.5 border border-slate-400 print:border-black">Lokasi</th>
-                                  <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">Waktu</th>
+                                  <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">
+                                    Waktu
+                                  </th>
                                   <th className="py-1 px-1.5 border border-slate-400 print:border-black">Volume</th>
                                   <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black">Status</th>
                                 </tr>
@@ -1912,79 +2287,25 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               <tbody>
                                 {tasksPage1.length === 0 ? (
                                   <tr>
-                                    <td colSpan={8} className="py-4 text-center text-slate-500 italic border border-slate-400 print:border-black">
+                                    <td
+                                      colSpan={8}
+                                      className="py-4 text-center text-slate-500 italic border border-slate-400 print:border-black"
+                                    >
                                       Tidak ada catatan tugas operasional pada periode ini.
                                     </td>
                                   </tr>
                                 ) : (
-                                  tasksPage1.map((t, idx) => {
-                                    const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
-                                    const isExternal = isExternalOrOtherTask(t.category);
-                                    return (
-                                      <tr key={t.id} className="border-b border-slate-300 print:border-black">
-                                        <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
-                                          {idx + 1}
-                                        </td>
-                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">
-                                          {isExternal ? formatIndonesianDate(t.date) : t.date}
-                                        </td>
-                                        <td className="py-1 px-1.5 text-[9px] border border-slate-300 print:border-black whitespace-nowrap">
-                                          <span className={`font-bold ${isPokok ? 'text-blue-900' : 'text-amber-900'}`}>
-                                            {isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
-                                          </span>
-                                        </td>
-                                        <td className="py-1 px-2 border border-slate-300 print:border-black">
-                                          <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
-                                          {(t.jenisSurat || t.penerimaSurat) && (
-                                            <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
-                                              {[
-                                                t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
-                                                t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
-                                              ].filter(Boolean).join(' · ')}
-                                            </span>
-                                          )}
-                                          {t.petugas && (
-                                            <span className={`text-[8.5px] block mt-0.5 leading-tight print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
-                                              Pelaksana / Pembuat Surat: <strong>{t.petugas}</strong>
-                                            </span>
-                                          )}
-                                          {!isExternal && t.description && (
-                                            <span className="text-[9px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
-                                          )}
-                                          {t.notes && (
-                                            <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-tight">Ket: {t.notes}</span>
-                                          )}
-                                          {t.photoUrl && (
-                                            <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
-                                          )}
-                                        </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">{t.location || '-'}</td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                          {isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}
-                                        </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black text-[9.5px]">
-                                          {isExternal || !t.volumeUnit ? '-' : t.volumeUnit}
-                                        </td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold text-[9px]">
-                                          {isExternal ? (
-                                            <span className="text-slate-400">-</span>
-                                          ) : t.status === 'selesai' ? (
-                                            <span className="text-emerald-700 font-bold">Selesai 100%</span>
-                                          ) : (
-                                            <span className="text-amber-700 font-bold">Proses</span>
-                                          )}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })
+                                  renderTaskTableRows(tasksPage1, 0)
                                 )}
                                 {remainingTasks.length === 0 && relevantTasks.length > 0 && (
                                   <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200 print:border-black text-[9.5px]">
-                                    <td colSpan={3} className="py-1 px-1.5 text-center font-bold">TOTAL REKAPITULASI</td>
+                                    <td colSpan={3} className="py-1 px-1.5 text-center font-bold">
+                                      TOTAL REKAPITULASI
+                                    </td>
                                     <td colSpan={4} className="py-1 px-2">
                                       {relevantTasks.length} Tugas Operasional Terlaksana ({tupoksiTasks.length} Pokok / {tambahanTasks.length} Tambahan)
                                     </td>
-                                    <td className="py-1 px-1.5 text-center text-emerald-800 font-bold">
+                                    <td className="py-1 px-1.5 text-center text-emerald-800 print:text-black font-bold">
                                       {completedCount}/{relevantTasks.length} Tuntas
                                     </td>
                                   </tr>
@@ -1994,143 +2315,88 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           </div>
                           {remainingTasks.length > 0 && (
                             <div className="text-[9px] text-slate-500 italic mt-1 text-right">
-                              *(Catatan: Rincian tugas ke-{page1Limit + 1} s.d. {relevantTasks.length} tercantum secara lengkap pada lembar lampiran berikutnya)
+                              *(Rincian tugas ke-{tasksPage1.length + 1} s.d. {relevantTasks.length} berlanjut penuh pada lembar berikutnya)
                             </div>
                           )}
                         </div>
-                      )}
-                    </div>
+                      )
+                    )}
                   </div>
 
                   {/* Lembar 1 Page Footer */}
                   <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
-                    <span>{schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman 1 dari {totalPages}</span>
+                    <span>
+                      {schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman 1 dari {totalPages}
+                    </span>
                   </div>
                 </div>
 
                 {/* ========================================================
-                    LEMBAR LAMPIRAN I: REKAPITULASI RINCIAN TUGAS HARIAN
-                    (DYNAMIC CHUNKED PAGINATION - HANYA DIBUAT JIKA ADA SISA TUGAS)
+                    LEMBAR LAMPIRAN I: RINCIAN TUGAS HARIAN (DIKALIBRASI FULL KERTAS)
                     ======================================================== */}
-                {subsequentTaskChunks.map((chunk, chunkIdx) => {
+                {subsequentTaskChunks.map((chunkObj, chunkIdx) => {
                   const pageNum = 2 + chunkIdx;
                   const isLastTaskChunk = chunkIdx === subsequentTaskChunks.length - 1;
+                  const sectionPartNumber = tasksPage1.length > 0 ? chunkIdx + 2 : chunkIdx + 1;
 
                   return (
-                    <React.Fragment key={chunkIdx}>
+                    <React.Fragment key={`task-sheet-${chunkIdx}`}>
                       <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
                         <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200">
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Lembar {pageNum} dari {totalPages} (Lampiran I: Rekapitulasi Rincian Catatan Tugas Harian - Bagian {chunkIdx + 2})</span>
+                          <span>
+                            Lembar {pageNum} dari {totalPages} (Rincian Tugas Harian - Bagian {sectionPartNumber})
+                          </span>
                         </span>
-                        <span className="text-[11px] text-slate-400">Standar A4 Kedinasan</span>
+                        <span className="text-[11px] text-slate-500 font-mono">
+                          Full {printSettings.paperSize} ({chunkObj.items.length} baris)
+                        </span>
                       </div>
 
-                      <div 
-                        className={`print-page bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none min-h-[960px] sm:min-h-[1020px] print:min-h-0 print:h-auto ${
+                      <div
+                        className={`print-page print-sheet-segmented bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none ${sheetHeightClass} ${paperWidthClass} ${
                           mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
                         }`}
-                        style={{ 
-                          boxSizing: 'border-box'
-                        }}
+                        style={{ boxSizing: 'border-box' }}
                       >
                         <div>
-                          {/* KOP SURAT RESMI DI SETIAP LEMBAR LAMPIRAN */}
-                          <KopSurat config={schoolConfig} isPrintVersion={true} className="mb-2" />
+                          {renderContinuationHeader(
+                            `Lampiran I: Rincian Tugas Operasional (Bagian ${sectionPartNumber})`
+                          )}
 
-                          {/* SUB-HEADER IDENTITAS DOKUMEN */}
-                          <div className="border-b border-slate-400 pb-1.5 mb-2.5 text-xs flex justify-between items-center font-semibold text-slate-700">
-                            <span>{schoolConfig.namaSekolah} — Lampiran I: Rekapitulasi Rincian Tugas Operasional (Bagian {chunkIdx + 2})</span>
-                            <span className="font-mono text-[10.5px]">No: {nomorSurat}</span>
-                          </div>
-
-                          <div className="my-2 text-xs">
+                          <div className="my-1.5 text-xs">
                             <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-2 print:border-black break-inside-avoid">
-                              {isPerpus ? 'IV.' : 'III.'} REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL YANG DILAKSANAKAN (LANJUTAN BAGIAN ${chunkIdx + 2})
+                              {isPerpus ? 'IV.' : 'III.'} REKAPITULASI RINCIAN TUGAS HARIAN OPERASIONAL (
+                              {tasksPage1.length > 0 ? `LANJUTAN BAGIAN ${sectionPartNumber}` : `BAGIAN ${sectionPartNumber}`})
                             </h4>
 
                             <div className="w-full overflow-hidden">
-                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10.5px]">
+                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
                                 <thead>
                                   <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200 print:border-black">
-                                    <th className="py-1 px-1.5 text-center w-8 border border-slate-400 print:border-black">No</th>
+                                    <th className="py-1 px-1.5 text-center w-7 border border-slate-400 print:border-black">No</th>
                                     <th className="py-1 px-1.5 w-20 border border-slate-400 print:border-black">Tanggal</th>
                                     <th className="py-1 px-1.5 w-22 border border-slate-400 print:border-black">Klasifikasi</th>
                                     <th className="py-1 px-2 border border-slate-400 print:border-black">Uraian Tugas / Pekerjaan Kedinasan</th>
                                     <th className="py-1 px-1.5 border border-slate-400 print:border-black">Lokasi</th>
-                                    <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">Waktu</th>
+                                    <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black whitespace-nowrap">
+                                      Waktu
+                                    </th>
                                     <th className="py-1 px-1.5 border border-slate-400 print:border-black">Volume</th>
                                     <th className="py-1 px-1.5 text-center border border-slate-400 print:border-black">Status</th>
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {chunk.map((t, idx) => {
-                                    const isPokok = getTaskClassification(role, t.category, t.taskType) === 'pokok';
-                                    const isExternal = isExternalOrOtherTask(t.category);
-                                    return (
-                                      <tr key={t.id} className="border-b border-slate-300 print:border-black">
-                                        <td className="py-1 px-1.5 text-center font-mono border border-slate-300 print:border-black">
-                                          {page1Limit + chunkIdx * tasksPerPageSubsequent + idx + 1}
-                                        </td>
-                                        <td className="py-1 px-1.5 font-mono whitespace-nowrap border border-slate-300 print:border-black">
-                                          {isExternal ? formatIndonesianDate(t.date) : t.date}
-                                        </td>
-                                        <td className="py-1 px-1.5 text-[9px] border border-slate-300 print:border-black whitespace-nowrap">
-                                          <span className={`font-semibold ${isPokok ? 'text-blue-900' : 'text-amber-900'}`}>
-                                            {isExternal ? 'Dinas Luar / Lainnya' : isPokok ? 'Tugas Pokok' : 'Tambahan'}
-                                          </span>
-                                        </td>
-                                        <td className="py-1 px-2 border border-slate-300 print:border-black">
-                                          <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
-                                          {(t.jenisSurat || t.penerimaSurat) && (
-                                            <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
-                                              {[
-                                                t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
-                                                t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
-                                              ].filter(Boolean).join(' · ')}
-                                            </span>
-                                          )}
-                                          {t.petugas && (
-                                            <span className={`text-[8.5px] block mt-0.5 leading-tight print:text-black ${isExternal ? 'text-amber-900 font-medium' : 'text-slate-600'}`}>
-                                              Pelaksana / Pembuat Surat: <strong>{t.petugas}</strong>
-                                            </span>
-                                          )}
-                                          {!isExternal && t.description && (
-                                            <span className="text-[9.5px] text-slate-600 block mt-0.5 leading-tight">{t.description}</span>
-                                          )}
-                                          {t.notes && (
-                                            <span className="text-[8.5px] italic text-slate-500 block mt-0.5 leading-tight">Ket: {t.notes}</span>
-                                          )}
-                                          {t.photoUrl && (
-                                            <span className="text-[8.5px] text-blue-600 font-medium inline-block mt-0.5 no-print">📷 Ada bukti foto</span>
-                                          )}
-                                        </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black">{t.location || '-'}</td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black whitespace-nowrap font-mono text-[9px]">
-                                          {isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}
-                                        </td>
-                                        <td className="py-1 px-1.5 border border-slate-300 print:border-black font-medium">
-                                          {isExternal || !t.volumeUnit ? '-' : t.volumeUnit}
-                                        </td>
-                                        <td className="py-1 px-1.5 text-center border border-slate-300 print:border-black font-semibold uppercase text-[9px]">
-                                          {isExternal ? (
-                                            <span className="text-slate-400">-</span>
-                                          ) : t.status === 'selesai' ? (
-                                            <span className="text-emerald-700">Selesai 100%</span>
-                                          ) : (
-                                            <span className="text-amber-700">Dalam Proses</span>
-                                          )}
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
+                                  {renderTaskTableRows(chunkObj.items, chunkObj.startIndex)}
                                   {isLastTaskChunk && relevantTasks.length > 0 && (
                                     <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200 print:border-black text-[9.5px]">
-                                      <td colSpan={3} className="py-1 px-1.5 text-center font-bold">TOTAL REKAPITULASI</td>
+                                      <td colSpan={3} className="py-1 px-1.5 text-center font-bold">
+                                        TOTAL REKAPITULASI
+                                      </td>
                                       <td colSpan={4} className="py-1 px-2">
                                         {relevantTasks.length} Tugas Operasional Terlaksana ({tupoksiTasks.length} Tugas Pokok / {tambahanTasks.length} Tugas Tambahan)
                                       </td>
-                                      <td className="py-1 px-1.5 text-center text-emerald-800 font-bold">
+                                      <td className="py-1 px-1.5 text-center text-emerald-800 print:text-black font-bold">
                                         {completedCount}/{relevantTasks.length} Tuntas
                                       </td>
                                     </tr>
@@ -2141,9 +2407,10 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Page Footer */}
                         <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
-                          <span>{schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman {pageNum} dari {totalPages}</span>
+                          <span>
+                            {schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman {pageNum} dari {totalPages}
+                          </span>
                         </div>
                       </div>
                     </React.Fragment>
@@ -2151,49 +2418,47 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                 })}
 
                 {/* ========================================================
-                    LEMBAR LAMPIRAN II: SARANA PRASARANA (INVENTARIS) & FOTO
-                    (TERPISAH BERSIH & RAPI AGAR TIDAK MENEKAN PENGESAHAN)
+                    LEMBAR LAMPIRAN II: PERPUS / SARANA PRASARANA & FOTO BUKTI
+                    (HANYA DIRENDER JIKA ADA DATA NYATA — NOL HALAMAN KOSONG)
                     ======================================================== */}
-                {(() => {
-                  const invPageNum = 1 + subsequentTaskChunks.length + 1;
+                {lampiranInvBatches.map((invBatch, invBatchIdx) => {
+                  const invPageNum = 1 + subsequentTaskChunks.length + invBatchIdx + 1;
+                  const isFirstLampiranSheet = invBatchIdx === 0;
+                  const isLastLampiranSheet = invBatchIdx === lampiranInvBatches.length - 1;
+
                   return (
-                    <>
+                    <React.Fragment key={`lampiran-sheet-${invBatchIdx}`}>
                       <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
                         <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200">
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Lembar {invPageNum} dari {totalPages} (Lampiran II: Sarana Prasarana & Dokumentasi Foto Bukti)</span>
+                          <span>
+                            Lembar {invPageNum} dari {totalPages} (Lampiran Sarpras{tasksWithPhotos.length > 0 ? ' & Dokumentasi Foto' : ''})
+                          </span>
                         </span>
-                        <span className="text-[11px] text-slate-400">Standar A4 Kedinasan</span>
+                        <span className="text-[11px] text-slate-500 font-mono">Full {printSettings.paperSize}</span>
                       </div>
 
-                      <div 
-                        className={`print-page bg-white border border-slate-300 shadow-xl rounded-xl p-6 sm:p-8 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 min-h-[960px] sm:min-h-[1020px] print:min-h-0 ${
+                      <div
+                        className={`print-page print-sheet-segmented bg-white border border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none ${sheetHeightClass} ${paperWidthClass} ${
                           mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
                         }`}
-                        style={{ 
-                          boxSizing: 'border-box'
-                        }}
+                        style={{ boxSizing: 'border-box' }}
                       >
                         <div>
-                          {/* KOP SURAT RESMI DI SETIAP LEMBAR LAMPIRAN */}
-                          <KopSurat config={schoolConfig} isPrintVersion={true} className="mb-2" />
+                          {renderContinuationHeader(
+                            `Lampiran II: ${
+                              isPerpus
+                                ? 'Koleksi Perpustakaan, Sarana Prasarana & Dokumentasi'
+                                : 'Sarana Prasarana & Dokumentasi'
+                            }${lampiranInvBatches.length > 1 ? ` (Bagian ${invBatchIdx + 1})` : ''}`
+                          )}
 
-                          {/* SUB-HEADER IDENTITAS DOKUMEN */}
-                          <div className="border-b border-slate-400 pb-1.5 mb-3 text-xs flex justify-between items-center font-semibold text-slate-700">
-                            <span>{schoolConfig.namaSekolah} — Lampiran II: Sarana Prasarana & Dokumentasi</span>
-                            <span className="font-mono text-[10.5px]">No: {nomorSurat}</span>
-                          </div>
-
-                          {/* KHUSUS PERPUSTAKAAN: REKAPITULASI & PERSENTASE PENAMBAHAN BUKU PER BULAN */}
-                          {isPerpus && !isMonthly && (
-                            <div className="my-2.5 text-xs break-inside-avoid">
-                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black">
-                                III.A. REKAPITULASI & PERSENTASE PENAMBAHAN BUKU BARU PER BULAN (TAHUN ANGGARAN {annualYear})
+                          {/* KHUSUS PERPUSTAKAAN TAHUNAN */}
+                          {isFirstLampiranSheet && isPerpus && !isMonthly && (
+                            <div className="my-2 text-xs">
+                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black break-inside-avoid">
+                                III.A. REKAPITULASI &amp; PERSENTASE PENAMBAHAN BUKU BARU PER BULAN ({annualYear})
                               </h4>
-                              <p className="text-[10px] text-slate-600 mb-1.5">
-                                Matriks pemantauan pertumbuhan dan persentase penambahan koleksi buku baru per bulan guna mengukur peningkatan secara berkala:
-                              </p>
-
                               <div className="overflow-x-auto mb-3">
                                 <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
                                   <thead>
@@ -2202,9 +2467,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       <th className="py-1 px-2 border border-slate-400">Bulan Pengadaan</th>
                                       <th className="py-1 px-2 text-center border border-slate-400">Judul Baru</th>
                                       <th className="py-1 px-2 text-center border border-slate-400">Eksemplar Masuk</th>
-                                      <th className="py-1 px-2 text-center border border-slate-400">% Porsi dari Total Tahun</th>
-                                      <th className="py-1 px-2 text-center border border-slate-400">Peningkatan vs Bln Lalu</th>
-                                      <th className="py-1 px-2 text-center border border-slate-400">Akumulasi Koleksi</th>
+                                      <th className="py-1 px-2 text-center border border-slate-400">% Porsi Tahun</th>
+                                      <th className="py-1 px-2 text-center border border-slate-400">Peningkatan</th>
+                                      <th className="py-1 px-2 text-center border border-slate-400">Akumulasi</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -2212,13 +2477,25 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       <tr key={st.monthNum} className="border-b border-slate-300">
                                         <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{st.monthNum}</td>
                                         <td className="py-1 px-2 font-medium border border-slate-300">{st.monthName}</td>
-                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">{st.judulCount > 0 ? `${st.judulCount} judul` : '-'}</td>
-                                        <td className="py-1 px-2 text-center font-bold font-mono border border-slate-300">{st.eksemplarCount > 0 ? `${st.eksemplarCount} eks` : '-'}</td>
+                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">
+                                          {st.judulCount > 0 ? `${st.judulCount} judul` : '-'}
+                                        </td>
+                                        <td className="py-1 px-2 text-center font-bold font-mono border border-slate-300">
+                                          {st.eksemplarCount > 0 ? `${st.eksemplarCount} eks` : '-'}
+                                        </td>
                                         <td className="py-1 px-2 text-center font-mono font-semibold border border-slate-300">
                                           {st.percentShare > 0 ? `${st.percentShare.toFixed(1)}%` : '-'}
                                         </td>
                                         <td className="py-1 px-2 text-center font-mono text-[9.5px] border border-slate-300">
-                                          <span className={st.trend === 'up' ? 'font-bold text-emerald-800' : st.trend === 'down' ? 'text-rose-700' : 'text-slate-500'}>
+                                          <span
+                                            className={
+                                              st.trend === 'up'
+                                                ? 'font-bold text-emerald-800 print:text-black'
+                                                : st.trend === 'down'
+                                                ? 'text-rose-700 print:text-black'
+                                                : 'text-slate-500'
+                                            }
+                                          >
                                             {st.growthText}
                                           </span>
                                         </td>
@@ -2226,19 +2503,29 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       </tr>
                                     ))}
                                     <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-400 print:bg-slate-200">
-                                      <td colSpan={2} className="py-1 px-2 text-center font-bold">TOTAL PENAMBAHAN TAHUNAN</td>
-                                      <td className="py-1 px-2 text-center font-mono">{annualMonthlyBookStats.reduce((s, m) => s + m.judulCount, 0)} judul</td>
-                                      <td className="py-1 px-2 text-center font-mono text-blue-900 font-black">{annualMonthlyBookStats.reduce((s, m) => s + m.eksemplarCount, 0)} eks</td>
+                                      <td colSpan={2} className="py-1 px-2 text-center font-bold">
+                                        TOTAL PENAMBAHAN TAHUNAN
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-mono">
+                                        {annualMonthlyBookStats.reduce((s, m) => s + m.judulCount, 0)} judul
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-mono text-blue-900 print:text-black font-black">
+                                        {annualMonthlyBookStats.reduce((s, m) => s + m.eksemplarCount, 0)} eks
+                                      </td>
                                       <td className="py-1 px-2 text-center font-mono">100.0%</td>
-                                      <td className="py-1 px-2 text-center text-[9px] font-semibold text-emerald-800">Pertumbuhan Tercatat</td>
-                                      <td className="py-1 px-2 text-center font-mono">{annualMonthlyBookStats.reduce((s, m) => s + m.eksemplarCount, 0)} eks</td>
+                                      <td className="py-1 px-2 text-center text-[9px] font-semibold text-emerald-800 print:text-black">
+                                        Pertumbuhan Tercatat
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-mono">
+                                        {annualMonthlyBookStats.reduce((s, m) => s + m.eksemplarCount, 0)} eks
+                                      </td>
                                     </tr>
                                   </tbody>
                                 </table>
                               </div>
 
-                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 mt-3 print:border-black">
-                                III.A2. REKAPITULASI PENAMBAHAN ANGGOTA PERPUSTAKAAN PER BULAN (L/P) ({annualYear})
+                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 mt-3 print:border-black break-inside-avoid">
+                                III.A2. REKAPITULASI PENAMBAHAN ANGGOTA PERPUSTAKAAN PER BULAN ({annualYear})
                               </h4>
                               <div className="overflow-x-auto mb-3">
                                 <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
@@ -2256,11 +2543,21 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                     {annualPerformance.items.map((item, idx) => (
                                       <tr key={item.monthIndex} className="border-b border-slate-300">
                                         <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
-                                        <td className="py-1 px-2 font-medium border border-slate-300">{item.monthName} {annualYear}</td>
-                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">L:{item.membersAddedGuruL} / P:{item.membersAddedGuruP}</td>
-                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">L:{item.membersAddedStaffL} / P:{item.membersAddedStaffP}</td>
-                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">L:{item.membersAddedSiswaL} / P:{item.membersAddedSiswaP}</td>
-                                        <td className="py-1 px-2 text-center font-bold font-mono border border-slate-300">+{item.membersAddedTotal} org</td>
+                                        <td className="py-1 px-2 font-medium border border-slate-300">
+                                          {item.monthName} {annualYear}
+                                        </td>
+                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">
+                                          L:{item.membersAddedGuruL} / P:{item.membersAddedGuruP}
+                                        </td>
+                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">
+                                          L:{item.membersAddedStaffL} / P:{item.membersAddedStaffP}
+                                        </td>
+                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">
+                                          L:{item.membersAddedSiswaL} / P:{item.membersAddedSiswaP}
+                                        </td>
+                                        <td className="py-1 px-2 text-center font-bold font-mono border border-slate-300">
+                                          +{item.membersAddedTotal} org
+                                        </td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -2270,25 +2567,20 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           )}
 
                           {/* KHUSUS PERPUSTAKAAN: LAMPIRAN KOLEKSI BUKU */}
-                          {isPerpus && (
-                            <div className="my-2 text-xs break-inside-avoid">
-                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black">
-                                {isMonthly 
-                                  ? `III. LAMPIRAN PENAMBAHAN BUKU BARU & PENGADAAN BULAN ${MONTH_NAMES[(monthlyData?.month || 9) - 1].toUpperCase()} ${monthlyData?.year || 2026}`
-                                  : `III.B. LAMPIRAN KATALOG KOLEKSI BUKU PERPUSTAKAAN PER KELAS & MATA PELAJARAN`
-                                }
+                          {isFirstLampiranSheet && isPerpus && (!isMonthly || monthlyNewBooks.length > 0) && (
+                            <div className="my-2 text-xs">
+                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black break-inside-avoid">
+                                {isMonthly
+                                  ? `III. LAMPIRAN PENAMBAHAN BUKU BARU BULAN ${MONTH_NAMES[(monthlyData?.month || 9) - 1].toUpperCase()} ${monthlyData?.year || 2026}`
+                                  : 'III.B. LAMPIRAN KATALOG KOLEKSI BUKU PERPUSTAKAAN PER KELAS & MATA PELAJARAN'}
                               </h4>
-                              <p className="text-[10px] text-slate-600 mb-1.5 flex justify-between items-center">
-                                <span>
-                                  {isMonthly 
-                                    ? `Daftar buku baru yang masuk / dibeli sekolah pada bulan berjalan (${monthlyNewBooks.length} judul / ${totalNewCopies} eks):`
-                                    : `Rekapitulasi jumlah buku keseluruhan per kelas sesuai judul mata pelajaran (${libraryBooks.length} judul / ${totalAllBookCopies} eks):`
-                                  }
-                                </span>
+                              <p className="text-[10px] text-slate-600 mb-1.5">
+                                {isMonthly
+                                  ? `Daftar buku baru yang masuk / dibeli sekolah pada bulan berjalan (${monthlyNewBooks.length} judul / ${totalNewCopies} eks):`
+                                  : `Rekapitulasi jumlah buku keseluruhan per kelas (${libraryBooks.length} judul / ${totalAllBookCopies} eks):`}
                               </p>
 
                               {isMonthly ? (
-                                /* TABEL BULANAN: BUKU BARU YANG MASUK */
                                 <div className="overflow-x-auto mb-3">
                                   <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
                                     <thead>
@@ -2297,86 +2589,84 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         <th className="py-1 px-2 border border-slate-400">Judul Buku</th>
                                         <th className="py-1 px-1.5 border border-slate-400">Pengarang / Penerbit</th>
                                         <th className="py-1 px-1.5 border border-slate-400 text-center">Kelas</th>
-                                        <th className="py-1 px-1.5 border border-slate-400">DDC & Kategori</th>
+                                        <th className="py-1 px-1.5 border border-slate-400">DDC &amp; Kategori</th>
                                         <th className="py-1 px-1.5 border border-slate-400 text-center">Tgl Masuk</th>
                                         <th className="py-1 px-1.5 border border-slate-400">Sumber Dana</th>
                                         <th className="py-1 px-1.5 text-center border border-slate-400 font-bold">Jml (Eks)</th>
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {monthlyNewBooks.length === 0 ? (
-                                        <tr>
-                                          <td colSpan={8} className="py-3 text-center text-slate-500 italic border border-slate-300">
-                                            Pada bulan berjalan tidak ada penambahan buku baru yang masuk / dibeli. Seluruh koleksi terpelihara baik.
+                                      {monthlyNewBooks.map((b, idx) => (
+                                        <tr key={b.id} className="border-b border-slate-300">
+                                          <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                          <td className="py-1 px-2 border border-slate-300 font-semibold">{b.judul}</td>
+                                          <td className="py-1 px-1.5 border border-slate-300 text-[9.5px]">
+                                            {b.pengarang || b.penulis || '-'}
+                                          </td>
+                                          <td className="py-1 px-1.5 text-center border border-slate-300 font-medium">
+                                            {b.kelas || '-'}
+                                          </td>
+                                          <td className="py-1 px-1.5 border border-slate-300">
+                                            <span className="font-mono text-[9px] block text-blue-900 print:text-black">
+                                              {b.ddcKlasifikasi || b.ddc || '-'}
+                                            </span>
+                                            <span className="text-[8.5px] text-slate-600 uppercase font-semibold">
+                                              {b.statusBuku || b.kategori || 'Buku Teks'}
+                                            </span>
+                                          </td>
+                                          <td className="py-1 px-1.5 text-center border border-slate-300 font-mono text-[9px]">
+                                            {b.tanggalMasuk || '-'}
+                                          </td>
+                                          <td className="py-1 px-1.5 border border-slate-300 text-[9px]">
+                                            {b.sumberPengadaan || 'Dana BOS'}
+                                          </td>
+                                          <td className="py-1 px-1.5 text-center font-bold border border-slate-300 text-emerald-900 print:text-black">
+                                            {b.jumlah} eks
                                           </td>
                                         </tr>
-                                      ) : (
-                                        monthlyNewBooks.map((b, idx) => (
-                                          <tr key={b.id} className="border-b border-slate-300">
-                                            <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
-                                            <td className="py-1 px-2 border border-slate-300 font-semibold">{b.judul}</td>
-                                            <td className="py-1 px-1.5 border border-slate-300 text-[9.5px]">{b.pengarang || b.penulis || '-'}</td>
-                                            <td className="py-1 px-1.5 text-center border border-slate-300 font-medium">{b.kelas || '-'}</td>
-                                            <td className="py-1 px-1.5 border border-slate-300">
-                                              <span className="font-mono text-[9px] block text-blue-900">{b.ddcKlasifikasi || b.ddc || '-'}</span>
-                                              <span className="text-[8.5px] text-slate-600 uppercase font-semibold">{b.statusBuku || b.kategori || 'Buku Teks'}</span>
-                                            </td>
-                                            <td className="py-1 px-1.5 text-center border border-slate-300 font-mono text-[9px]">{b.tanggalMasuk || '-'}</td>
-                                            <td className="py-1 px-1.5 border border-slate-300 text-[9px]">{b.sumberPengadaan || 'Dana BOS'}</td>
-                                            <td className="py-1 px-1.5 text-center font-bold border border-slate-300 text-emerald-900">{b.jumlah} eks</td>
-                                          </tr>
-                                        ))
-                                      )}
+                                      ))}
                                     </tbody>
-                                    {monthlyNewBooks.length > 0 && (
-                                      <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-400 text-slate-900">
-                                        <tr>
-                                          <td colSpan={7} className="py-1 px-2 text-right border border-slate-400 uppercase text-[9.5px]">
-                                            Total Penambahan Buku Bulan Ini:
-                                          </td>
-                                          <td className="py-1 px-1.5 text-center font-mono text-emerald-900 font-black border border-slate-400">
-                                            {totalNewCopies} eks
-                                          </td>
-                                        </tr>
-                                      </tfoot>
-                                    )}
+                                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-400 text-slate-900">
+                                      <tr>
+                                        <td colSpan={7} className="py-1 px-2 text-right border border-slate-400 uppercase text-[9.5px]">
+                                          Total Penambahan Buku Bulan Ini:
+                                        </td>
+                                        <td className="py-1 px-1.5 text-center font-mono text-emerald-900 print:text-black font-black border border-slate-400">
+                                          {totalNewCopies} eks
+                                        </td>
+                                      </tr>
+                                    </tfoot>
                                   </table>
                                 </div>
                               ) : (
-                                /* TABEL TAHUNAN: KOMPILASI JUMLAH BUKU PER KELAS SESUAI JUDUL MATA PELAJARAN */
-                                <div className="space-y-2 mb-3">
-                                  {annualClassGroupedBooks.length === 0 ? (
-                                    <div className="py-3 text-center text-slate-500 italic border border-slate-300 rounded">
-                                      Belum ada data buku yang terdaftar.
-                                    </div>
-                                  ) : (
+                                annualClassGroupedBooks.length > 0 && (
+                                  <div className="space-y-2 mb-3">
                                     <div className="border border-slate-400 rounded overflow-hidden">
                                       <table className="w-full text-left border-collapse text-[10px]">
                                         <thead>
                                           <tr className="bg-slate-200 text-slate-900 font-bold border-b border-slate-400">
                                             <th className="py-1 px-2 text-center w-8 border-r border-slate-400">No</th>
                                             <th className="py-1 px-2 border-r border-slate-400">Mata Pelajaran / Judul Buku</th>
-                                            <th className="py-1 px-2 border-r border-slate-400">Klasifikasi DDC & Kategori</th>
+                                            <th className="py-1 px-2 border-r border-slate-400">Klasifikasi DDC &amp; Kategori</th>
                                             <th className="py-1 px-2 text-center font-bold">Jumlah Eksemplar</th>
                                           </tr>
                                         </thead>
                                         <tbody>
-                                          {annualClassGroupedBooks.map((clsGroup, grpIdx) => (
+                                          {annualClassGroupedBooks.map((clsGroup) => (
                                             <React.Fragment key={clsGroup.id}>
-                                              {/* Header Per Kelas */}
                                               <tr className="bg-slate-100 border-t-2 border-b border-slate-300 font-bold">
                                                 <td colSpan={3} className="py-1 px-2 text-slate-900 text-[10.5px] border-r border-slate-300">
-                                                  📚 <span className="uppercase tracking-wide">{clsGroup.label}</span>
-                                                  <span className="text-[9.5px] font-normal text-slate-600 ml-2">({clsGroup.totalJudul} Judul Mata Pelajaran)</span>
+                                                  <span className="uppercase tracking-wide">{clsGroup.label}</span>
+                                                  <span className="text-[9.5px] font-normal text-slate-600 ml-2">
+                                                    ({clsGroup.totalJudul} Judul)
+                                                  </span>
                                                 </td>
-                                                <td className="py-1 px-2 text-center font-mono text-blue-900 font-bold bg-blue-50/50">
+                                                <td className="py-1 px-2 text-center font-mono text-blue-900 print:text-black font-bold bg-blue-50/50">
                                                   Subtotal: {clsGroup.totalCopies} eks
                                                 </td>
                                               </tr>
-
-                                              {/* List Judul Buku Dalam Kelas Ini */}
                                               {clsGroup.subjects.map((sub, sIdx) => (
-                                                <tr key={sIdx} className="border-b border-slate-200 hover:bg-slate-50/60">
+                                                <tr key={sIdx} className="border-b border-slate-200">
                                                   <td className="py-0.5 px-2 text-center font-mono text-slate-500 border-r border-slate-200">
                                                     {sIdx + 1}
                                                   </td>
@@ -2384,7 +2674,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                                     {sub.judul}
                                                   </td>
                                                   <td className="py-0.5 px-2 text-slate-600 border-r border-slate-200">
-                                                    <span className="font-mono text-[9px] text-blue-800">{sub.ddc}</span> · <span className="text-[9px]">{sub.kategori}</span>
+                                                    <span className="font-mono text-[9px] text-blue-800 print:text-black">{sub.ddc}</span> ·{' '}
+                                                    <span className="text-[9px]">{sub.kategori}</span>
                                                   </td>
                                                   <td className="py-0.5 px-2 text-center font-bold font-mono text-slate-900">
                                                     {sub.totalEksemplar} eks
@@ -2399,206 +2690,231 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                             <td colSpan={3} className="py-1.5 px-3 text-right uppercase text-[10px] border-r border-slate-400">
                                               TOTAL SELURUH KOLEKSI BUKU PERPUSTAKAAN:
                                             </td>
-                                            <td className="py-1.5 px-2 text-center font-mono text-emerald-900 font-black text-xs">
+                                            <td className="py-1.5 px-2 text-center font-mono text-emerald-900 print:text-black font-black text-xs">
                                               {totalAllBookCopies} eks
                                             </td>
                                           </tr>
                                         </tfoot>
                                       </table>
                                     </div>
-                                  )}
-                                </div>
+                                  </div>
+                                )
                               )}
                             </div>
                           )}
 
-                          {/* LAMPIRAN INVENTARIS SARANA PRASARANA KERJA */}
-                          <div className="my-2 text-xs">
-                            <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black break-inside-avoid">
-                              {isPerpus ? 'IV.' : 'III.'} LAMPIRAN DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL KERJA
-                            </h4>
-                            <p className="text-[10.5px] text-slate-600 mb-2">
-                              Peralatan dinas pendukung operasional yang dipertanggungjawabkan kepada Operator Layanan Operasional ({roleTitle}):
-                            </p>
-
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[11px]">
+                          {/* LAMPIRAN INVENTARIS SARANA PRASARANA KERJA (LENGKAP, TIDAK TERPOTONG 8 ITEM) */}
+                          {invBatch.items.length > 0 && (
+                            <div className="my-2 text-xs">
+                              <div className="flex justify-between items-center mb-1 break-inside-avoid border-b border-slate-300 pb-1 print:border-black">
+                                <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase">
+                                  {isPerpus ? 'V.' : 'IV.'} LAMPIRAN DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL (
+                                  {roleTitle.toUpperCase()}
+                                  {lampiranInvBatches.length > 1 ? ` - BAGIAN ${invBatchIdx + 1}` : ''})
+                                </h4>
+                                <span className="font-mono text-[9.5px] text-slate-600">
+                                  {roleInventories.length} Item Terdaftar
+                                </span>
+                              </div>
+                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
                                 <thead>
                                   <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-400 print:bg-slate-200">
-                                    <th className="py-1 px-2 text-center w-8 border border-slate-400">No</th>
+                                    <th className="py-1 px-1.5 text-center w-8 border border-slate-400">No</th>
                                     <th className="py-1 px-2 border border-slate-400">Kode Barang</th>
-                                    <th className="py-1 px-2.5 border border-slate-400">Nama Barang / Spesifikasi</th>
-                                    <th className="py-1 px-2 text-center border border-slate-400">Jml</th>
-                                    <th className="py-1 px-2 border border-slate-400">Kondisi</th>
+                                    <th className="py-1 px-2 border border-slate-400">Nama Barang / Spesifikasi</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Jumlah</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Kondisi</th>
                                     <th className="py-1 px-2 border border-slate-400">Lokasi Penempatan</th>
                                   </tr>
                                 </thead>
                                 <tbody>
-                                  {roleInventories.length === 0 ? (
-                                    <tr>
-                                      <td colSpan={6} className="py-4 text-center text-slate-500 italic border border-slate-300">
-                                        Belum ada catatan inventaris sarana prasarana.
+                                  {invBatch.items.map((item, idx) => (
+                                    <tr key={item.id || idx} className="border-b border-slate-300">
+                                      <td className="py-1 px-1.5 text-center font-mono border border-slate-300">
+                                        {invBatch.startIndex + idx + 1}
+                                      </td>
+                                      <td className="py-1 px-2 font-mono text-[9.5px] border border-slate-300">
+                                        {item.kodeBarang || '-'}
+                                      </td>
+                                      <td className="py-1 px-2 border border-slate-300">
+                                        <span className="font-semibold text-slate-900 block">{item.namaBarang}</span>
+                                        {item.merkModel && (
+                                          <span className="text-[9px] text-slate-500 block">{item.merkModel}</span>
+                                        )}
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-semibold font-mono border border-slate-300">
+                                        {item.jumlah} {item.satuan}
+                                      </td>
+                                      <td className="py-1 px-2 text-center border border-slate-300">
+                                        <span
+                                          className={`text-[9.5px] font-bold ${
+                                            item.kondisi === 'Baik' ? 'text-emerald-700 print:text-black' : 'text-amber-700 print:text-black'
+                                          }`}
+                                        >
+                                          {item.kondisi}
+                                        </span>
+                                      </td>
+                                      <td className="py-1 px-2 border border-slate-300 text-[9.5px]">
+                                        {item.lokasiPenyimpanan || '-'}
                                       </td>
                                     </tr>
-                                  ) : (
-                                    roleInventories.slice(0, 8).map((item, idx) => (
-                                      <tr key={item.id} className="border-b border-slate-300">
-                                        <td className="py-1 px-2 text-center font-mono border border-slate-300">{idx + 1}</td>
-                                        <td className="py-1 px-2 font-mono text-[10px] border border-slate-300">{item.kodeBarang}</td>
-                                        <td className="py-1 px-2.5 border border-slate-300">
-                                          <span className="font-semibold text-slate-900 block">{item.namaBarang}</span>
-                                          <span className="text-[9.5px] text-slate-500 block">{item.merkModel}</span>
-                                        </td>
-                                        <td className="py-1 px-2 text-center font-semibold border border-slate-300">{item.jumlah} {item.satuan}</td>
-                                        <td className="py-1 px-2 border border-slate-300">
-                                          <span className={`text-[10px] font-bold ${
-                                            item.kondisi === 'Baik' ? 'text-emerald-700' : 'text-amber-700'
-                                          }`}>
-                                            {item.kondisi}
-                                          </span>
-                                        </td>
-                                        <td className="py-1 px-2 border border-slate-300 text-[10px]">{item.lokasiPenyimpanan}</td>
-                                      </tr>
-                                    ))
-                                  )}
+                                  ))}
                                 </tbody>
                               </table>
                             </div>
-                          </div>
+                          )}
 
-                          {/* LAMPIRAN DOKUMENTASI FOTO (JIKA ADA BUKTI FOTO) */}
-                          <div className="mt-4 pt-2 border-t border-slate-200 text-xs break-inside-avoid">
-                            <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-2 print:border-black">
-                              {isPerpus ? 'V.' : 'IV.'} LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN LAPANGAN
-                            </h4>
-                            {tasksWithPhotos.length > 0 ? (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print:grid-cols-2">
-                                {tasksWithPhotos.slice(0, 4).map((t) => (
-                                  <div key={t.id} className="border border-slate-300 p-2 rounded-lg bg-slate-50 print:bg-transparent print:border-black">
-                                    <img 
-                                      src={t.photoUrl} 
-                                      alt={t.title} 
-                                      className="w-full h-24 object-cover rounded border border-slate-200" 
+                          {/* LAMPIRAN DOKUMENTASI FOTO (HANYA JIKA ADA FOTO BUKTI NYATA) */}
+                          {isLastLampiranSheet && tasksWithPhotos.length > 0 && (
+                            <div className="mt-3 pt-2 border-t border-slate-300 print:border-black text-xs">
+                              <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-2 print:border-black break-inside-avoid">
+                                {isPerpus ? 'VI.' : 'V.'} LAMPIRAN DOKUMENTASI FOTO BUKTI PEKERJAAN LAPANGAN ({tasksWithPhotos.length} FOTO)
+                              </h4>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 print:grid-cols-4">
+                                {tasksWithPhotos.slice(0, 8).map((t) => (
+                                  <div
+                                    key={t.id}
+                                    className="border border-slate-300 p-1.5 rounded bg-slate-50 print:bg-transparent print:border-black break-inside-avoid"
+                                  >
+                                    <img
+                                      src={t.photoUrl}
+                                      alt={t.title}
+                                      className="w-full h-24 object-cover rounded border border-slate-200"
                                     />
-                                    <p className="font-bold text-[10px] text-slate-900 mt-1 truncate">{t.title}</p>
-                                    <p className="text-[9px] text-slate-600 truncate">{t.date} · {t.location}</p>
+                                    <p className="font-bold text-[9.5px] text-slate-900 mt-1 truncate">{t.title}</p>
+                                    <p className="text-[8.5px] text-slate-600 truncate font-mono">
+                                      {t.date} · {t.location || '-'}
+                                    </p>
                                   </div>
                                 ))}
                               </div>
-                            ) : (
-                              <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-lg text-center text-slate-500 text-[11px] italic">
-                                Dokumentasi foto pendukung pekerjaan operasional tersimpan dalam sistem arsip digital satuan pendidikan.
-                              </div>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
 
-                        {/* Lembar Footer */}
-                        <div className="pt-2.5 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
-                          <span>{schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman {invPageNum} dari {totalPages}</span>
+                        <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
+                          <span>
+                            {schoolConfig.namaSekolah} · Laporan Kinerja Operator Layanan Operasional · Halaman {invPageNum} dari {totalPages}
+                          </span>
                         </div>
                       </div>
-                    </>
+                    </React.Fragment>
                   );
-                })()}
+                })}
 
                 {/* ========================================================
-                    LEMBAR FINAL: LEMBAR PENGESAHAN RESMI (MANDIRI & 100% ANTI-TERPOTONG)
+                    LEMBAR FINAL: LEMBAR PENGESAHAN RESMI (1 HALAMAN PENUH RAPI)
                     ======================================================== */}
-                <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
-                  <span className="flex items-center gap-1.5 text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-300">
-                    <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Lembar {totalPages} dari {totalPages} (LEMBAR PENGESAHAN RESMI KEDINASAN - DIJAMIN UTUH)</span>
-                  </span>
-                  <span className="text-[11px] text-slate-400">Standar Naskah Dinas Permendikbud</span>
-                </div>
-
-                <div 
-                  className={`print-page bg-white border-2 border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 min-h-[960px] sm:min-h-[1020px] print:min-h-0 ${
-                    mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
-                  }`}
-                  style={{ 
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  <div>
-                    {/* KOP PENGESAHAN RESMI KEDINASAN */}
-                    <KopSurat config={schoolConfig} isPrintVersion={true} />
-
-                    {/* JUDUL LEMBAR PENGESAHAN */}
-                    <div className="text-center my-2.5 break-inside-avoid">
-                      <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-slate-950 underline decoration-2 underline-offset-4">
-                        LEMBAR PENGESAHAN RESMI
-                      </h2>
-                      <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800 mt-0.5">
-                        LAPORAN {isMonthly ? 'BULANAN' : 'TAHUNAN'} KINERJA OPERATOR LAYANAN OPERASIONAL
-                      </h3>
-                      <p className="text-[11px] font-semibold text-slate-700 mt-0.5">
-                        Bidang: {roleTitle.toUpperCase()} · Satuan Pendidikan: {schoolConfig.namaSekolah}
-                      </p>
-                      <p className="text-[10.5px] font-mono text-slate-600 mt-0.5">
-                        Nomor Dokumen Pengesahan: {nomorSurat}
-                      </p>
+                {printSettings.showApprovalSheet && (
+                  <>
+                    <div className="no-print flex items-center justify-between text-xs text-slate-500 font-semibold px-2 mb-1">
+                      <span className="flex items-center gap-1.5 text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-300">
+                        <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          Lembar {totalPages} dari {totalPages} (LEMBAR PENGESAHAN RESMI - FULL {printSettings.paperSize})
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-slate-400">Standar Naskah Dinas</span>
                     </div>
 
-                    {/* PERNYATAAN PENGESAHAN KEDINASAN */}
-                    <div className="my-2 p-2.5 bg-slate-50 border border-slate-300 rounded text-[11px] leading-relaxed text-slate-800 print:bg-transparent print:border-black break-inside-avoid">
-                      <p className="text-justify indent-5">
-                        Berdasarkan hasil pemeriksaan administratif, verifikasi faktual lapangan, serta evaluasi atas seluruh bukti rekapitulasi pelaksanaan tugas harian dan pemeliharaan sarana prasarana operasional di lingkungan {schoolConfig.namaSekolah}, maka laporan kinerja {isMonthly ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}` : `Tahun Anggaran ${annualData?.year || 2026}`} ini dinyatakan <strong>TELAH MEMENUHI KETENTUAN STANDAR PELAYANAN MINIMAL (SPM)</strong>, disetujui, dan disahkan secara berjenjang sebagai dokumen akuntabilitas kedinasan yang sah dan dapat dipertanggungjawabkan.
-                      </p>
-                    </div>
+                    <div
+                      className={`print-page print-sheet-segmented bg-white border-2 border-slate-300 shadow-xl rounded-xl p-5 sm:p-7 text-slate-900 leading-normal flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:rounded-none ${sheetHeightClass} ${paperWidthClass} ${
+                        mobileFitScale ? 'w-full text-[11px]' : 'min-w-[720px] sm:min-w-0'
+                      }`}
+                      style={{ boxSizing: 'border-box' }}
+                    >
+                      <div>
+                        {printSettings.showKopSurat && (
+                          <KopSurat config={schoolConfig} isPrintVersion={true} />
+                        )}
 
-                    {/* MATRIKS VERIFIKASI DATA LAPORAN */}
-                    <div className="my-2 break-inside-avoid text-xs">
-                      <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10.5px]">
-                        <tbody>
-                          <tr className="border-b border-slate-300">
-                            <td className="w-44 py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">Nama Petugas Pelaksana</td>
-                            <td className="py-0.5 px-2 font-bold text-slate-900">{displayOperatorNama}</td>
-                          </tr>
-                          <tr className="border-b border-slate-300">
-                            <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">NIP / NIPPK</td>
-                            <td className="py-0.5 px-2 font-mono text-slate-800">{displayOperatorNip}</td>
-                          </tr>
-                          <tr className="border-b border-slate-300">
-                            <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">Jabatan Kedinasan</td>
-                            <td className="py-0.5 px-2 text-slate-800">{operator.jabatan}</td>
-                          </tr>
-                          <tr className="border-b border-slate-300">
-                            <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">Periode Evaluasi Kinerja</td>
-                            <td className="py-0.5 px-2 font-semibold text-slate-800">
-                              {isMonthly 
-                                ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}`
-                                : `Tahun Anggaran ${annualData?.year || 2026}`}
-                            </td>
-                          </tr>
-                          <tr>
-                            <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">Pejabat Pengesah (Penilai)</td>
-                            <td className="py-0.5 px-2 font-bold text-slate-900">
-                              {displayKepsekNama} ({displayKepsekNip})
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
+                        <div className="text-center my-2 break-inside-avoid">
+                          <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-slate-950 underline decoration-2 underline-offset-4">
+                            LEMBAR PENGESAHAN RESMI
+                          </h2>
+                          <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800 mt-0.5">
+                            LAPORAN {isMonthly ? 'BULANAN' : 'TAHUNAN'} KINERJA OPERATOR LAYANAN OPERASIONAL
+                          </h3>
+                          <p className="text-[11px] font-semibold text-slate-700 mt-0.5">
+                            Bidang: {roleTitle.toUpperCase()} · Satuan Pendidikan: {schoolConfig.namaSekolah}
+                          </p>
+                          <p className="text-[10.5px] font-mono text-slate-600 mt-0.5">
+                            Nomor Dokumen Pengesahan: {nomorSurat}
+                          </p>
+                        </div>
 
-                    {/* LEMBAR PENGESAHAN RESMI (TANDA TANGAN & CAP STEMPEL BERSIH UTUH) */}
-                    <div className="mt-1 pt-0.5 break-inside-avoid">
-                      <OfficialApprovalSheet
-                        config={schoolConfig}
-                        role={role}
-                        manualDate={manualDate}
-                        onDateChange={(d) => setManualDate(d)}
-                        isPrintVersion={false}
-                      />
-                    </div>
-                  </div>
+                        <div className="my-2 p-2.5 bg-slate-50 border border-slate-300 rounded text-[11px] leading-relaxed text-slate-800 print:bg-transparent print:border-black break-inside-avoid">
+                          <p className="text-justify indent-5">
+                            Berdasarkan hasil pemeriksaan administratif, verifikasi faktual lapangan, serta evaluasi atas seluruh bukti rekapitulasi pelaksanaan tugas harian dan pemeliharaan sarana prasarana operasional di lingkungan {schoolConfig.namaSekolah}, maka laporan kinerja{' '}
+                            {isMonthly
+                              ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}`
+                              : `Tahun Anggaran ${annualData?.year || 2026}`}{' '}
+                            ini dinyatakan <strong>TELAH MEMENUHI KETENTUAN STANDAR PELAYANAN MINIMAL (SPM)</strong>, disetujui, dan disahkan secara berjenjang sebagai dokumen akuntabilitas kedinasan yang sah dan dapat dipertanggungjawabkan.
+                          </p>
+                        </div>
 
-                  {/* Lembar Terakhir Page Footer */}
-                  <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
-                    <span>{schoolConfig.namaSekolah} · Lembar Pengesahan Resmi Kedinasan · Halaman {totalPages} dari {totalPages} (Selesai)</span>
-                  </div>
-                </div>
+                        <div className="my-2 break-inside-avoid text-xs">
+                          <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10.5px]">
+                            <tbody>
+                              <tr className="border-b border-slate-300">
+                                <td className="w-44 py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">
+                                  Nama Petugas Pelaksana
+                                </td>
+                                <td className="py-0.5 px-2 font-bold text-slate-900">{displayOperatorNama}</td>
+                              </tr>
+                              <tr className="border-b border-slate-300">
+                                <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">
+                                  NIP / NIPPK
+                                </td>
+                                <td className="py-0.5 px-2 font-mono text-slate-800">{displayOperatorNip}</td>
+                              </tr>
+                              <tr className="border-b border-slate-300">
+                                <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">
+                                  Jabatan Kedinasan
+                                </td>
+                                <td className="py-0.5 px-2 text-slate-800">{operator.jabatan}</td>
+                              </tr>
+                              <tr className="border-b border-slate-300">
+                                <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">
+                                  Periode Evaluasi Kinerja
+                                </td>
+                                <td className="py-0.5 px-2 font-semibold text-slate-800">
+                                  {isMonthly
+                                    ? `Bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} Tahun ${monthlyData?.year || 2026}`
+                                    : `Tahun Anggaran ${annualData?.year || 2026}`}
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="py-0.5 px-2 font-semibold bg-slate-100 border-r border-slate-300 print:bg-slate-200">
+                                  Pejabat Pengesah (Penilai)
+                                </td>
+                                <td className="py-0.5 px-2 font-bold text-slate-900">
+                                  {displayKepsekNama} ({displayKepsekNip})
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="mt-1 pt-0.5 break-inside-avoid">
+                          <OfficialApprovalSheet
+                            config={schoolConfig}
+                            role={role}
+                            manualDate={manualDate}
+                            onDateChange={(d) => setManualDate(d)}
+                            isPrintVersion={false}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200 text-center text-[10px] text-slate-400 font-mono">
+                        <span>
+                          {schoolConfig.namaSekolah} · Lembar Pengesahan Resmi Kedinasan · Halaman {totalPages} dari {totalPages} (Selesai)
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
               </>
             );
           })()}

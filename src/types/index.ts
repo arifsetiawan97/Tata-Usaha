@@ -740,3 +740,25 @@ export interface AdminProfile {
   isDefaultCredentials?: boolean;
   updatedAt?: string;
 }
+
+export type PrintPaperSize = 'A4' | 'F4';
+export type PrintOrientation = 'portrait' | 'landscape';
+export type PrintLayoutMode = 'compact' | 'segmented';
+export type PrintMarginPreset = 'full_kertas' | 'standar_dinas';
+export type PrintDensityPreset = 'padat' | 'standar';
+
+export interface OperatorPrintSettings {
+  paperSize: PrintPaperSize;
+  orientation: PrintOrientation;
+  layoutMode: PrintLayoutMode;
+  marginPreset: PrintMarginPreset;
+  density: PrintDensityPreset;
+  fontScale: number;
+  showKopSurat: boolean;
+  showApprovalSheet: boolean;
+  showSignatures: boolean;
+  showStamp: boolean;
+  repeatKopOnAttachments: boolean;
+  updatedAt?: string;
+}
+

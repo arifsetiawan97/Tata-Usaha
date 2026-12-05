@@ -265,6 +265,134 @@ const INDO_MONTH_MAP: Record<string, number> = {
   des: 12, desember: 12, dec: 12
 };
 
+export interface ParsedTaskDateParts {
+  year: number;
+  month: number;
+  day: number;
+}
+
+/**
+ * Extracts numeric year, month (1-12), and day (1-31) from all supported date strings:
+ * YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, "26 November 2026", ISO strings.
+ */
+export function parseTaskDateParts(taskDate: string): ParsedTaskDateParts | null {
+  if (!taskDate) return null;
+  const clean = String(taskDate).split('T')[0].trim().toLowerCase();
+  if (!clean) return null;
+
+  // 1. Textual Indonesian month detection (e.g. "26 November 2026" or "1 Oktober 2026")
+  for (const [key, mVal] of Object.entries(INDO_MONTH_MAP)) {
+    const regex = new RegExp(`\\b${key}\\b`, 'i');
+    if (regex.test(clean)) {
+      const yearMatch = clean.match(/\b(19\d\d|20\d\d)\b/);
+      const yearVal = yearMatch ? parseInt(yearMatch[1], 10) : 2026;
+      const beforeMonth = clean.split(regex)[0] || '';
+      const dayMatch = beforeMonth.match(/(\d{1,2})\s*$/);
+      const fallbackDay = clean.match(/\b(\d{1,2})\b/);
+      const dayVal = dayMatch
+        ? parseInt(dayMatch[1], 10)
+        : fallbackDay
+        ? parseInt(fallbackDay[1], 10)
+        : 1;
+      return {
+        year: yearVal,
+        month: mVal,
+        day: Math.min(31, Math.max(1, dayVal))
+      };
+    }
+  }
+
+  // 2. Delimited numeric dates
+  const parts = clean.split(/[-/.]/).map(p => p.trim());
+  if (parts.length >= 3) {
+    if (parts[0].length === 4) {
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
+        return {
+          year: y,
+          month: m,
+          day: !isNaN(d) ? Math.min(31, Math.max(1, d)) : 1
+        };
+      }
+    } else if (parts[2].length === 4) {
+      const y = parseInt(parts[2], 10);
+      const p0 = parseInt(parts[0], 10);
+      const p1 = parseInt(parts[1], 10);
+      let m = p1;
+      let d = p0;
+      if (p0 <= 12 && p1 > 12) {
+        m = p0;
+        d = p1;
+      }
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
+        return {
+          year: y,
+          month: m,
+          day: !isNaN(d) ? Math.min(31, Math.max(1, d)) : 1
+        };
+      }
+    }
+  } else if (parts.length === 2) {
+    if (parts[0].length === 4) {
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { year: y, month: m, day: 1 };
+    } else if (parts[1].length === 4) {
+      const m = parseInt(parts[0], 10);
+      const y = parseInt(parts[1], 10);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { year: y, month: m, day: 1 };
+    }
+  }
+
+  // 3. Fallback native Date parsing
+  try {
+    const d = new Date(taskDate);
+    if (!isNaN(d.getTime())) {
+      return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+    }
+  } catch (_) {}
+
+  return null;
+}
+
+/**
+ * Compares two tasks chronologically ascending (Day 1 -> Last Day of Month),
+ * breaking same-day ties by start time then title.
+ */
+export function compareTaskDatesAsc(a: TaskLog, b: TaskLog): number {
+  const pa = parseTaskDateParts(a.date);
+  const pb = parseTaskDateParts(b.date);
+
+  if (pa && pb) {
+    const keyA = pa.year * 10000 + pa.month * 100 + pa.day;
+    const keyB = pb.year * 10000 + pb.month * 100 + pb.day;
+    if (keyA !== keyB) return keyA - keyB;
+  } else if (pa && !pb) {
+    return -1;
+  } else if (!pa && pb) {
+    return 1;
+  } else {
+    const cmp = String(a.date || '').localeCompare(String(b.date || ''));
+    if (cmp !== 0) return cmp;
+  }
+
+  const timeA = String(a.timeStart || '').trim();
+  const timeB = String(b.timeStart || '').trim();
+  if (timeA !== timeB) {
+    if (!timeA) return 1;
+    if (!timeB) return -1;
+    return timeA.localeCompare(timeB);
+  }
+
+  return String(a.id || '').localeCompare(String(b.id || ''));
+}
+
+export function sortTasksByDateAsc<T extends TaskLog>(tasks: T[]): T[] {
+  return [...tasks].sort(compareTaskDatesAsc);
+}
+
 /**
  * Universal date parser that extracts month (1-12) and year from any format:
  * - YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD
@@ -273,62 +401,8 @@ const INDO_MONTH_MAP: Record<string, number> = {
  * - ISO string "2026-10-01T..."
  */
 export function parseTaskMonthYear(taskDate: string): { month: number; year: number } | null {
-  if (!taskDate) return null;
-  const clean = taskDate.split('T')[0].trim().toLowerCase();
-
-  // 1. Textual Indonesian month detection (e.g. "30 September 2026")
-  for (const [key, mVal] of Object.entries(INDO_MONTH_MAP)) {
-    if (clean.includes(key)) {
-      const yearMatch = clean.match(/\b(20\d\d)\b/);
-      const yearVal = yearMatch ? parseInt(yearMatch[1], 10) : 2026;
-      return { month: mVal, year: yearVal };
-    }
-  }
-
-  // 2. Delimited numeric dates
-  const parts = clean.split(/[-/.]/).map(p => p.trim());
-  if (parts.length >= 3) {
-    if (parts[0].length === 4) {
-      // YYYY-MM-DD or YYYY/M/D
-      const y = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10);
-      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { month: m, year: y };
-    } else if (parts[2].length === 4) {
-      // Could be DD-MM-YYYY or MM-DD-YYYY
-      const y = parseInt(parts[2], 10);
-      const p0 = parseInt(parts[0], 10);
-      const p1 = parseInt(parts[1], 10);
-      let m = p1;
-      if (p0 <= 12 && p1 > 12) {
-        // MM-DD-YYYY
-        m = p0;
-      } else {
-        // Standard Indonesian/European DD-MM-YYYY
-        m = p1;
-      }
-      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { month: m, year: y };
-    }
-  } else if (parts.length === 2) {
-    if (parts[0].length === 4) {
-      const y = parseInt(parts[0], 10);
-      const m = parseInt(parts[1], 10);
-      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { month: m, year: y };
-    } else if (parts[1].length === 4) {
-      const m = parseInt(parts[0], 10);
-      const y = parseInt(parts[1], 10);
-      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { month: m, year: y };
-    }
-  }
-
-  // 3. Fallback standard Date parsing
-  try {
-    const d = new Date(taskDate);
-    if (!isNaN(d.getTime())) {
-      return { month: d.getMonth() + 1, year: d.getFullYear() };
-    }
-  } catch (_) {}
-
-  return null;
+  const parts = parseTaskDateParts(taskDate);
+  return parts ? { month: parts.month, year: parts.year } : null;
 }
 
 /**

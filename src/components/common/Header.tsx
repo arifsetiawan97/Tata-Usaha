@@ -35,7 +35,8 @@ import {
   LayoutDashboard,
   ChevronRight,
   Printer,
-  FileSignature
+  FileSignature,
+  SlidersHorizontal
 } from 'lucide-react';
 import { initialSchoolConfig } from '../../data/initialData';
 import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
@@ -294,7 +295,8 @@ export const Header: React.FC = () => {
     isAdminAuthenticated,
     getServiceBackground,
     saveServiceBackground,
-    resetServiceBackground
+    resetServiceBackground,
+    setIsPrintSettingsOpen
   } = useApp();
 
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
@@ -688,6 +690,16 @@ export const Header: React.FC = () => {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-800 cursor-pointer transition-colors"
+            title="Atur kertas A4/F4, mode cetak padat atau per lembar, margin, dan pengesahan"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span className="truncate">Pengaturan Cetak</span>
+          </button>
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -797,6 +809,16 @@ export const Header: React.FC = () => {
               <span>{syncStatus === 'saving' ? 'Simpan' : syncStatus === 'synced' ? 'Aktif' : 'Putus'}</span>
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
+            title="Pengaturan Cetak"
+            aria-label="Pengaturan Cetak"
+          >
+            <SlidersHorizontal className="w-4 h-4 text-sky-700" />
+          </button>
 
           <button
             type="button"
@@ -975,6 +997,17 @@ export const Header: React.FC = () => {
               >
                 <Settings className="w-4 h-4 text-slate-600" />
                 <span>Kop & Sekolah</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileDrawerOpen(false);
+                  setIsPrintSettingsOpen(true);
+                }}
+                className="col-span-2 min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-900 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-sky-600" />
+                <span>Pengaturan Cetak (Kertas &amp; Tata Letak)</span>
               </button>
               <button
                 type="button"

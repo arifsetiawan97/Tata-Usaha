@@ -10,7 +10,8 @@ import {
   isTaskInMonth,
   isTaskInYear,
   isExternalOrOtherTask,
-  formatIndonesianDate
+  formatIndonesianDate,
+  sortTasksByDateAsc
 } from '../../utils/taskClassification';
 import {
   Printer,
@@ -143,7 +144,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     getCategoryLabel,
     customCategories,
     syncStatus,
-    isAdminAuthenticated
+    isAdminAuthenticated,
+    printSettings,
+    updatePrintSettings,
+    setIsPrintSettingsOpen
   } = useApp();
 
   const effectiveRole: RoleType = currentRole || 'TU';
@@ -193,8 +197,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
   })}`;
   const [docDate, setDocDate] = useState<string>(defaultDocDate);
   const [customDocNumber, setCustomDocNumber] = useState<string>('');
-  const [showLetterhead, setShowLetterhead] = useState<boolean>(true);
-  const [showApprovalSheet, setShowApprovalSheet] = useState<boolean>(true);
+  const showLetterhead = printSettings.showKopSurat;
+  const setShowLetterhead = (checked: boolean) => updatePrintSettings({ showKopSurat: checked });
+  const showApprovalSheet = printSettings.showApprovalSheet;
+  const setShowApprovalSheet = (checked: boolean) => updatePrintSettings({ showApprovalSheet: checked });
 
   const roleTasks = useMemo(
     () => tasks.filter(t => (t.role || '').toUpperCase() === effectiveRole),
@@ -220,10 +226,10 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     return Array.from(years).sort((a, b) => b - a);
   }, [roleTasks, currentYear]);
 
-  // Filtered Datasets per Report Kind
+  // Filtered Datasets per Report Kind (diurutkan tanggal 1 s.d. akhir bulan)
   const filteredMonthlyTasks = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase();
-    return roleTasks.filter(t => {
+    const list = roleTasks.filter(t => {
       if (!isTaskInMonth(t.date, filterMonth, filterYear)) return false;
       const cls = getTaskClassification(effectiveRole, t.category, t.taskType, customCategories);
       if (filterClassification !== 'all' && cls !== filterClassification) return false;
@@ -234,6 +240,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       }
       return true;
     });
+    return sortTasksByDateAsc(list);
   }, [
     roleTasks,
     filterMonth,
@@ -247,7 +254,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
 
   const filteredAnnualTasks = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase();
-    return roleTasks.filter(t => {
+    const list = roleTasks.filter(t => {
       if (!isTaskInYear(t.date, filterYear)) return false;
       const cls = getTaskClassification(effectiveRole, t.category, t.taskType, customCategories);
       if (filterClassification !== 'all' && cls !== filterClassification) return false;
@@ -258,6 +265,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       }
       return true;
     });
+    return sortTasksByDateAsc(list);
   }, [
     roleTasks,
     filterYear,
@@ -365,7 +373,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
         ]
       };
       const allowedCats = categoryFilters[otherDocKind];
-      return roleTasks.filter(t => {
+      const list = roleTasks.filter(t => {
         if (allowedCats && !allowedCats.includes(String(t.category || ''))) return false;
         if (filterMonth === 0) {
           if (!isTaskInYear(t.date, filterYear)) return false;
@@ -379,6 +387,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
         }
         return true;
       });
+      return sortTasksByDateAsc(list);
     }
 
     if (otherDocKind === 'library_members') {
@@ -684,6 +693,15 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsPrintSettingsOpen(true)}
+            className="whitespace-nowrap shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer transition-colors"
+            title="Atur kertas A4/F4, mode cetak, margin, dan pengesahan"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-700" />
+            <span>Pengaturan Cetak</span>
+          </button>
           {(selectedKind === 'monthly' || selectedKind === 'annual') && onOpenFullDocument && (
             <button
               type="button"
@@ -691,7 +709,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
               className="whitespace-nowrap shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5 text-slate-600" />
-              <span>Ekspor PDF / Word A4</span>
+              <span>Ekspor PDF / Word {printSettings.paperSize}</span>
             </button>
           )}
           <button
@@ -1058,6 +1076,43 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                 <span>Sertakan Lembar Pengesahan TTD</span>
               </label>
             </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700">Kertas &amp; Kepadatan</span>
+                <button
+                  type="button"
+                  onClick={() => setIsPrintSettingsOpen(true)}
+                  className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                >
+                  Ubah Lengkap
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => updatePrintSettings({ paperSize: 'A4' })}
+                  className={`py-1.5 px-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                    printSettings.paperSize === 'A4'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  Kertas A4
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updatePrintSettings({ paperSize: 'F4' })}
+                  className={`py-1.5 px-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                    printSettings.paperSize === 'F4'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  F4 Full Kertas
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="pt-2">
@@ -1086,16 +1141,29 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                 <span aria-hidden="true">·</span>
                 <span className="tabular-nums font-mono">{activePreviewRowCount} baris</span>
                 <span aria-hidden="true">·</span>
-                <span>Kertas A4</span>
+                <span className="font-mono">
+                  {printSettings.paperSize === 'F4' ? 'F4 Full' : 'A4'} ·{' '}
+                  {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'}
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={handlePrintNow}
-                className="whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5 text-amber-300" />
-                <span>Cetak</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPrintSettingsOpen(true)}
+                  className="whitespace-nowrap shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-sky-700" />
+                  <span>Pengaturan Cetak</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintNow}
+                  className="whitespace-nowrap shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Cetak</span>
+                </button>
+              </div>
             </div>
 
             {/* PRINTABLE REPORT DOCUMENT SHEET */}
