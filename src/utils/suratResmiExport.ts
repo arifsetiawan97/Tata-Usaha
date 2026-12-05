@@ -15,6 +15,11 @@ import {
 import JSZip from 'jszip';
 import { AdminLetterFormatTemplate, OfficialLetterPaperSize, SchoolConfig } from '../types';
 import { imageSourceToPngBytes } from './docxExport';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  parseFixedLetterNumber
+} from './letterNumberHelper';
 
 export type OfficialLetterKind =
   | 'Surat Tugas'
@@ -358,10 +363,9 @@ const BORDERS_NONE = {
 };
 
 export function resolveDisplayNomorSurat(data: OfficialLetterData): string {
-  const raw = String(data.nomorSurat || '').trim();
-  if (!data.kosongkanNomorUrut) return raw;
-  // Replace leading "/ xxx /" segment or keep blank spacing like "421.3 /     / SMP SATU ATAP TELUK / XII / 2026"
-  return raw.replace(/^([^/]+\/)\s*[^/]*\s*(\/.*)$/, '$1     $2');
+  const parsed = parseFixedLetterNumber(data.nomorSurat);
+  const nomorUrut = data.kosongkanNomorUrut ? '' : parsed.nomorUrut;
+  return formatFixedLetterNumber(nomorUrut, parsed.bulanRomawi, getCurrentRunningYear());
 }
 
 export function interpolateLetterText(

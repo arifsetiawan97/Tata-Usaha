@@ -1,0 +1,117 @@
+export const FIXED_CLASSIFICATION_CODE = '421.3';
+export const FIXED_SCHOOL_LETTER_NAME = 'SMPN SATU ATAP TELUK';
+
+export const ROMAN_MONTH_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'I', label: 'I (Januari)' },
+  { value: 'II', label: 'II (Februari)' },
+  { value: 'III', label: 'III (Maret)' },
+  { value: 'IV', label: 'IV (April)' },
+  { value: 'V', label: 'V (Mei)' },
+  { value: 'VI', label: 'VI (Juni)' },
+  { value: 'VII', label: 'VII (Juli)' },
+  { value: 'VIII', label: 'VIII (Agustus)' },
+  { value: 'IX', label: 'IX (September)' },
+  { value: 'X', label: 'X (Oktober)' },
+  { value: 'XI', label: 'XI (November)' },
+  { value: 'XII', label: 'XII (Desember)' }
+];
+
+const VALID_ROMAN_SET = new Set(ROMAN_MONTH_OPTIONS.map(o => o.value));
+
+export function getCurrentRunningYear(): number {
+  return new Date().getFullYear();
+}
+
+export function toRomanMonthNumber(month1To12: number): string {
+  const idx = Math.max(0, Math.min(11, (Number(month1To12) || 1) - 1));
+  return ROMAN_MONTH_OPTIONS[idx]?.value || 'I';
+}
+
+export function normalizeRomanMonth(raw?: string): string {
+  const trimmed = String(raw || '').trim().toUpperCase();
+  if (!trimmed) return '';
+  if (VALID_ROMAN_SET.has(trimmed)) return trimmed;
+  const num = Number(trimmed);
+  if (Number.isInteger(num) && num >= 1 && num <= 12) {
+    return ROMAN_MONTH_OPTIONS[num - 1].value;
+  }
+  return '';
+}
+
+export interface ParsedFixedLetterNumber {
+  nomorUrut: string;
+  bulanRomawi: string;
+  tahun: number;
+}
+
+export function formatFixedLetterNumber(
+  nomorUrut?: string,
+  bulanRomawi?: string,
+  tahun?: number
+): string {
+  const cleanUrut = String(nomorUrut || '').trim();
+  const cleanRoman = normalizeRomanMonth(bulanRomawi);
+  const yearVal = Number.isFinite(tahun) && (tahun as number) >= 2000 ? Number(tahun) : getCurrentRunningYear();
+  return `${FIXED_CLASSIFICATION_CODE}/${cleanUrut || '   '}/${FIXED_SCHOOL_LETTER_NAME}/${cleanRoman || '      '}/${yearVal}`;
+}
+
+export function getFixedLetterTemplatePlaceholder(tahun?: number): string {
+  return formatFixedLetterNumber('', '', tahun ?? getCurrentRunningYear());
+}
+
+export function parseFixedLetterNumber(raw?: string): ParsedFixedLetterNumber {
+  const runningYear = getCurrentRunningYear();
+  const text = String(raw || '').trim();
+  if (!text) {
+    return { nomorUrut: '', bulanRomawi: '', tahun: runningYear };
+  }
+
+  const parts = text.split('/').map(p => p.trim());
+  if (
+    parts.length >= 5 &&
+    parts[0] === FIXED_CLASSIFICATION_CODE &&
+    /smpn\s+satu\s+atap\s+teluk/i.test(parts[2])
+  ) {
+    return {
+      nomorUrut: parts[1] || '',
+      bulanRomawi: normalizeRomanMonth(parts[3]),
+      tahun: runningYear
+    };
+  }
+
+  // Fallback for legacy strings: preserve numeric sequence & roman month if present
+  let fallbackUrut = '';
+  let fallbackRoman = '';
+  if (parts.length >= 2 && /^\d{1,5}$/.test(parts[1])) {
+    fallbackUrut = parts[1];
+  }
+  for (const seg of parts) {
+    const roman = normalizeRomanMonth(seg);
+    if (roman) {
+      fallbackRoman = roman;
+      break;
+    }
+  }
+  return {
+    nomorUrut: fallbackUrut,
+    bulanRomawi: fallbackRoman,
+    tahun: runningYear
+  };
+}
+
+export function isStrictFixedLetterNumber(raw?: string): boolean {
+  const text = String(raw || '');
+  const parts = text.split('/');
+  if (parts.length !== 5) return false;
+  if (parts[0].trim() !== FIXED_CLASSIFICATION_CODE) return false;
+  if (parts[2].trim() !== FIXED_SCHOOL_LETTER_NAME) return false;
+  const romanPart = parts[3].trim();
+  if (romanPart !== '' && !VALID_ROMAN_SET.has(romanPart)) return false;
+  return /^\d{4}$/.test(parts[4].trim());
+}
+
+export function enforceFixedLetterNumber(raw?: string, fallbackMonth?: number): string {
+  const parsed = parseFixedLetterNumber(raw);
+  const roman = parsed.bulanRomawi || (fallbackMonth ? toRomanMonthNumber(fallbackMonth) : '');
+  return formatFixedLetterNumber(parsed.nomorUrut, roman, getCurrentRunningYear());
+}

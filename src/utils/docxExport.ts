@@ -48,6 +48,11 @@ import {
 } from './tuStatsHelper';
 import { ROLE_OPERATIONAL_SPECS } from '../data/roleOperationalSpecs';
 import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from './letterNumberHelper';
+import {
   formatOfficialNameWithDegree,
   formatOfficialNipOrPppk
 } from './formatters';
@@ -986,11 +991,10 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     ? `Bulan ${MONTH_NAMES[targetMonth - 1]} Tahun ${targetYear}`
     : `Tahun Anggaran ${targetYear}`;
 
-  const noSurat = (nomorSurat || reportData.nomorSurat || '').trim() || (
-    isMonthly
-      ? `800/LAP-BLN/${targetMonth}/${schoolConfig.npsn || '20202819'}/${targetYear}`
-      : `800/LAP-THN/${schoolConfig.npsn || '20202819'}/${targetYear}`
-  );
+  const rawNoSurat = (nomorSurat || reportData.nomorSurat || '').trim();
+  const noSurat = (rawNoSurat && !/^800\/LAP-/i.test(rawNoSurat))
+    ? rawNoSurat
+    : formatFixedLetterNumber('', toRomanMonthNumber(isMonthly ? targetMonth : 12), getCurrentRunningYear());
 
   const placeName = [schoolConfig.kabupatenKota, schoolConfig.desaKecamatan].filter(Boolean)[0] || '';
   const defaultDateText = isMonthly
@@ -1792,7 +1796,7 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
           children: [
             createBodyCell(
               isMonthly
-                ? 'Pada bulan berjalan tidak terdapat penambahan buku baru yang masuk / dibeli.'
+                ? `Tidak ada penambahan buku pada bulan ${MONTH_NAMES[targetMonth - 1]} ${targetYear}.`
                 : 'Belum ada data buku yang terdaftar.',
               CONTENT_WIDTH_DXA,
               { align: AlignmentType.CENTER, italics: true, columnSpan: 7, size: 19 }
@@ -2105,21 +2109,8 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     })
   );
 
-  // 11. LEMBAR PENGESAHAN KEDINASAN RESMI (Heading + Pernyataan + Tanda Tangan & NIP/PPPK Bersih)
+  // 11. PERNYATAAN & BLOK TANDA TANGAN PENGESAHAN
   docChildren.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 200, after: 60, line: 276 },
-      children: [
-        new TextRun({
-          text: 'LEMBAR PENGESAHAN KEDINASAN RESMI',
-          font: FONT_FAMILY,
-          size: 28, // 14 pt bold
-          bold: true,
-          underline: {}
-        })
-      ]
-    }),
     createBodyParagraph(
       `Laporan kinerja ${isMonthly ? `Bulan ${MONTH_NAMES[targetMonth - 1]} Tahun ${targetYear}` : `Tahun Anggaran ${targetYear}`} ini telah diperiksa, diverifikasi, dan disahkan secara berjenjang oleh Kepala Sekolah dan Pengelola Layanan sesuai ketentuan Tata Naskah Dinas di lingkungan ${schoolConfig.namaSekolah}.`,
       { align: AlignmentType.JUSTIFIED, size: 22 }

@@ -3,10 +3,19 @@ import { useApp } from '../../context/AppContext';
 import { RoleType } from '../../types';
 import { KopSurat } from '../common/KopSurat';
 import { OfficialApprovalSheet } from '../common/OfficialApprovalSheet';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
-import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
+import {
+  computeLibraryMemberRecap,
+  computeMonthlyBookAdditions
+} from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from '../../utils/letterNumberHelper';
 import {
   getTaskClassification,
   isTaskInMonth,
@@ -319,6 +328,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       selectedKind === 'monthly' ? filterMonth : undefined
     );
   }, [effectiveRole, tuAdminRecords, filterYear, selectedKind, filterMonth]);
+
+  const monthlyBookAdditions = useMemo(() => {
+    if (effectiveRole !== 'PERPUS' || selectedKind !== 'monthly') return null;
+    return computeMonthlyBookAdditions(libraryBooks || [], filterYear, filterMonth);
+  }, [effectiveRole, selectedKind, libraryBooks, filterYear, filterMonth]);
 
   const isTaskBasedOtherDoc =
     otherDocKind === 'daily_journal' ||
@@ -633,15 +647,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     lab_k3: 'LOG-K3-LAB'
   };
 
-  const defaultAutoNumber = `800/${
-    selectedKind === 'monthly'
-      ? `LAP-BLN/${String(filterMonth).padStart(2, '0')}`
-      : selectedKind === 'annual'
-      ? 'LAP-THN'
-      : selectedKind === 'inventory'
-      ? 'KIR-SARPRAS'
-      : otherDocNumberCode[otherDocKind]
-  }/${schoolConfig.npsn || 'SEKOLAH'}/${filterYear}`;
+  const defaultAutoNumber = formatFixedLetterNumber(
+    '',
+    toRomanMonthNumber(selectedKind === 'monthly' ? filterMonth : 12),
+    getCurrentRunningYear()
+  );
 
   const resolvedDocNumber = customDocNumber.trim() || defaultAutoNumber;
 
@@ -670,7 +680,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     effectiveRole === 'TU' &&
     (tuRecap?.totalAllRecords || 0) > 0;
 
-  const isEmptyDataset = hasTuAdminDataForKind
+  const isPerpusMonthly = selectedKind === 'monthly' && effectiveRole === 'PERPUS';
+
+  const isEmptyDataset = hasTuAdminDataForKind || isPerpusMonthly
     ? false
     : selectedKind === 'annual'
     ? filteredAnnualTasks.length === 0
@@ -1049,18 +1061,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
 
           {/* Document Number & Date */}
           <div className="pt-3 border-t border-slate-100 space-y-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                Nomor Dokumen / Surat
-              </label>
-              <input
-                type="text"
-                value={customDocNumber}
-                onChange={e => setCustomDocNumber(e.target.value)}
-                placeholder={defaultAutoNumber}
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-sky-500"
-              />
-            </div>
+            <FixedLetterNumberInput
+              compact
+              value={resolvedDocNumber}
+              onChange={val => setCustomDocNumber(val)}
+              label="Nomor Dokumen / Surat"
+            />
 
             <div className="space-y-1">
               <label className="block text-xs font-semibold text-slate-700">
@@ -1389,66 +1395,150 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredMonthlyTasks.map((task, idx) => {
-                          const cls = getTaskClassification(
-                            effectiveRole,
-                            task.category,
-                            task.taskType,
-                            customCategories
-                          );
-                          const isExternal = isExternalOrOtherTask(task.category);
-                          return (
-                            <tr key={task.id} className="hover:bg-slate-50/70">
-                              <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
-                                {idx + 1}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
-                                {isExternal ? formatIndonesianDate(task.date) : formatDateShort(task.date)}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                                <p className="font-semibold text-slate-900 print:text-black">
-                                  {task.title}
-                                </p>
-                                {(task.jenisSurat || task.penerimaSurat) && (
-                                  <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
-                                    {[
-                                      task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
-                                      task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
-                                    ].filter(Boolean).join(' · ')}
+                        {filteredMonthlyTasks.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="border border-slate-300 print:border-black px-3 py-4 text-center text-slate-500 italic">
+                              Belum ada data rincian tugas operasional tercatat pada bulan {MONTH_NAMES[filterMonth - 1]} {filterYear}.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredMonthlyTasks.map((task, idx) => {
+                            const cls = getTaskClassification(
+                              effectiveRole,
+                              task.category,
+                              task.taskType,
+                              customCategories
+                            );
+                            const isExternal = isExternalOrOtherTask(task.category);
+                            return (
+                              <tr key={task.id} className="hover:bg-slate-50/70">
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
+                                  {idx + 1}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">
+                                  {isExternal ? formatIndonesianDate(task.date) : formatDateShort(task.date)}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                  <p className="font-semibold text-slate-900 print:text-black">
+                                    {task.title}
                                   </p>
-                                )}
-                                {!isExternal && task.description && (
-                                  <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
-                                    {task.description}
-                                  </p>
-                                )}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                                <span className="font-medium text-slate-900 print:text-black block">
-                                  {task.petugas || '-'}
-                                </span>
-                                {task.penerimaSurat && (
-                                  <span className="text-[10px] text-slate-600 print:text-black block">
-                                    Penerima Surat: {task.penerimaSurat}
+                                  {(task.jenisSurat || task.penerimaSurat) && (
+                                    <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
+                                      {[
+                                        task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                        task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
+                                      ].filter(Boolean).join(' · ')}
+                                    </p>
+                                  )}
+                                  {!isExternal && task.description && (
+                                    <p className="text-[11px] text-slate-600 print:text-black mt-0.5">
+                                      {task.description}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                  <span className="font-medium text-slate-900 print:text-black block">
+                                    {task.petugas || '-'}
                                   </span>
-                                )}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 whitespace-nowrap">
-                                {isExternal
-                                  ? 'Dinas Luar / Lainnya'
-                                  : `${cls === 'pokok' ? 'Tugas Pokok' : 'Tugas Tambahan'} (${getCategoryLabel(task.category, effectiveRole)})`}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
-                                {task.location || '-'}
-                              </td>
-                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-semibold whitespace-nowrap">
-                                {isExternal ? '-' : formatStatusLabel(task.status)}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                                  {task.penerimaSurat && (
+                                    <span className="text-[10px] text-slate-600 print:text-black block">
+                                      Penerima Surat: {task.penerimaSurat}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 whitespace-nowrap">
+                                  {isExternal
+                                    ? 'Dinas Luar / Lainnya'
+                                    : `${cls === 'pokok' ? 'Tugas Pokok' : 'Tugas Tambahan'} (${getCategoryLabel(task.category, effectiveRole)})`}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                  {task.location || '-'}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-semibold whitespace-nowrap">
+                                  {isExternal ? '-' : formatStatusLabel(task.status)}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
+                  )}
+
+                  {selectedKind === 'monthly' && effectiveRole === 'PERPUS' && monthlyBookAdditions && (
+                    <div className="mt-5 pt-3 border-t border-slate-300 print:border-black space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-bold uppercase text-slate-900 print:text-black">
+                          PENAMBAHAN BUKU PERPUSTAKAAN BULAN {MONTH_NAMES[filterMonth - 1].toUpperCase()} {filterYear}
+                        </h4>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-600 print:text-black">
+                          {monthlyBookAdditions.judulCount > 0
+                            ? `${monthlyBookAdditions.judulCount} Judul · ${monthlyBookAdditions.eksemplarCount} Eksemplar`
+                            : '0 Penambahan Buku'}
+                        </span>
+                      </div>
+                      <table className="w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 print:bg-slate-200 text-slate-900">
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center w-10">No</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Judul Bahan Pustaka</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Pengarang / Penerbit</th>
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center">Kelas</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">DDC &amp; Kategori</th>
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center">Tgl Masuk</th>
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center">Jumlah</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {monthlyBookAdditions.books.length > 0 ? (
+                            monthlyBookAdditions.books.map((b, idx) => (
+                              <tr key={b.id || idx}>
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
+                                  {idx + 1}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-semibold text-slate-900 print:text-black">
+                                  {b.judul}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                  {b.pengarang || b.penulis || '-'} {b.penerbit ? `(${b.penerbit})` : ''}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center">
+                                  {b.kelas || '-'}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
+                                  <span className="font-mono text-[11px]">{b.ddcKlasifikasi || b.ddc || '-'}</span> ·{' '}
+                                  <span>{b.statusBuku || b.kategori || 'Buku Teks'}</span>
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
+                                  {b.tanggalMasuk || '-'}
+                                </td>
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-bold font-mono tabular-nums">
+                                  {b.jumlah || 1} eks
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={7} className="border border-slate-300 print:border-black px-3 py-2.5 text-center italic text-slate-600 print:text-black">
+                                Tidak ada penambahan buku pada bulan {MONTH_NAMES[filterMonth - 1]} {filterYear}.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                        {monthlyBookAdditions.books.length > 0 && (
+                          <tfoot>
+                            <tr className="bg-slate-100 print:bg-slate-200 font-bold text-slate-900">
+                              <td colSpan={6} className="border border-slate-300 print:border-black px-2.5 py-1.5 text-right uppercase text-[11px]">
+                                Total Penambahan Buku Bulan Ini:
+                              </td>
+                              <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">
+                                {monthlyBookAdditions.eksemplarCount} eks
+                              </td>
+                            </tr>
+                          </tfoot>
+                        )}
+                      </table>
+                    </div>
                   )}
 
                   {selectedKind === 'monthly' && effectiveRole === 'TU' && tuRecap && tuRecap.totalAllRecords > 0 && (

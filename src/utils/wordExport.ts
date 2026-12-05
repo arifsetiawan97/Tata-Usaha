@@ -44,6 +44,11 @@ import {
   formatOfficialNipOrPppk,
   isMemberJoinedInMonth
 } from './formatters';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from './letterNumberHelper';
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -381,10 +386,13 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
     ? `Bulan ${MONTH_NAMES[targetMonth - 1]} Tahun ${targetYear}`
     : `Tahun Anggaran ${targetYear}`;
 
-  const defaultNoSurat = isMonthly
-    ? `800 / LAP-BLN / ${targetMonth} / ${schoolConfig.npsn || '20202819'} / ${targetYear}`
-    : `800 / LAP-THN / ${targetYear} / ${schoolConfig.npsn || '20202819'}`;
-  const noSurat = nomorSurat && nomorSurat.trim() ? nomorSurat.trim() : defaultNoSurat;
+  const defaultNoSurat = formatFixedLetterNumber(
+    '',
+    toRomanMonthNumber(isMonthly ? targetMonth : 12),
+    getCurrentRunningYear()
+  );
+  const customNo = nomorSurat && nomorSurat.trim() && !/^800\/LAP-/i.test(nomorSurat.trim()) ? nomorSurat.trim() : '';
+  const noSurat = customNo || defaultNoSurat;
 
   const placeName = [schoolConfig.kabupatenKota, schoolConfig.desaKecamatan].filter(Boolean)[0] || 'Sekolah';
   const defaultSignDate = manualDate && manualDate.trim()
@@ -926,7 +934,7 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
               `).join('') : `
                 <tr>
                   <td colspan="7" style="text-align: center; padding: 8px; color: #64748b;">
-                    ${isMonthly ? 'Pada bulan berjalan tidak terdapat penambahan buku baru yang masuk / dibeli.' : 'Belum ada data buku yang terdaftar.'}
+                    ${isMonthly ? `Tidak ada penambahan buku pada bulan ${MONTH_NAMES[targetMonth - 1]} ${targetYear}.` : 'Belum ada data buku yang terdaftar.'}
                   </td>
                 </tr>
               `}

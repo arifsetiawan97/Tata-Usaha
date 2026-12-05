@@ -9,6 +9,11 @@ import {
   formatOfficialNipOrPppk,
   formatRupiah
 } from '../utils/formatters';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from '../utils/letterNumberHelper';
 
 export type BeritaAcaraFieldType =
   | 'text'
@@ -256,7 +261,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `421.3/BA-LULUS/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         pukul: '09.00 WIB s.d. Selesai',
         tempat: `Ruang Rapat ${config.namaSekolah || 'Sekolah'}`,
@@ -390,7 +395,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `421.3/BA-NAIK/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         pukul: '09.00 WIB s.d. Selesai',
         tempat: `Ruang Guru ${config.namaSekolah || 'Sekolah'}`,
@@ -506,7 +511,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `027/BAST-SARPRAS/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         tempat: config.namaSekolah || 'Satuan Pendidikan',
         sumberPengadaan: `Belanja Modal / Pengadaan Dana BOSP Tahun Anggaran ${year}`,
@@ -673,7 +678,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
     defaultValues: (config) => {
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `800/BA-SERTIJAB/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         tempat: `Ruang Kepala ${config.namaSekolah || 'Sekolah'}`,
         dasarSk: `Surat Keputusan Kepala ${config.namaSekolah || 'Sekolah'} Nomor 800/SK-TUGAS/${year}`,
@@ -815,7 +820,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `005/BA-RAPAT/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         pukul: '08.30 WIB s.d. 11.30 WIB',
         tempat: `Aula / Ruang Rapat ${config.namaSekolah || 'Sekolah'}`,
@@ -913,7 +918,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const year = new Date().getFullYear();
       const monthName = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][new Date().getMonth()];
       return {
-        nomorSurat: `900/BA-KAS/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         tempat: `Ruang Tata Usaha ${config.namaSekolah || 'Sekolah'}`,
         periodeKas: `Bulan ${monthName} ${year}`,
@@ -1018,7 +1023,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
     defaultValues: (config) => {
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `422/BA-UJIAN/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         pukul: '07.30 WIB s.d. 09.30 WIB',
         namaUjian: `Asesmen Sumatif Akhir Tahun (ASAT) Tahun Pelajaran ${year - 1}/${year}`,
@@ -1157,7 +1162,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `045/BA-HAPUS/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         tempat: `Halaman Belakang ${config.namaSekolah || 'Sekolah'}`,
         jenisObjek: 'Barang Inventaris Rusak Berat (Tidak Layak Pakai)',
@@ -1269,7 +1274,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `422.1/BA-SPMB/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         tempat: `Sekretariat SPMB ${config.namaSekolah || 'Sekolah'}`,
         tahunPelajaran: `${year}/${year + 1}`,
@@ -1374,7 +1379,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `028/BA-KEJADIAN/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         waktuDiketahui: '06.45 WIB',
         lokasiKejadian: `Gedung Ruang Kelas / Tata Usaha ${config.namaSekolah || 'Sekolah'}`,
@@ -1491,7 +1496,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `005/BA-RAPAT-ORTU/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         pukul: '09.00 WIB s.d. 11.30 WIB',
         tempat: `Aula / Ruang Pertemuan ${config.namaSekolah || 'Sekolah'}`,
@@ -1652,7 +1657,7 @@ export const BERITA_ACARA_TEMPLATES: BeritaAcaraTemplateDef[] = [
       const tu = getTuOperatorInfo(config);
       const year = new Date().getFullYear();
       return {
-        nomorSurat: `441.5/SP-BEROBAT/${config.npsn || 'SEKOLAH'}/${year}`,
+        nomorSurat: formatFixedLetterNumber('', toRomanMonthNumber(new Date().getMonth() + 1), getCurrentRunningYear()),
         tanggal: getTodayIso(),
         waktuBerangkat: '09.30 WIB',
         faskesTujuan: 'Kepala Puskesmas / Dokter Pemeriksa Fasilitas Kesehatan',

@@ -1789,11 +1789,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const roleTasksWithPhotos = tasks.filter(t => t.role === role && !!t.photoUrl);
 
+    const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    const fixedRoman = type === 'monthly' && month ? romanMonths[Math.max(0, Math.min(11, month - 1))] : 'XII';
+    const fixedNomorSurat = `421.3/   /SMPN SATU ATAP TELUK/${fixedRoman}/${new Date().getFullYear()}`;
+
     const newDoc: ArchiveDocument = {
       id: `arch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       regNumber,
       title: docTitle,
-      nomorSurat: `800/${type === 'monthly' ? `LAP-BLN/${month || 9}` : 'LAP-THN'}/${effectiveSchoolConfig.npsn || '20202819'}/${year}`,
+      nomorSurat: fixedNomorSurat,
       documentType: type,
       role,
       period: type === 'monthly' ? `Bulan ${monthNames[(month || 9) - 1]} ${year}` : `Tahun Anggaran ${year}`,

@@ -2,6 +2,13 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { KopSurat } from '../common/KopSurat';
 import { OfficialApprovalSheet } from '../common/OfficialApprovalSheet';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  isStrictFixedLetterNumber,
+  toRomanMonthNumber
+} from '../../utils/letterNumberHelper';
 import { MonthlyReport, AnnualReport, RoleType, TaskLog } from '../../types';
 import { exportElementToPdf } from '../../utils/pdfExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
@@ -137,11 +144,19 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
     reportData.manualDocDate || `${placeName ? `${placeName}, ` : ''}${defaultDateStr}`
   );
 
-  const [nomorSurat, setNomorSurat] = useState<string>(
-    reportData.nomorSurat || `800/${isMonthly ? `LAP-BLN/${monthlyData?.month || 9}` : 'LAP-THN'}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`
-  );
+  const initialReportNomor =
+    reportData.nomorSurat &&
+    !/^800\/LAP-/i.test(reportData.nomorSurat) &&
+    isStrictFixedLetterNumber(reportData.nomorSurat)
+      ? reportData.nomorSurat
+      : formatFixedLetterNumber(
+          '',
+          toRomanMonthNumber(isMonthly ? (monthlyData?.month || new Date().getMonth() + 1) : 12),
+          getCurrentRunningYear()
+        );
+  const [nomorSurat, setNomorSurat] = useState<string>(initialReportNomor);
   const [isEditNomorModalOpen, setIsEditNomorModalOpen] = useState(false);
-  const [tempNomorSurat, setTempNomorSurat] = useState<string>(nomorSurat);
+  const [tempNomorSurat, setTempNomorSurat] = useState<string>(initialReportNomor);
 
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfProgress, setPdfProgress] = useState<string>('');
@@ -654,19 +669,20 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Nomor Surat Editor Box */}
+          {/* Nomor Surat Display Box (Locked Prefix & School) */}
           <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700 w-full xs:w-auto">
             <Hash className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="text-[10px] text-slate-400 shrink-0">No:</span>
             <input
               type="text"
+              readOnly
               value={nomorSurat}
-              onChange={(e) => {
-                setNomorSurat(e.target.value);
-                if (reportData) reportData.nomorSurat = e.target.value;
+              onClick={() => {
+                setTempNomorSurat(nomorSurat);
+                setIsEditNomorModalOpen(true);
               }}
-              className="bg-transparent text-xs text-white font-mono font-medium focus:outline-hidden w-full xs:w-44 sm:w-52"
-              placeholder="Nomor Surat Kedinasan..."
+              className="bg-transparent text-xs text-white font-mono font-medium focus:outline-hidden w-full xs:w-52 sm:w-64 cursor-pointer"
+              title="Klik Atur untuk mengisi nomor urut agenda dan bulan Romawi"
             />
             <button
               type="button"
@@ -674,10 +690,10 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                 setTempNomorSurat(nomorSurat);
                 setIsEditNomorModalOpen(true);
               }}
-              className="text-[10px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold px-1.5 py-0.5 rounded cursor-pointer shrink-0 transition-colors"
-              title="Buka pilihan format & edit nomor surat lengkap"
+              className="text-[10px] bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold px-2 py-0.5 rounded cursor-pointer shrink-0 transition-colors"
+              title="Isi nomor urut agenda dan bulan Romawi"
             >
-              Format
+              Atur
             </button>
           </div>
 
@@ -994,8 +1010,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
               });
             }
 
-            const hasPerpusExtraContent =
-              isPerpus && (isAnnual || monthlyNewBooks.length > 0);
+            const hasPerpusExtraContent = isPerpus;
             const hasLampiranSarprasOrPerpusOrPhotos =
               hasPerpusExtraContent ||
               hasTuAdminExtraContent ||
@@ -1590,6 +1605,70 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
+                    {/* KHUSUS PERPUSTAKAAN (COMPACT MODE): PENAMBAHAN BUKU BULANAN */}
+                    {isMonthly && isPerpus && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
+                          <h4 className="font-bold text-xs text-slate-900 uppercase">
+                            IV. PENAMBAHAN BUKU BARU BULAN {MONTH_NAMES[(monthlyData?.month || 9) - 1].toUpperCase()} {monthlyData?.year || 2026}
+                          </h4>
+                          <span className="font-mono text-[9.5px] text-slate-600 tabular-nums">
+                            {monthlyNewBooks.length > 0
+                              ? `${monthlyNewBooks.length} Judul · ${totalNewCopies} Eksemplar`
+                              : '0 Judul (Tidak ada penambahan)'}
+                          </span>
+                        </div>
+                        <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200">
+                              <th className="py-1 px-1 text-center w-6 border border-slate-400">No</th>
+                              <th className="py-1 px-1.5 border border-slate-400">Judul Buku</th>
+                              <th className="py-1 px-1.5 border border-slate-400">Pengarang / Penerbit</th>
+                              <th className="py-1 px-1 text-center border border-slate-400">Kelas</th>
+                              <th className="py-1 px-1.5 border border-slate-400">DDC &amp; Kategori</th>
+                              <th className="py-1 px-1 text-center border border-slate-400">Tgl Masuk</th>
+                              <th className="py-1 px-1 text-center border border-slate-400">Jml (Eks)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {monthlyNewBooks.length > 0 ? (
+                              monthlyNewBooks.map((b, idx) => (
+                                <tr key={b.id || idx} className="border-b border-slate-300 print:border-black">
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                  <td className="py-0.5 px-1.5 font-semibold text-slate-900 border border-slate-300">{b.judul}</td>
+                                  <td className="py-0.5 px-1.5 border border-slate-300">{b.pengarang || b.penulis || '-'}</td>
+                                  <td className="py-0.5 px-1 text-center border border-slate-300">{b.kelas || '-'}</td>
+                                  <td className="py-0.5 px-1.5 border border-slate-300">
+                                    {(b.ddcKlasifikasi || b.ddc || '-')} · {(b.statusBuku || b.kategori || 'Buku Teks')}
+                                  </td>
+                                  <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{b.tanggalMasuk || '-'}</td>
+                                  <td className="py-0.5 px-1 text-center font-bold font-mono border border-slate-300">{b.jumlah || 1} eks</td>
+                                </tr>
+                              ))
+                            ) : (
+                              <tr>
+                                <td colSpan={7} className="py-2 px-2 text-center text-slate-600 italic border border-slate-300">
+                                  Tidak ada penambahan buku pada bulan {MONTH_NAMES[(monthlyData?.month || 9) - 1]} {monthlyData?.year || 2026}.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                          {monthlyNewBooks.length > 0 && (
+                            <tfoot className="bg-slate-100 font-bold border-t border-slate-400 text-slate-900">
+                              <tr>
+                                <td colSpan={6} className="py-1 px-2 text-right border border-slate-400 uppercase text-[9px]">
+                                  Total Penambahan Buku Bulan Ini:
+                                </td>
+                                <td className="py-1 px-1 text-center font-mono border border-slate-400">
+                                  {totalNewCopies} eks
+                                </td>
+                              </tr>
+                            </tfoot>
+                          )}
+                        </table>
+                      </div>
+                    )}
+
                     {/* KHUSUS PERPUSTAKAAN (COMPACT MODE): REKAPITULASI PENAMBAHAN BUKU & ANGGOTA PER BULAN */}
                     {isAnnual && isPerpus && (
                       <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black space-y-2.5">
@@ -1692,17 +1771,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       </div>
                     )}
 
-                    {/* LEMBAR PENGESAHAN RESMI */}
+                    {/* PENGESAHAN RESMI */}
                     {printSettings.showApprovalSheet && (
                       <div className="mt-3 pt-2 border-t-2 border-slate-400 print:border-black break-inside-avoid">
-                        <div className="text-center mb-2">
-                          <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-950 underline decoration-1 underline-offset-2">
-                            LEMBAR PENGESAHAN KEDINASAN RESMI
-                          </h4>
-                          <p className="text-[10px] text-slate-600 mt-0.5">
-                            Laporan kinerja ini telah diperiksa, diverifikasi, dan disahkan secara berjenjang oleh Kepala Sekolah dan Pengelola Layanan.
-                          </p>
-                        </div>
+                        <p className="text-[10px] text-slate-600 text-center mb-2">
+                          Laporan kinerja ini telah diperiksa, diverifikasi, dan disahkan secara berjenjang oleh Kepala Sekolah dan Pengelola Layanan.
+                        </p>
                         <OfficialApprovalSheet
                           config={schoolConfig}
                           role={role}
@@ -2597,7 +2671,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           )}
 
                           {/* KHUSUS PERPUSTAKAAN: LAMPIRAN KOLEKSI BUKU */}
-                          {isFirstLampiranSheet && isPerpus && (!isMonthly || monthlyNewBooks.length > 0) && (
+                          {isFirstLampiranSheet && isPerpus && (
                             <div className="my-2 text-xs">
                               <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase border-b border-slate-300 pb-1 mb-1.5 print:border-black break-inside-avoid">
                                 {isMonthly
@@ -2606,7 +2680,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               </h4>
                               <p className="text-[10px] text-slate-600 mb-1.5">
                                 {isMonthly
-                                  ? `Daftar buku baru yang masuk / dibeli sekolah pada bulan berjalan (${monthlyNewBooks.length} judul / ${totalNewCopies} eks):`
+                                  ? monthlyNewBooks.length > 0
+                                    ? `Daftar buku baru yang masuk / dibeli sekolah pada bulan berjalan (${monthlyNewBooks.length} judul / ${totalNewCopies} eks):`
+                                    : `Tidak ada penambahan buku pada bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} ${monthlyData?.year || 2026}.`
                                   : `Rekapitulasi jumlah buku keseluruhan per kelas (${libraryBooks.length} judul / ${totalAllBookCopies} eks):`}
                               </p>
 
@@ -2626,46 +2702,56 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       </tr>
                                     </thead>
                                     <tbody>
-                                      {monthlyNewBooks.map((b, idx) => (
-                                        <tr key={b.id} className="border-b border-slate-300">
-                                          <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
-                                          <td className="py-1 px-2 border border-slate-300 font-semibold">{b.judul}</td>
-                                          <td className="py-1 px-1.5 border border-slate-300 text-[9.5px]">
-                                            {b.pengarang || b.penulis || '-'}
-                                          </td>
-                                          <td className="py-1 px-1.5 text-center border border-slate-300 font-medium">
-                                            {b.kelas || '-'}
-                                          </td>
-                                          <td className="py-1 px-1.5 border border-slate-300">
-                                            <span className="font-mono text-[9px] block text-blue-900 print:text-black">
-                                              {b.ddcKlasifikasi || b.ddc || '-'}
-                                            </span>
-                                            <span className="text-[8.5px] text-slate-600 uppercase font-semibold">
-                                              {b.statusBuku || b.kategori || 'Buku Teks'}
-                                            </span>
-                                          </td>
-                                          <td className="py-1 px-1.5 text-center border border-slate-300 font-mono text-[9px]">
-                                            {b.tanggalMasuk || '-'}
-                                          </td>
-                                          <td className="py-1 px-1.5 border border-slate-300 text-[9px]">
-                                            {b.sumberPengadaan || 'Dana BOS'}
-                                          </td>
-                                          <td className="py-1 px-1.5 text-center font-bold border border-slate-300 text-emerald-900 print:text-black">
-                                            {b.jumlah} eks
+                                      {monthlyNewBooks.length > 0 ? (
+                                        monthlyNewBooks.map((b, idx) => (
+                                          <tr key={b.id} className="border-b border-slate-300">
+                                            <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                            <td className="py-1 px-2 border border-slate-300 font-semibold">{b.judul}</td>
+                                            <td className="py-1 px-1.5 border border-slate-300 text-[9.5px]">
+                                              {b.pengarang || b.penulis || '-'}
+                                            </td>
+                                            <td className="py-1 px-1.5 text-center border border-slate-300 font-medium">
+                                              {b.kelas || '-'}
+                                            </td>
+                                            <td className="py-1 px-1.5 border border-slate-300">
+                                              <span className="font-mono text-[9px] block text-blue-900 print:text-black">
+                                                {b.ddcKlasifikasi || b.ddc || '-'}
+                                              </span>
+                                              <span className="text-[8.5px] text-slate-600 uppercase font-semibold">
+                                                {b.statusBuku || b.kategori || 'Buku Teks'}
+                                              </span>
+                                            </td>
+                                            <td className="py-1 px-1.5 text-center border border-slate-300 font-mono text-[9px]">
+                                              {b.tanggalMasuk || '-'}
+                                            </td>
+                                            <td className="py-1 px-1.5 border border-slate-300 text-[9px]">
+                                              {b.sumberPengadaan || 'Dana BOS'}
+                                            </td>
+                                            <td className="py-1 px-1.5 text-center font-bold border border-slate-300 text-emerald-900 print:text-black">
+                                              {b.jumlah} eks
+                                            </td>
+                                          </tr>
+                                        ))
+                                      ) : (
+                                        <tr>
+                                          <td colSpan={8} className="py-2.5 px-3 text-center text-slate-600 italic border border-slate-300">
+                                            Tidak ada penambahan buku pada bulan {MONTH_NAMES[(monthlyData?.month || 9) - 1]} {monthlyData?.year || 2026}.
                                           </td>
                                         </tr>
-                                      ))}
+                                      )}
                                     </tbody>
-                                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-400 text-slate-900">
-                                      <tr>
-                                        <td colSpan={7} className="py-1 px-2 text-right border border-slate-400 uppercase text-[9.5px]">
-                                          Total Penambahan Buku Bulan Ini:
-                                        </td>
-                                        <td className="py-1 px-1.5 text-center font-mono text-emerald-900 print:text-black font-black border border-slate-400">
-                                          {totalNewCopies} eks
-                                        </td>
-                                      </tr>
-                                    </tfoot>
+                                    {monthlyNewBooks.length > 0 && (
+                                      <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-400 text-slate-900">
+                                        <tr>
+                                          <td colSpan={7} className="py-1 px-2 text-right border border-slate-400 uppercase text-[9.5px]">
+                                            Total Penambahan Buku Bulan Ini:
+                                          </td>
+                                          <td className="py-1 px-1.5 text-center font-mono text-emerald-900 print:text-black font-black border border-slate-400">
+                                            {totalNewCopies} eks
+                                          </td>
+                                        </tr>
+                                      </tfoot>
+                                    )}
                                   </table>
                                 </div>
                               ) : (
@@ -2989,64 +3075,15 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
 
             {/* Modal Body */}
             <div className="p-5 space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-800 mb-1.5">
-                  Nomor Surat Dokumen Resmi:
-                </label>
-                <input
-                  type="text"
-                  value={tempNomorSurat}
-                  onChange={(e) => setTempNomorSurat(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-semibold"
-                  placeholder="Contoh: 800/LAP-BLN/09/20202819/2026"
-                />
-                <p className="text-[10.5px] text-slate-500 mt-1">
-                  Nomor ini akan otomatis tercantum pada kepala surat, lembar lampiran, dan lembar pengesahan resmi.
-                </p>
-              </div>
-
-              {/* Quick Format Presets */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Pilihan Rekomendasi Format Naskah Dinas:</span>
-                </label>
-                <div className="space-y-1.5">
-                  {[
-                    {
-                      label: 'Standar Kepegawaian & Kinerja (Kode 800)',
-                      val: `800/${isMonthly ? `LAP-BLN/${monthlyData?.month || 9}` : 'LAP-THN'}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`
-                    },
-                    {
-                      label: 'Format Urusan Satdik / Sekolah (Kode 421.2)',
-                      val: `421.2/028/${(schoolConfig.npsn || 'SMP').replace(/\s+/g, '')}/${new Date().getFullYear()}`
-                    },
-                    {
-                      label: `Format Tata Usaha & Layanan (${role})`,
-                      val: `005/TU-${role}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`
-                    },
-                    {
-                      label: 'Format Perlengkapan & Sarpras (Kode 028)',
-                      val: `028/SARPRAS-${role}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`
-                    }
-                  ].map((preset, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setTempNomorSurat(preset.val)}
-                      className="w-full text-left p-2 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-colors flex items-center justify-between group cursor-pointer"
-                    >
-                      <div>
-                        <span className="font-semibold text-slate-800 block text-[11px]">{preset.label}</span>
-                        <span className="font-mono text-[10px] text-slate-500 group-hover:text-blue-700">{preset.val}</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                        Gunakan
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <FixedLetterNumberInput
+                variant="light"
+                value={tempNomorSurat}
+                onChange={setTempNomorSurat}
+                label="Nomor Surat Dokumen Resmi:"
+              />
+              <p className="text-[10.5px] text-slate-500">
+                Nomor ini akan otomatis tercantum pada kepala surat, lembar lampiran, dan bagian pengesahan resmi.
+              </p>
             </div>
 
             {/* Modal Footer */}

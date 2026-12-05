@@ -433,15 +433,17 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
             </div>
             <div>
               <label className="block font-semibold text-slate-300 mb-1">
-                Kode Awal Nomor Surat
+                Kode Awal Nomor Surat (Tetap)
               </label>
               <input
                 type="text"
-                value={activeTemplate.nomorPrefix}
-                onChange={e => updateActiveTemplate({ nomorPrefix: e.target.value })}
-                placeholder="421.3"
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                readOnly
+                value="421.3"
+                className="w-full px-3 py-2 bg-slate-900/70 border border-slate-700 rounded-xl text-slate-300 font-mono font-bold cursor-not-allowed select-none"
               />
+              <p className="text-[10px] text-amber-300/90 mt-1">
+                Format tetap: 421.3/&nbsp;&nbsp;/SMPN SATU ATAP TELUK/&nbsp;&nbsp;&nbsp;/[TAHUN BERJALAN]
+              </p>
             </div>
           </div>
 

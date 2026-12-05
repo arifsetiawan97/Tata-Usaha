@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { KopSurat } from '../common/KopSurat';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
 import {
   BERITA_ACARA_TEMPLATES,
   BeritaAcaraTemplateDef,
@@ -831,7 +832,12 @@ export const BeritaAcaraManager: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {activeTemplate.fields.map(field => {
                   const val = currentValues[field.key] ?? '';
-                  const colSpanClass = field.halfWidth ? 'sm:col-span-1' : 'sm:col-span-2';
+                  const isNomorSuratField = field.key === 'nomorSurat';
+                  const colSpanClass = isNomorSuratField
+                    ? 'sm:col-span-2'
+                    : field.halfWidth
+                    ? 'sm:col-span-1'
+                    : 'sm:col-span-2';
                   const qtyColMap: Record<string, number> = {
                     daftarBarang: 3,
                     daftarItem: 3,
@@ -844,6 +850,18 @@ export const BeritaAcaraManager: React.FC = () => {
                     isQtyListField && effectiveGeneratedDoc.tables[0]
                       ? summarizeQuantityColumn(effectiveGeneratedDoc.tables[0].rows, qtyColIdx)
                       : null;
+
+                  if (isNomorSuratField) {
+                    return (
+                      <div key={field.key} className={`${colSpanClass} space-y-1.5`}>
+                        <FixedLetterNumberInput
+                          value={String(val || '')}
+                          onChange={next => handleFieldChange(field.key, next)}
+                          label={field.label}
+                        />
+                      </div>
+                    );
+                  }
 
                   return (
                     <div key={field.key} className={`${colSpanClass} space-y-1.5`}>

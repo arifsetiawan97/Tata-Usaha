@@ -20,6 +20,11 @@ import {
 } from './tuStatsHelper';
 import { ROLE_OPERATIONAL_SPECS } from '../data/roleOperationalSpecs';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from './formatters';
+import {
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from './letterNumberHelper';
 
 interface DocumentExportParams {
   reportType: 'monthly' | 'annual';
@@ -120,7 +125,12 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
     ? `${MONTH_NAMES[(monthlyData.month || 9) - 1]} ${monthlyData.year || 2026}` 
     : `31 Desember ${annualData?.year || 2026}`;
   const docDate = manualDate || (exportPlace ? `${exportPlace}, ${defaultDateText}` : defaultDateText);
-  const noSurat = nomorSurat || `800/${isMonthly ? `LAP-BLN/${monthlyData?.month || 9}` : 'LAP-THN'}/${schoolConfig.npsn || '20202819'}/${new Date().getFullYear()}`;
+  const cleanCustomNo = nomorSurat && nomorSurat.trim() && !/^800\/LAP-/i.test(nomorSurat.trim()) ? nomorSurat.trim() : '';
+  const noSurat = cleanCustomNo || formatFixedLetterNumber(
+    '',
+    toRomanMonthNumber(isMonthly ? (monthlyData?.month || new Date().getMonth() + 1) : 12),
+    getCurrentRunningYear()
+  );
 
   // Relevant tasks for this report sorted chronologically from day 1 to end of month
   const relevantTasks = sortTasksByDateAsc(
@@ -1251,7 +1261,7 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
               ? computeMonthlyBookAdditions(libraryBooks, monthlyData.year, monthlyData.month).books
               : libraryBooks;
             if (perpusBooks.length === 0) {
-              return `<tr><td colspan="8" style="text-align: center; color: #64748b; padding: 10px;">${isMonthly ? 'Pada bulan berjalan tidak terdapat penambahan buku baru yang masuk / dibeli.' : 'Belum ada data buku yang terdaftar.'}</td></tr>`;
+              return `<tr><td colspan="8" style="text-align: center; color: #64748b; padding: 10px;">${isMonthly ? `Tidak ada penambahan buku pada bulan ${MONTH_NAMES[(monthlyData?.month || 9) - 1]} ${monthlyData?.year || 2026}.` : 'Belum ada data buku yang terdaftar.'}</td></tr>`;
             }
             return perpusBooks.slice(0, isMonthly ? 10 : 15).map((b, idx) => `
               <tr>

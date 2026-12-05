@@ -2,6 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { LogoKabupatenDefault, LogoTutWuriDefault } from '../common/KopSurat';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import {
+  enforceFixedLetterNumber,
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from '../../utils/letterNumberHelper';
 import {
   AdminLetterFormatTemplate,
   OfficialLetterPaperSize,
@@ -252,12 +259,14 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const buildDefaultNomor = (
     seq: string,
     monthNum: number,
-    yearNum: number,
-    prefix: string = '421.3'
+    _yearNum?: number,
+    _prefix?: string
   ): string => {
-    const roman = toRomanMonth(monthNum || 12);
-    const shortSchool = schoolNameRaw.toUpperCase();
-    return `${prefix || '421.3'} / ${seq} / ${shortSchool} / ${roman} / ${yearNum || 2026}`;
+    return formatFixedLetterNumber(
+      seq,
+      toRomanMonthNumber(monthNum || todayMonth || new Date().getMonth() + 1),
+      getCurrentRunningYear()
+    );
   };
 
   const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
@@ -273,10 +282,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     templateFormatId: activeTemplate.id,
     paperSize: activeTemplate.defaultPaperSize || 'A4',
     nomorSurat: buildDefaultNomor(
-      nextSeqNumber,
-      todayMonth || 12,
-      todayYear || 2026,
-      activeTemplate.nomorPrefix || '421.3'
+      '',
+      todayMonth || new Date().getMonth() + 1,
+      getCurrentRunningYear(),
+      '421.3'
     ),
     kosongkanNomorUrut: false,
     dasar: activeTemplate.defaultDasar || 'Berdasarkan undangan , Nomor: , Maka:',
@@ -501,7 +510,6 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const handleSelectTemplate = (tpl: AdminLetterFormatTemplate) => {
     const prevDefaultDasar = activeTemplate.defaultDasar || '';
     const prevDefaultWaktu = activeTemplate.defaultWaktu || '';
-    const prevPrefix = activeTemplate.nomorPrefix || '421.3';
     const prevJabatan = activeTemplate.jabatanPenandaTangan || 'Kepala sekolah';
 
     setSelectedTemplateId(tpl.id);
@@ -509,11 +517,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     setHasUnsavedJournalSync(true);
 
     setFormState(prev => {
-      let nextNomor = prev.nomorSurat;
-      const newPrefix = tpl.nomorPrefix || '421.3';
-      if (newPrefix !== prevPrefix && nextNomor.startsWith(`${prevPrefix} /`)) {
-        nextNomor = `${newPrefix} /${nextNomor.slice(prevPrefix.length + 2)}`;
-      }
+      const nextNomor = enforceFixedLetterNumber(prev.nomorSurat, todayMonth || new Date().getMonth() + 1);
 
       const nextDasar =
         tpl.defaultDasar && (!prev.dasar || prev.dasar === prevDefaultDasar)
@@ -568,10 +572,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       templateFormatId: activeTemplate.id,
       paperSize: activeTemplate.defaultPaperSize || 'A4',
       nomorSurat: buildDefaultNomor(
-        nextSeqNumber,
-        todayMonth || 12,
-        todayYear || 2026,
-        activeTemplate.nomorPrefix || '421.3'
+        '',
+        todayMonth || new Date().getMonth() + 1,
+        getCurrentRunningYear(),
+        '421.3'
       ),
       dasar: activeTemplate.defaultDasar || 'Berdasarkan undangan , Nomor: , Maka:',
       judulTugas: '',
@@ -1946,17 +1950,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
             {/* Common Letter Number & Signatory Meta */}
             <div className="pt-3 border-t border-slate-100 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nomor Surat
-                </label>
-                <input
-                  type="text"
+                <FixedLetterNumberInput
                   value={formState.nomorSurat}
-                  onChange={e => updateField('nomorSurat', e.target.value)}
-                  placeholder="421.3 / 001 / SMPN SATU ATAP TELUK / XII / 2026"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/20 font-mono"
+                  onChange={val => updateField('nomorSurat', val)}
+                  label="Nomor Surat Resmi"
+                  emptyAgendaPlaceholder={Boolean(formState.kosongkanNomorUrut)}
                 />
-                <label className="inline-flex items-center gap-2 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <label className="inline-flex items-center gap-2 mt-2 text-[11px] text-slate-600 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(formState.kosongkanNomorUrut)}

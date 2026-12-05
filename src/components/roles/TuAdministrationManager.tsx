@@ -14,6 +14,13 @@ import {
   formatIndonesianDate,
   getLocalTodayStr
 } from '../../utils/taskClassification';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import {
+  enforceFixedLetterNumber,
+  formatFixedLetterNumber,
+  getCurrentRunningYear,
+  toRomanMonthNumber
+} from '../../utils/letterNumberHelper';
 import {
   BookMarked,
   CheckCircle2,
@@ -203,12 +210,16 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     setRecordToJournal(true);
 
     if (activeModule === 'surat_agenda') {
+      const initJenis = subFilter === 'keluar' ? 'keluar' : 'masuk';
       setFormState({
         moduleType: 'surat_agenda',
         tanggal: defaultDate,
-        jenisAgendaSurat: subFilter === 'keluar' ? 'keluar' : 'masuk',
+        jenisAgendaSurat: initJenis,
         nomorAgenda: seqNum,
-        nomorSurat: '',
+        nomorSurat:
+          initJenis === 'keluar'
+            ? formatFixedLetterNumber('', toRomanMonthNumber(selectedMonth || defaultMonth || 1), getCurrentRunningYear())
+            : '',
         tanggalSurat: defaultDate,
         asalAtauTujuan: '',
         perihal: '',
@@ -231,16 +242,20 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
         keterangan: ''
       });
     } else if (activeModule === 'mutasi_siswa') {
+      const initMutasi = subFilter === 'keluar' ? 'keluar' : 'masuk';
       setFormState({
         moduleType: 'mutasi_siswa',
         tanggal: defaultDate,
-        jenisMutasi: subFilter === 'keluar' ? 'keluar' : 'masuk',
+        jenisMutasi: initMutasi,
         namaSiswa: '',
         nisNisn: '',
         jenisKelamin: 'L',
         kelas: 'VII',
         sekolahAsalTujuan: '',
-        nomorSuratMutasi: '',
+        nomorSuratMutasi:
+          initMutasi === 'keluar'
+            ? formatFixedLetterNumber('', toRomanMonthNumber(selectedMonth || defaultMonth || 1), getCurrentRunningYear())
+            : '',
         alasanMutasi: '',
         petugas: operatorName,
         keterangan: ''
@@ -1114,12 +1129,17 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       <label className="block font-bold text-slate-700 mb-1">Jenis Surat *</label>
                       <select
                         value={formState.jenisAgendaSurat || 'masuk'}
-                        onChange={e =>
+                        onChange={e => {
+                          const nextJenis = e.target.value as 'masuk' | 'keluar';
                           setFormState(p => ({
                             ...p,
-                            jenisAgendaSurat: e.target.value as 'masuk' | 'keluar'
-                          }))
-                        }
+                            jenisAgendaSurat: nextJenis,
+                            nomorSurat:
+                              nextJenis === 'keluar'
+                                ? enforceFixedLetterNumber(p.nomorSurat, selectedMonth || defaultMonth || 1)
+                                : p.nomorSurat
+                          }));
+                        }}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold text-slate-900"
                       >
                         <option value="masuk">Surat Masuk</option>
@@ -1148,18 +1168,28 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Nomor Surat *</label>
-                      <input
-                        type="text"
-                        required
-                        value={formState.nomorSurat || ''}
-                        onChange={e => setFormState(p => ({ ...p, nomorSurat: e.target.value }))}
-                        placeholder="421.3 / 015 / XII / 2026"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
-                      />
-                    </div>
-                    <div>
+                    {formState.jenisAgendaSurat === 'keluar' ? (
+                      <div className="sm:col-span-2">
+                        <FixedLetterNumberInput
+                          value={formState.nomorSurat || ''}
+                          onChange={val => setFormState(p => ({ ...p, nomorSurat: val }))}
+                          label="Nomor Surat Keluar Resmi *"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">Nomor Surat *</label>
+                        <input
+                          type="text"
+                          required
+                          value={formState.nomorSurat || ''}
+                          onChange={e => setFormState(p => ({ ...p, nomorSurat: e.target.value }))}
+                          placeholder="Nomor surat dari instansi pengirim..."
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
+                        />
+                      </div>
+                    )}
+                    <div className={formState.jenisAgendaSurat === 'keluar' ? 'sm:col-span-2' : ''}>
                       <label className="block font-bold text-slate-700 mb-1">
                         {formState.jenisAgendaSurat === 'keluar'
                           ? 'Tujuan / Penerima Surat *'
@@ -1365,12 +1395,17 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       <label className="block font-bold text-slate-700 mb-1">Jenis Mutasi *</label>
                       <select
                         value={formState.jenisMutasi || 'masuk'}
-                        onChange={e =>
+                        onChange={e => {
+                          const nextJenis = e.target.value as 'masuk' | 'keluar';
                           setFormState(p => ({
                             ...p,
-                            jenisMutasi: e.target.value as 'masuk' | 'keluar'
-                          }))
-                        }
+                            jenisMutasi: nextJenis,
+                            nomorSuratMutasi:
+                              nextJenis === 'keluar'
+                                ? enforceFixedLetterNumber(p.nomorSuratMutasi, selectedMonth || defaultMonth || 1)
+                                : p.nomorSuratMutasi
+                          }));
+                        }}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold text-slate-900"
                       >
                         <option value="masuk">Siswa Masuk</option>
@@ -1434,7 +1469,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
+                    <div className={formState.jenisMutasi === 'keluar' ? 'sm:col-span-2' : ''}>
                       <label className="block font-bold text-slate-700 mb-1">
                         {formState.jenisMutasi === 'keluar'
                           ? 'Sekolah Tujuan Mutasi *'
@@ -1451,20 +1486,30 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900"
                       />
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        Nomor Surat Keterangan Pindah
-                      </label>
-                      <input
-                        type="text"
-                        value={formState.nomorSuratMutasi || ''}
-                        onChange={e =>
-                          setFormState(p => ({ ...p, nomorSuratMutasi: e.target.value }))
-                        }
-                        placeholder="421.3/.../2026"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
-                      />
-                    </div>
+                    {formState.jenisMutasi === 'keluar' ? (
+                      <div className="sm:col-span-2">
+                        <FixedLetterNumberInput
+                          value={formState.nomorSuratMutasi || ''}
+                          onChange={val => setFormState(p => ({ ...p, nomorSuratMutasi: val }))}
+                          label="Nomor Surat Keterangan Pindah Resmi"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Nomor Surat Keterangan Pindah
+                        </label>
+                        <input
+                          type="text"
+                          value={formState.nomorSuratMutasi || ''}
+                          onChange={e =>
+                            setFormState(p => ({ ...p, nomorSuratMutasi: e.target.value }))
+                          }
+                          placeholder="Nomor surat dari sekolah asal..."
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   <div>
