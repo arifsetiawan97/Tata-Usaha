@@ -28,7 +28,14 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
   onNotice,
   onRefreshDashboard
 }) => {
-  const { siteSettings, adminDashboardData, refreshAccessState } = useApp();
+  const {
+    siteSettings,
+    adminDashboardData,
+    serverStorageMode,
+    cloudPersistent,
+    storageBackendInfo,
+    refreshAccessState
+  } = useApp();
   const metrics = adminDashboardData.databaseMetrics;
   const databases = metrics?.databases || adminDashboardData.databaseRegistry || [];
 
@@ -293,6 +300,38 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
           <Plus className="w-4 h-4" />
           <span>{showCreateForm ? 'Tutup Form DB' : 'Tambah Database Baru'}</span>
         </button>
+      </div>
+
+      {/* Cloud vs Fallback Storage Persistence Status */}
+      <div
+        className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+          serverStorageMode === 'upstash' || serverStorageMode === 'supabase'
+            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-100'
+            : serverStorageMode === 'vercel-ephemeral' || serverStorageMode === 'offline'
+            ? 'bg-rose-500/10 border-rose-500/35 text-rose-100'
+            : 'bg-sky-500/10 border-sky-500/30 text-sky-100'
+        }`}
+      >
+        <div className="flex items-start gap-2.5">
+          <Database className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-bold flex flex-wrap items-center gap-2">
+              <span>Backend Penyimpanan Aktif: {storageBackendInfo.provider}</span>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  cloudPersistent
+                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                    : 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                }`}
+              >
+                {cloudPersistent ? 'Permanen' : 'Sementara (/tmp)'}
+              </span>
+            </div>
+            <p className="text-[11px] opacity-85">
+              Target Utama: <code className="font-mono">{storageBackendInfo.storageTarget}</code> · Migrasi non-destruktif aktif (data lama digabung otomatis tanpa menimpa struktur lama).
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Global Capacity Summary + Quota Adjust */}

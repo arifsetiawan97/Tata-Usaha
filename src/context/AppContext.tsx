@@ -242,6 +242,12 @@ interface AppContextType {
   syncStatus: 'synced' | 'saving' | 'offline';
   serverStorageMode: ServerStorageMode;
   cloudPersistent: boolean;
+  storageBackendInfo: {
+    provider: string;
+    storageTarget: string;
+    fallbackActive: boolean;
+    label: string;
+  };
   isInitialLoading: boolean;
   connectionError: string | null;
   retryConnection: () => Promise<void>;
@@ -431,6 +437,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [serverStorageMode, setServerStorageMode] = useState<ServerStorageMode>('local-file');
   const [cloudPersistent, setCloudPersistent] = useState<boolean>(true);
+  const [storageBackendInfo, setStorageBackendInfo] = useState<{
+    provider: string;
+    storageTarget: string;
+    fallbackActive: boolean;
+    label: string;
+  }>({
+    provider: 'Disk Server Lokal',
+    storageTarget: 'data/db.json',
+    fallbackActive: false,
+    label: 'Server Database Admin Aktif (Satu Pintu)'
+  });
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
@@ -725,6 +742,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setIsAdminAuthenticated(true);
     if (res.data.storageMode) setServerStorageMode(res.data.storageMode);
+    if (typeof res.data.cloudPersistent === 'boolean') setCloudPersistent(res.data.cloudPersistent);
+    if (res.data.provider || res.data.label || res.data.storageTarget) {
+      setStorageBackendInfo(prev => ({
+        provider: res.data?.provider || prev.provider,
+        storageTarget: res.data?.storageTarget || prev.storageTarget,
+        fallbackActive:
+          typeof res.data?.fallbackActive === 'boolean'
+            ? res.data.fallbackActive
+            : res.data?.storageMode === 'vercel-ephemeral',
+        label: res.data?.label || prev.label
+      }));
+    }
     applyServerStatePayload(res.data.data);
     return true;
   }, [applyServerStatePayload]);
@@ -745,6 +774,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setConnectionError(null);
       if (json.storageMode) setServerStorageMode(json.storageMode);
       if (typeof json.cloudPersistent === 'boolean') setCloudPersistent(json.cloudPersistent);
+      if (json.provider || json.label || json.storageTarget) {
+        setStorageBackendInfo(prev => ({
+          provider: json.provider || prev.provider,
+          storageTarget: json.storageTarget || prev.storageTarget,
+          fallbackActive:
+            typeof json.fallbackActive === 'boolean'
+              ? json.fallbackActive
+              : json.storageMode === 'vercel-ephemeral',
+          label: json.label || prev.label
+        }));
+      }
       if (typeof json.adminSetupRequired === 'boolean') {
         setAdminAuthStatus(prev => ({
           ...prev,
@@ -3225,6 +3265,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncStatus,
         serverStorageMode,
         cloudPersistent,
+        storageBackendInfo,
         isInitialLoading,
         connectionError,
         retryConnection,

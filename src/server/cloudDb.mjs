@@ -259,6 +259,9 @@ export function getStorageInfo() {
     return {
       storageMode: 'upstash',
       cloudPersistent: true,
+      provider: 'Upstash Redis / Vercel KV',
+      storageTarget: UPSTASH_KEY,
+      fallbackActive: false,
       label: 'Cloud Upstash Redis / Vercel KV (Database Admin Satu Pintu)'
     };
   }
@@ -266,6 +269,9 @@ export function getStorageInfo() {
     return {
       storageMode: 'supabase',
       cloudPersistent: true,
+      provider: 'Supabase PostgreSQL',
+      storageTarget: `${SUPABASE_TABLE} (id=${SUPABASE_ROW_ID})`,
+      fallbackActive: false,
       label: 'Cloud Supabase Database (Database Admin Satu Pintu)'
     };
   }
@@ -273,12 +279,18 @@ export function getStorageInfo() {
     return {
       storageMode: 'vercel-ephemeral',
       cloudPersistent: false,
-      label: 'Vercel Sementara (Hubungkan Storage Upstash Redis untuk Persistensi)'
+      provider: 'Fallback /tmp (Sementara)',
+      storageTarget: '/tmp/siops-data/db.json',
+      fallbackActive: true,
+      label: 'Fallback /tmp Sementara (Hubungkan Upstash Redis / Supabase untuk Persistensi Cloud)'
     };
   }
   return {
     storageMode: 'local-file',
     cloudPersistent: true,
+    provider: 'Disk Server Lokal',
+    storageTarget: 'data/db.json',
+    fallbackActive: false,
     label: 'Server Database Admin Aktif (Satu Pintu)'
   };
 }
@@ -500,18 +512,60 @@ function migrateAndNormalizeDb(parsed) {
     }
   }
 
+  // Non-destructive default collection hydration for legacy/upgraded payloads
+  for (const col of VALID_COLLECTIONS) {
+    if (!Array.isArray(parsed[col])) {
+      parsed[col] = [];
+      patched = true;
+    }
+  }
+
+  const defaultMemberStats = {
+    siswaLaki: 0,
+    siswaPerempuan: 0,
+    guruPendidik: 0,
+    guruLaki: 0,
+    guruPerempuan: 0,
+    staffTendik: 0,
+    staffLaki: 0,
+    staffPerempuan: 0,
+    lastUpdated: ''
+  };
+  if (!parsed.libraryMemberStats || typeof parsed.libraryMemberStats !== 'object') {
+    parsed.libraryMemberStats = { ...defaultMemberStats };
+    patched = true;
+  } else {
+    const mergedStats = { ...defaultMemberStats, ...parsed.libraryMemberStats };
+    if (Object.keys(mergedStats).length !== Object.keys(parsed.libraryMemberStats).length) {
+      parsed.libraryMemberStats = mergedStats;
+      patched = true;
+    }
+  }
+
+  if (parsed.schoolConfig && typeof parsed.schoolConfig === 'object') {
+    const sc = parsed.schoolConfig;
+    let scPatched = false;
+    if (typeof sc.logoAplikasiUrl !== 'string') {
+      sc.logoAplikasiUrl = '';
+      scPatched = true;
+    }
+    if (!sc.userLetterheads || typeof sc.userLetterheads !== 'object') {
+      sc.userLetterheads = {};
+      scPatched = true;
+    }
+    if (!sc.userSignatures || typeof sc.userSignatures !== 'object') {
+      sc.userSignatures = {};
+      scPatched = true;
+    }
+    if (!sc.operatorProfiles || typeof sc.operatorProfiles !== 'object') {
+      sc.operatorProfiles = {};
+      scPatched = true;
+    }
+    if (scPatched) patched = true;
+  }
+
   if (!Array.isArray(parsed.deletedAccessUserIds)) {
     parsed.deletedAccessUserIds = [];
-    patched = true;
-  }
-
-  if (!Array.isArray(parsed.beritaAcaraHistory)) {
-    parsed.beritaAcaraHistory = [];
-    patched = true;
-  }
-
-  if (!Array.isArray(parsed.tuAdminRecords)) {
-    parsed.tuAdminRecords = [];
     patched = true;
   }
 
@@ -544,11 +598,12 @@ function migrateAndNormalizeDb(parsed) {
     parsed.databaseRegistry = buildDefaultDatabaseRegistry();
     patched = true;
   } else {
-    // Ensure all built-in modules exist in registry while preserving Admin's custom limits & status
+    // Ensure all built-in modules & newly added metadata fields exist while preserving Admin's custom limits & status
     const existingByCode = new Map(parsed.databaseRegistry.map(item => [item.code, item]));
     let registryChanged = false;
     for (const def of BUILTIN_DATABASE_DEFS) {
-      if (!existingByCode.has(def.code)) {
+      const prev = existingByCode.get(def.code);
+      if (!prev) {
         existingByCode.set(def.code, {
           ...def,
           status: 'ACTIVE',
@@ -557,6 +612,16 @@ function migrateAndNormalizeDb(parsed) {
           updatedAt: new Date().toISOString()
         });
         registryChanged = true;
+      } else {
+        const mergedDef = {
+          ...def,
+          ...prev,
+          fields: Array.isArray(prev.fields) ? prev.fields : []
+        };
+        if (JSON.stringify(mergedDef) !== JSON.stringify(prev)) {
+          existingByCode.set(def.code, mergedDef);
+          registryChanged = true;
+        }
       }
     }
     if (registryChanged) {
@@ -575,6 +640,7 @@ function migrateAndNormalizeDb(parsed) {
       welcomeHeadline: DEFAULT_WELCOME_HEADLINE,
       welcomeSubheadline: DEFAULT_WELCOME_SUBHEADLINE,
       mainBackground: null,
+      officialLetterTemplates: [],
       updatedAt: new Date().toISOString(),
       updatedBy: 'Sistem'
     };
@@ -585,6 +651,13 @@ function migrateAndNormalizeDb(parsed) {
       !parsed.siteSettings.welcomeHeadline.trim()
     ) {
       parsed.siteSettings.welcomeHeadline = DEFAULT_WELCOME_HEADLINE;
+      patched = true;
+    }
+    if (
+      typeof parsed.siteSettings.welcomeSubheadline !== 'string' ||
+      !parsed.siteSettings.welcomeSubheadline.trim()
+    ) {
+      parsed.siteSettings.welcomeSubheadline = DEFAULT_WELCOME_SUBHEADLINE;
       patched = true;
     }
     if (parsed.siteSettings.mainBackground) {
@@ -652,6 +725,11 @@ function migrateAndNormalizeDb(parsed) {
       parsed.accessRules = mergedRules;
       patched = true;
     }
+  }
+
+  if ((Number(parsed.schemaVersion) || 0) < 2) {
+    parsed.schemaVersion = 2;
+    patched = true;
   }
 
   return { data: parsed, patched };
@@ -1725,10 +1803,32 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
       incomingCfg.userSignatures
     );
 
+    const mergedOperatorProfiles = {
+      ...(existingCfg.operatorProfiles && typeof existingCfg.operatorProfiles === 'object'
+        ? existingCfg.operatorProfiles
+        : {}),
+      ...(incomingCfg.operatorProfiles && typeof incomingCfg.operatorProfiles === 'object'
+        ? incomingCfg.operatorProfiles
+        : {})
+    };
+    const mergedPrintSettings =
+      existingCfg.printSettings || incomingCfg.printSettings
+        ? {
+            ...(existingCfg.printSettings && typeof existingCfg.printSettings === 'object'
+              ? existingCfg.printSettings
+              : {}),
+            ...(incomingCfg.printSettings && typeof incomingCfg.printSettings === 'object'
+              ? incomingCfg.printSettings
+              : {})
+          }
+        : undefined;
+
     if (canReplaceOperational) {
       return {
         ...existingCfg,
         ...incomingCfg,
+        operatorProfiles: mergedOperatorProfiles,
+        ...(mergedPrintSettings ? { printSettings: mergedPrintSettings } : {}),
         userLetterheads: mergedLetterheads,
         userSignatures: mergedSignatures
       };
@@ -1736,6 +1836,8 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
 
     return {
       ...existingCfg,
+      operatorProfiles: mergedOperatorProfiles,
+      ...(mergedPrintSettings ? { printSettings: mergedPrintSettings } : {}),
       userLetterheads: mergedLetterheads,
       userSignatures: mergedSignatures
     };

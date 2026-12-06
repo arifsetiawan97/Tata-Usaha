@@ -99,6 +99,9 @@ export interface StateSyncResponse {
   data?: AppStateData;
   storageMode?: ServerStorageMode;
   cloudPersistent?: boolean;
+  provider?: string;
+  storageTarget?: string;
+  fallbackActive?: boolean;
   label?: string;
   error?: string;
 }
@@ -405,6 +408,9 @@ class StorageService {
     ok: boolean;
     storageMode?: ServerStorageMode;
     cloudPersistent?: boolean;
+    provider?: string;
+    storageTarget?: string;
+    fallbackActive?: boolean;
     label?: string;
   }> {
     const res = await this.requestJson<any>('/api/health', { tokenType: 'none', retries: 1 });
@@ -413,6 +419,9 @@ class StorageService {
       ok: true,
       storageMode: res.data.storageMode,
       cloudPersistent: res.data.cloudPersistent,
+      provider: res.data.provider,
+      storageTarget: res.data.storageTarget,
+      fallbackActive: res.data.fallbackActive,
       label: res.data.label
     };
   }
@@ -428,6 +437,9 @@ class StorageService {
     data?: AppStateData;
     storageMode?: ServerStorageMode;
     cloudPersistent?: boolean;
+    provider?: string;
+    storageTarget?: string;
+    fallbackActive?: boolean;
     label?: string;
   } | null> {
     const res = await this.requestJson<any>('/api/state', { tokenType: 'auto', retries: 1 });
@@ -456,6 +468,9 @@ class StorageService {
       data: res.data.data,
       storageMode: res.data.storageMode,
       cloudPersistent: res.data.cloudPersistent,
+      provider: res.data.provider,
+      storageTarget: res.data.storageTarget,
+      fallbackActive: res.data.fallbackActive,
       label: res.data.label
     };
   }
@@ -794,7 +809,16 @@ class StorageService {
   }
 
   async adminGetDashboard() {
-    return this.requestJson<{ ok: boolean; data: AppStateData; storageMode?: ServerStorageMode; label?: string }>(
+    return this.requestJson<{
+      ok: boolean;
+      data: AppStateData;
+      storageMode?: ServerStorageMode;
+      cloudPersistent?: boolean;
+      provider?: string;
+      storageTarget?: string;
+      fallbackActive?: boolean;
+      label?: string;
+    }>(
       '/api/admin/dashboard',
       { method: 'GET', tokenType: 'admin' }
     );
