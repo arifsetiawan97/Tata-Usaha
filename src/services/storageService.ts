@@ -635,6 +635,9 @@ class StorageService {
       isClaimed: boolean;
       setupRequired: boolean;
       isDefaultCredentials?: boolean;
+      recoveryEmailConfigured?: boolean;
+      recoveryEmailMasked?: string;
+      emailDeliveryConfigured?: boolean;
     }>('/api/admin/auth/status', { method: 'GET', tokenType: 'none' });
   }
 
@@ -701,10 +704,65 @@ class StorageService {
     return false;
   }
 
+  async adminRequestEmailReset(email: string) {
+    let res = await this.requestJson<{
+      ok: boolean;
+      message?: string;
+      emailProviderMissing?: boolean;
+    }>('/api/admin/auth/reset-request', {
+      method: 'POST',
+      tokenType: 'none',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!res.ok && res.status === 404) {
+      res = await this.requestJson<any>('/api/auth/admin-reset-request', {
+        method: 'POST',
+        tokenType: 'none',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+    }
+    return res;
+  }
+
+  async adminConfirmEmailReset(payload: {
+    email: string;
+    code: string;
+    newUsername: string;
+    newPassword: string;
+  }) {
+    let res = await this.requestJson<{
+      ok: boolean;
+      token?: string;
+      expiresAt?: string;
+      adminProfile?: AdminProfile | null;
+      message?: string;
+    }>('/api/admin/auth/reset-confirm', {
+      method: 'POST',
+      tokenType: 'none',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok && res.status === 404) {
+      res = await this.requestJson<any>('/api/auth/admin-reset-confirm', {
+        method: 'POST',
+        tokenType: 'none',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    }
+    if (res.ok && res.data?.token) {
+      this.setAdminToken(res.data.token);
+    }
+    return res;
+  }
+
   async adminAuthUpdateProfile(payload: {
     currentPassword: string;
     newUsername: string;
     newEmail?: string;
+    newRecoveryEmail?: string;
     newNamaLengkap?: string;
     newPassword?: string;
   }) {

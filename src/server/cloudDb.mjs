@@ -41,6 +41,7 @@ export const DEFAULT_ACCESS_RULES = {
 export const DEFAULT_WELCOME_HEADLINE = 'SELAMAT DATANG OPERATOR LAYANAN OPERASIONAL';
 export const DEFAULT_WELCOME_SUBHEADLINE =
   'Masuk ke layanan sesuai bidang tugas Anda, pantau status akun, dan kirim laporan operasional terpusat satu pintu.';
+export const DEFAULT_ADMIN_RECOVERY_EMAIL = 'as2616390@gmail.com';
 
 const VALID_ROLES = ['TU', 'PENJAGA', 'SERVICE', 'PERPUS', 'LAB_IPA'];
 const VALID_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
@@ -300,13 +301,38 @@ function buildDefaultDatabaseRegistry() {
   }));
 }
 
+export function maskEmailAddress(email) {
+  const clean = typeof email === 'string' ? email.trim() : '';
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (local.length <= 2) return `${local[0] || '*'}***@${domain}`;
+  const visibleStart = local.slice(0, 2);
+  const visibleEnd = local.length > 4 ? local.slice(-1) : '';
+  const maskedLen = Math.max(3, local.length - visibleStart.length - visibleEnd.length);
+  return `${visibleStart}${'*'.repeat(maskedLen)}${visibleEnd}@${domain}`;
+}
+
+export function resolveConfiguredAdminRecoveryEmail(adminAccount) {
+  const fromEnv = (process.env.ADMIN_RECOVERY_EMAIL || '').trim();
+  if (fromEnv) return fromEnv;
+  const fromRecovery =
+    typeof adminAccount?.recoveryEmail === 'string' ? adminAccount.recoveryEmail.trim() : '';
+  if (fromRecovery && fromRecovery !== 'admin@sekolah.local') return fromRecovery;
+  const fromEmail = typeof adminAccount?.email === 'string' ? adminAccount.email.trim() : '';
+  if (fromEmail && fromEmail !== 'admin@sekolah.local') return fromEmail;
+  return DEFAULT_ADMIN_RECOVERY_EMAIL;
+}
+
 export function createDefaultAdminAccount() {
   const now = new Date().toISOString();
   const seededHash = hashSecret('admin123');
   return {
     id: 'admin-root',
     username: 'admin',
-    email: 'admin@sekolah.local',
+    email: DEFAULT_ADMIN_RECOVERY_EMAIL,
+    recoveryEmail: DEFAULT_ADMIN_RECOVERY_EMAIL,
     namaLengkap: 'Administrator Utama',
     role: 'ADMIN',
     status: 'ACTIVE',
@@ -319,10 +345,12 @@ export function createDefaultAdminAccount() {
 
 export function sanitizeAdminProfile(adminAccount) {
   if (!adminAccount || typeof adminAccount !== 'object') return null;
+  const resolvedRecovery = resolveConfiguredAdminRecoveryEmail(adminAccount);
   return {
     id: adminAccount.id || 'admin-root',
     username: adminAccount.username || 'admin',
-    email: adminAccount.email || '',
+    email: adminAccount.email || resolvedRecovery,
+    recoveryEmail: resolvedRecovery,
     namaLengkap: adminAccount.namaLengkap || 'Administrator Utama',
     role: 'ADMIN',
     status: adminAccount.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -448,6 +476,22 @@ function migrateAndNormalizeDb(parsed) {
     }
     if (parsed.adminAccount.role !== 'ADMIN') {
       parsed.adminAccount.role = 'ADMIN';
+      patched = true;
+    }
+    if (
+      typeof parsed.adminAccount.email !== 'string' ||
+      !parsed.adminAccount.email.trim() ||
+      parsed.adminAccount.email.trim().toLowerCase() === 'admin@sekolah.local'
+    ) {
+      parsed.adminAccount.email = DEFAULT_ADMIN_RECOVERY_EMAIL;
+      patched = true;
+    }
+    if (
+      typeof parsed.adminAccount.recoveryEmail !== 'string' ||
+      !parsed.adminAccount.recoveryEmail.trim() ||
+      parsed.adminAccount.recoveryEmail.trim().toLowerCase() === 'admin@sekolah.local'
+    ) {
+      parsed.adminAccount.recoveryEmail = DEFAULT_ADMIN_RECOVERY_EMAIL;
       patched = true;
     }
     if (parsed.adminCredentialHash !== parsed.adminAccount.passwordHash) {
@@ -856,7 +900,12 @@ export function appendAuditLog(db, { actor, actorRole, action, targetDatabase, t
 }
 
 export function createBackupSnapshot(db, { type = 'MANUAL', label = '', actor = 'ADMIN' }) {
-  const { backups: _ignoredBackups, serverSecurityPepper: _ignoredPepper, ...exportableState } = db;
+  const {
+    backups: _ignoredBackups,
+    serverSecurityPepper: _ignoredPepper,
+    adminAccountReset: _ignoredAdminReset,
+    ...exportableState
+  } = db;
   const serialized = JSON.stringify(exportableState);
   const checksum = crypto.createHash('sha256').update(serialized).digest('hex').slice(0, 16);
   const metrics = computeDatabaseMetrics(db);

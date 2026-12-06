@@ -38,6 +38,7 @@ import { LogoKabupatenDefault } from './KopSurat';
 import { formatApiErrorMessage } from '../../services/storageService';
 import { MAIN_BACKGROUND_PRESETS, resolveBackgroundPresentation } from '../../utils/backgroundHelper';
 import { SkeletonLoader } from './SkeletonLoader';
+import { AdminRecoveryPanel } from './AdminRecoveryPanel';
 
 type PortalTab = 'beranda' | 'layanan' | 'status' | 'panduan';
 
@@ -264,6 +265,7 @@ export const RoleSelectView: React.FC = () => {
   const [showRegPass, setShowRegPass] = useState(false);
 
   // Forgot password form state
+  const [forgotTarget, setForgotTarget] = useState<'operator' | 'admin'>('operator');
   const [forgotUsername, setForgotUsername] = useState('');
   const [forgotNote, setForgotNote] = useState('');
 
@@ -333,7 +335,8 @@ export const RoleSelectView: React.FC = () => {
     refreshAccessState(true);
   };
 
-  const openForgotModal = (prefillUsername = '') => {
+  const openForgotModal = (prefillUsername = '', target: 'operator' | 'admin' = 'operator') => {
+    setForgotTarget(target);
     setForgotUsername(prefillUsername || primaryTrackedAccount?.username || '');
     setForgotNote('');
     setAuthFeedback(null);
@@ -1660,8 +1663,14 @@ export const RoleSelectView: React.FC = () => {
               </div>
 
               {!isolatedRole && (
-                <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Belum punya akun?</span>
+                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => openForgotModal('', 'admin')}
+                    className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                  >
+                    Lupa Username / Sandi Admin (Email)
+                  </button>
                   <button
                     type="button"
                     onClick={() => openRegisterModal(selectedCardRole || 'TU')}
@@ -2008,7 +2017,7 @@ export const RoleSelectView: React.FC = () => {
 
       {/* Forgot Password / Request Reset Modal */}
       {authModalMode === 'forgot' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-slate-900 border border-slate-750 text-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
             <button
               type="button"
@@ -2018,87 +2027,131 @@ export const RoleSelectView: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl flex items-center justify-center border text-amber-400 bg-amber-500/10 border-amber-500/30">
-                <RefreshCw className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-white">Lupa Sandi · Minta Reset ke Admin</h3>
-                <p className="text-xs text-slate-400">
-                  Kirim permintaan reset. Notifikasi sandi reset dari Admin akan muncul otomatis di kotak notifikasi akun Anda.
-                </p>
-              </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-800 border border-slate-700 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotTarget('operator');
+                  setAuthFeedback(null);
+                }}
+                className={`py-2 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+                  forgotTarget === 'operator'
+                    ? 'bg-amber-500 text-slate-950 shadow'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Akun Operator Layanan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotTarget('admin');
+                  setAuthFeedback(null);
+                }}
+                className={`py-2 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+                  forgotTarget === 'admin'
+                    ? 'bg-sky-500 text-slate-950 shadow'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Admin Utama (Email)
+              </button>
             </div>
 
-            <form onSubmit={handleForgotSubmit} className="space-y-3.5 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Nama Pengguna (Username):
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    value={forgotUsername}
-                    onChange={e => {
-                      setForgotUsername(e.target.value);
-                      if (authFeedback) setAuthFeedback(null);
-                    }}
-                    placeholder="Masukkan username akun Anda..."
-                    className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-slate-800 border border-slate-700 rounded-xl text-white placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
-                  />
-                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
+            {forgotTarget === 'admin' ? (
+              <AdminRecoveryPanel
+                onBackToLogin={() => openLoginModal(null)}
+                onSuccess={() => {
+                  setAuthModalMode(null);
+                  setAuthFeedback(null);
+                  window.dispatchEvent(new CustomEvent('siops-open-owner-panel'));
+                }}
+              />
+            ) : (
+              <>
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl flex items-center justify-center border text-amber-400 bg-amber-500/10 border-amber-500/30">
+                    <RefreshCw className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-white">Lupa Sandi · Minta Reset ke Admin</h3>
+                    <p className="text-xs text-slate-400">
+                      Kirim permintaan reset. Notifikasi sandi reset dari Admin akan muncul otomatis di kotak notifikasi akun Anda.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Keterangan / Catatan (Opsional):
-                </label>
-                <input
-                  type="text"
-                  value={forgotNote}
-                  onChange={e => setForgotNote(e.target.value)}
-                  placeholder="Contoh: Lupa sandi akun TU, mohon bantu reset..."
-                  className="w-full px-3.5 py-2 text-sm bg-slate-800 border border-slate-700 rounded-xl text-white placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
+                <form onSubmit={handleForgotSubmit} className="space-y-3.5 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Nama Pengguna (Username):
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        value={forgotUsername}
+                        onChange={e => {
+                          setForgotUsername(e.target.value);
+                          if (authFeedback) setAuthFeedback(null);
+                        }}
+                        placeholder="Masukkan username akun Anda..."
+                        className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-slate-800 border border-slate-700 rounded-xl text-white placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                      />
+                      <User className="w-4 h-4 text-slate-500 absolute left-3 top-3 pointer-events-none" />
+                    </div>
+                  </div>
 
-              {authFeedback && (
-                <div
-                  className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
-                    authFeedback.ok
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                  }`}
-                >
-                  {authFeedback.ok ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Keterangan / Catatan (Opsional):
+                    </label>
+                    <input
+                      type="text"
+                      value={forgotNote}
+                      onChange={e => setForgotNote(e.target.value)}
+                      placeholder="Contoh: Lupa sandi akun TU, mohon bantu reset..."
+                      className="w-full px-3.5 py-2 text-sm bg-slate-800 border border-slate-700 rounded-xl text-white placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+
+                  {authFeedback && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                        authFeedback.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      }`}
+                    >
+                      {authFeedback.ok ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span className="leading-relaxed">{authFeedback.text}</span>
+                    </div>
                   )}
-                  <span className="leading-relaxed">{authFeedback.text}</span>
-                </div>
-              )}
 
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => openLoginModal(null)}
-                  className="flex-1 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 border border-slate-700 rounded-xl transition-colors cursor-pointer"
-                >
-                  Kembali ke Login
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex-1 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-md transition-all cursor-pointer"
-                >
-                  {isSubmitting ? 'Mengirim...' : 'Kirim Permintaan Reset'}
-                </button>
-              </div>
-            </form>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openLoginModal(null)}
+                      className="flex-1 py-2 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 border border-slate-700 rounded-xl transition-colors cursor-pointer"
+                    >
+                      Kembali ke Login
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="flex-1 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl shadow-md transition-all cursor-pointer"
+                    >
+                      {isSubmitting ? 'Mengirim...' : 'Kirim Permintaan Reset'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}

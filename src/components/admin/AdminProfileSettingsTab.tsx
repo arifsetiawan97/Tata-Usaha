@@ -25,7 +25,10 @@ export const AdminProfileSettingsTab: React.FC<AdminProfileSettingsTabProps> = (
   const { adminProfile, adminAuthStatus, updateAdminProfile } = useApp();
 
   const [newUsername, setNewUsername] = useState(adminProfile?.username || 'admin');
-  const [newEmail, setNewEmail] = useState(adminProfile?.email || '');
+  const [newEmail, setNewEmail] = useState(adminProfile?.email || 'as2616390@gmail.com');
+  const [newRecoveryEmail, setNewRecoveryEmail] = useState(
+    adminProfile?.recoveryEmail || adminProfile?.email || 'as2616390@gmail.com'
+  );
   const [newNamaLengkap, setNewNamaLengkap] = useState(
     adminProfile?.namaLengkap || 'Administrator Utama'
   );
@@ -38,10 +41,18 @@ export const AdminProfileSettingsTab: React.FC<AdminProfileSettingsTabProps> = (
   useEffect(() => {
     if (adminProfile) {
       setNewUsername(adminProfile.username || 'admin');
-      setNewEmail(adminProfile.email || '');
+      setNewEmail(adminProfile.email || 'as2616390@gmail.com');
+      setNewRecoveryEmail(
+        adminProfile.recoveryEmail || adminProfile.email || 'as2616390@gmail.com'
+      );
       setNewNamaLengkap(adminProfile.namaLengkap || 'Administrator Utama');
     }
-  }, [adminProfile?.username, adminProfile?.email, adminProfile?.namaLengkap]);
+  }, [
+    adminProfile?.username,
+    adminProfile?.email,
+    adminProfile?.recoveryEmail,
+    adminProfile?.namaLengkap
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +93,7 @@ export const AdminProfileSettingsTab: React.FC<AdminProfileSettingsTabProps> = (
       currentPassword: currentPassword.trim(),
       newUsername: cleanUser,
       newEmail: newEmail.trim(),
+      newRecoveryEmail: newRecoveryEmail.trim(),
       newNamaLengkap: newNamaLengkap.trim(),
       newPassword: newPassword.trim() || undefined
     });
@@ -139,6 +151,10 @@ export const AdminProfileSettingsTab: React.FC<AdminProfileSettingsTabProps> = (
                 @{adminProfile?.username || 'admin'}
               </span>
               {adminProfile?.email ? ` · Email: ${adminProfile.email}` : ''}
+              {' · '}Email Riset Sandi:{' '}
+              <span className="text-emerald-300 font-semibold">
+                {adminProfile?.recoveryEmail || adminProfile?.email || 'as2616390@gmail.com'}
+              </span>
             </p>
           </div>
         </div>
@@ -208,6 +224,30 @@ export const AdminProfileSettingsTab: React.FC<AdminProfileSettingsTabProps> = (
                 className="w-full pl-8 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
               />
             </div>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block font-semibold text-sky-300 mb-1.5">
+              Email Pemulihan &amp; Reset Sandi Admin (Jika Lupa Username / Sandi)
+            </label>
+            <div className="relative">
+              <Mail className="w-3.5 h-3.5 text-sky-400 absolute left-3 top-2.5" />
+              <input
+                type="email"
+                required
+                value={newRecoveryEmail}
+                onChange={e => setNewRecoveryEmail(e.target.value)}
+                placeholder="as2616390@gmail.com"
+                className="w-full pl-8 pr-3 py-2 bg-slate-900 border border-sky-500/40 rounded-xl text-white focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              Alamat email ini digunakan sistem untuk mengirim kode verifikasi 6 digit ketika Admin memilih menu{' '}
+              <strong>Lupa Username / Sandi</strong> pada halaman login.{' '}
+              {adminAuthStatus.emailDeliveryConfigured
+                ? 'Pengiriman email server sudah aktif.'
+                : 'Pastikan variabel SMTP_USER / SMTP_PASS (atau RESEND_API_KEY) aktif di Secrets server agar kode terkirim ke Gmail.'}
+            </p>
           </div>
 
           <div className="sm:col-span-2">

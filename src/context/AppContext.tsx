@@ -83,6 +83,9 @@ export interface AdminAuthStatusState {
   isClaimed: boolean;
   setupRequired: boolean;
   isDefaultCredentials?: boolean;
+  recoveryEmailConfigured?: boolean;
+  recoveryEmailMasked?: string;
+  emailDeliveryConfigured?: boolean;
 }
 
 export interface AdminDashboardState {
@@ -223,6 +226,7 @@ interface AppContextType {
     currentPassword: string;
     newUsername: string;
     newEmail?: string;
+    newRecoveryEmail?: string;
     newNamaLengkap?: string;
     newPassword?: string;
   }) => Promise<AuthActionResult>;
@@ -253,6 +257,13 @@ interface AppContextType {
   refreshAdminAuthStatus: () => Promise<AdminAuthStatusState>;
   claimAdminPassword: (password: string) => Promise<AuthActionResult>;
   loginAdminSession: (username: string, password: string) => Promise<AuthActionResult>;
+  requestAdminEmailReset: (email: string) => Promise<AuthActionResult>;
+  confirmAdminEmailReset: (payload: {
+    email: string;
+    code: string;
+    newUsername: string;
+    newPassword: string;
+  }) => Promise<AuthActionResult>;
   logoutAdminSession: () => void;
   refreshAdminDashboard: () => Promise<boolean>;
   actionFeedback: { ok: boolean; text: string } | null;
@@ -685,7 +696,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev.envOverrideActive === next.envOverrideActive &&
           prev.isClaimed === next.isClaimed &&
           prev.setupRequired === next.setupRequired &&
-          prev.isDefaultCredentials === next.isDefaultCredentials
+          prev.isDefaultCredentials === next.isDefaultCredentials &&
+          prev.recoveryEmailConfigured === next.recoveryEmailConfigured &&
+          prev.recoveryEmailMasked === next.recoveryEmailMasked &&
+          prev.emailDeliveryConfigured === next.emailDeliveryConfigured
         ) {
           return prev;
         }
@@ -3002,10 +3016,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, message: formatApiErrorMessage(res.error, 'Gagal memperbarui sandi Admin.') };
   };
 
+  const requestAdminEmailReset = async (email: string): Promise<AuthActionResult> => {
+    const res = await storageService.adminRequestEmailReset(email);
+    if (!res.ok) {
+      return {
+        ok: false,
+        emailProviderMissing: Boolean((res.data as any)?.emailProviderMissing),
+        message: formatApiErrorMessage(
+          res.error ?? res.data?.message,
+          'Gagal memproses permintaan reset sandi Admin via email.'
+        )
+      };
+    }
+    return {
+      ok: true,
+      message: formatApiErrorMessage(
+        res.data?.message,
+        'Jika email sesuai, kode verifikasi 6 digit telah dikirim.'
+      )
+    };
+  };
+
+  const confirmAdminEmailReset = async (payload: {
+    email: string;
+    code: string;
+    newUsername: string;
+    newPassword: string;
+  }): Promise<AuthActionResult> => {
+    const res = await storageService.adminConfirmEmailReset(payload);
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: formatApiErrorMessage(
+          res.error ?? res.data?.message,
+          'Gagal memverifikasi kode reset Admin.'
+        )
+      };
+    }
+    setIsAdminAuthenticated(true);
+    if (res.data?.adminProfile) {
+      setAdminProfile(res.data.adminProfile);
+    }
+    setSessionExpiredNotice(null);
+    await refreshAdminDashboard();
+    await refreshAdminAuthStatus();
+    return {
+      ok: true,
+      adminProfile: res.data?.adminProfile || null,
+      message: formatApiErrorMessage(
+        res.data?.message,
+        'Username dan sandi Admin berhasil direset!'
+      )
+    };
+  };
+
   const updateAdminProfile = async (payload: {
     currentPassword: string;
     newUsername: string;
     newEmail?: string;
+    newRecoveryEmail?: string;
     newNamaLengkap?: string;
     newPassword?: string;
   }): Promise<AuthActionResult> => {
@@ -3171,6 +3240,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshAdminAuthStatus,
         claimAdminPassword,
         loginAdminSession,
+        requestAdminEmailReset,
+        confirmAdminEmailReset,
         logoutAdminSession,
         refreshAdminDashboard,
         actionFeedback,

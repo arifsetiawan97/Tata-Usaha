@@ -28,6 +28,7 @@ import { AdminMigrationTab } from '../admin/AdminMigrationTab';
 import { AdminProfileSettingsTab } from '../admin/AdminProfileSettingsTab';
 import { AdminTrashBackupTab } from '../admin/AdminTrashBackupTab';
 import { AdminUsersAuditTab } from '../admin/AdminUsersAuditTab';
+import { AdminRecoveryPanel } from './AdminRecoveryPanel';
 import { formatApiErrorMessage } from '../../services/storageService';
 
 interface AdminAccessPanelModalProps {
@@ -65,6 +66,7 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -76,6 +78,7 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
       setAdminInput('');
       setShowAdminPass(false);
       setAuthError(null);
+      setRecoveryMode(false);
       return;
     }
     let cancelled = false;
@@ -222,6 +225,19 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                 <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
                 <span>Memeriksa status keamanan Database Admin...</span>
               </div>
+            ) : recoveryMode ? (
+              <AdminRecoveryPanel
+                onBackToLogin={() => {
+                  setRecoveryMode(false);
+                  setAuthError(null);
+                }}
+                onSuccess={msg => {
+                  setRecoveryMode(false);
+                  setAuthError(null);
+                  setAdminInput('');
+                  setNotice({ ok: true, text: msg });
+                }}
+              />
             ) : (
               <form
                 onSubmit={handleLoginAdmin}
@@ -270,9 +286,21 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Sandi Admin:
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-300">
+                      Sandi Admin:
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError(null);
+                        setRecoveryMode(true);
+                      }}
+                      className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                    >
+                      Lupa Username / Sandi Admin?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       type={showAdminPass ? 'text' : 'password'}
@@ -317,6 +345,20 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                     className="flex-1 py-2.5 text-xs font-bold bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 rounded-xl cursor-pointer"
                   >
                     {authSubmitting ? 'Memverifikasi...' : 'Masuk Database Admin'}
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-slate-700/70 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Lupa akses masuk Admin?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError(null);
+                      setRecoveryMode(true);
+                    }}
+                    className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
+                  >
+                    Reset via Email Pemulihan →
                   </button>
                 </div>
               </form>

@@ -565,6 +565,7 @@ export interface AuthActionResult {
   requiresPasswordChange?: boolean;
   isAdmin?: boolean;
   adminProfile?: AdminProfile | null;
+  emailProviderMissing?: boolean;
 }
 
 export type BackgroundMode = 'default' | 'preset' | 'image' | 'color';
@@ -748,6 +749,7 @@ export interface AdminProfile {
   id: string;
   username: string;
   email?: string;
+  recoveryEmail?: string;
   namaLengkap: string;
   role: 'ADMIN';
   status: 'ACTIVE';

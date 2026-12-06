@@ -14,6 +14,7 @@ import {
 } from './authSecurity.mjs';
 import {
   DEFAULT_ACCESS_RULES,
+  DEFAULT_ADMIN_RECOVERY_EMAIL,
   DEFAULT_WELCOME_HEADLINE,
   DEFAULT_WELCOME_SUBHEADLINE,
   VALID_COLLECTIONS,
@@ -24,11 +25,13 @@ import {
   createBackupSnapshot,
   deleteAccessUserFromDb,
   getStorageInfo,
+  maskEmailAddress,
   maybeRunScheduledBackup,
   normalizeUserSchoolIdentity,
   purgeSoftDeletedRecord,
   readDb,
   resolveApprovedSchoolHeader,
+  resolveConfiguredAdminRecoveryEmail,
   restoreSoftDeletedRecord,
   rollbackMigration,
   runDataMigration,
@@ -38,6 +41,7 @@ import {
   verifyUserCredentials,
   writeDb
 } from './cloudDb.mjs';
+import { getMailProviderStatus, sendAdminResetCodeEmail } from './mailService.mjs';
 import {
   DEFAULT_DATABASE_QUOTA_BYTES,
   checkWriteCapacity,
@@ -79,6 +83,338 @@ function getClientIpKey(req) {
   )
     .split(',')[0]
     .trim();
+}
+
+const SIMPLE_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+function isValidEmailFormat(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length >= 5 && trimmed.length <= 160 && SIMPLE_EMAIL_REGEX.test(trimmed);
+}
+
+function getAuthorizedAdminRecoveryEmails(db) {
+  const candidates = new Set();
+  const envEmail = (process.env.ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase();
+  if (isValidEmailFormat(envEmail)) candidates.add(envEmail);
+
+  const accRecovery = String(db?.adminAccount?.recoveryEmail || '').trim().toLowerCase();
+  if (isValidEmailFormat(accRecovery) && accRecovery !== 'admin@sekolah.local') {
+    candidates.add(accRecovery);
+  }
+
+  const accEmail = String(db?.adminAccount?.email || '').trim().toLowerCase();
+  if (isValidEmailFormat(accEmail) && accEmail !== 'admin@sekolah.local') {
+    candidates.add(accEmail);
+  }
+
+  if (candidates.size === 0) {
+    candidates.add(DEFAULT_ADMIN_RECOVERY_EMAIL.toLowerCase());
+  }
+  return Array.from(candidates);
+}
+
+async function handleAdminResetRequest(req, res, db) {
+  const ipKey = getClientIpKey(req);
+  const rate = checkLoginRateLimit(`admin-reset-req:${ipKey}`, 6, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return res.status(429).json({
+      ok: false,
+      error: `Terlalu banyak permintaan kode reset Admin. Silakan coba lagi dalam ${rate.retryAfterSec} detik.`
+    });
+  }
+
+  const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+  if (!bodyCheck.valid) {
+    return res.status(400).json({ ok: false, error: bodyCheck.error });
+  }
+
+  const cleanEmail = String(bodyCheck.value?.email || '').trim().toLowerCase();
+  if (!isValidEmailFormat(cleanEmail)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Masukkan alamat email pemulihan Admin yang valid.'
+    });
+  }
+
+  const mailStatus = getMailProviderStatus();
+  if (!mailStatus.configured) {
+    return res.status(503).json({
+      ok: false,
+      emailProviderMissing: true,
+      error:
+        'Layanan pengiriman email server belum dikonfigurasi. Tambahkan SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (atau RESEND_API_KEY) pada pengaturan environment / Secrets server agar kode reset dapat dikirim ke email pemulihan Admin.'
+    });
+  }
+
+  const existingReset = db.adminAccountReset;
+  const lastSentMs = existingReset?.lastSentAt ? Date.parse(existingReset.lastSentAt) : 0;
+  if (lastSentMs && Date.now() - lastSentMs < 45 * 1000) {
+    const waitSec = Math.max(1, Math.ceil((45 * 1000 - (Date.now() - lastSentMs)) / 1000));
+    return res.status(429).json({
+      ok: false,
+      error: `Tunggu ${waitSec} detik sebelum meminta kode verifikasi baru.`
+    });
+  }
+
+  const authorizedEmails = getAuthorizedAdminRecoveryEmails(db);
+  const isAuthorizedEmail = authorizedEmails.some(allowed => timingSafeEqualStr(cleanEmail, allowed));
+
+  if (isAuthorizedEmail) {
+    const code = crypto.randomInt(100000, 1000000).toString();
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    db.adminAccountReset = {
+      emailFingerprint: computePasswordFingerprint(cleanEmail, db.serverSecurityPepper),
+      codeHash: hashSecret(code),
+      createdAt: nowIso,
+      lastSentAt: nowIso,
+      expiresAt,
+      attempts: 0,
+      maxAttempts: 5
+    };
+
+    try {
+      const sendResult = await sendAdminResetCodeEmail({
+        toEmail: cleanEmail,
+        code,
+        expiresMinutes: 15,
+        currentUsername: db.adminAccount?.username || 'admin'
+      });
+      if (!sendResult.ok) {
+        delete db.adminAccountReset;
+        appendAuditLog(db, {
+          actor: 'ADMIN_RECOVERY',
+          actorRole: 'PUBLIC',
+          action: 'ADMIN_RESET_EMAIL_FAILED',
+          targetDatabase: 'system',
+          status: 'FAILED',
+          detail: 'Gagal mengirim email kode verifikasi reset Admin.'
+        });
+        await writeDb(db);
+        return res.status(502).json({
+          ok: false,
+          error: sendResult.error || 'Gagal mengirim email verifikasi dari server.'
+        });
+      }
+    } catch {
+      delete db.adminAccountReset;
+      appendAuditLog(db, {
+        actor: 'ADMIN_RECOVERY',
+        actorRole: 'PUBLIC',
+        action: 'ADMIN_RESET_EMAIL_FAILED',
+        targetDatabase: 'system',
+        status: 'FAILED',
+        detail: 'Transport email server gagal saat mengirim kode reset Admin.'
+      });
+      await writeDb(db);
+      return res.status(502).json({
+        ok: false,
+        error: 'Gagal mengirim email verifikasi. Periksa konfigurasi SMTP / Resend di server.'
+      });
+    }
+
+    appendAuditLog(db, {
+      actor: 'ADMIN_RECOVERY',
+      actorRole: 'PUBLIC',
+      action: 'ADMIN_RESET_REQUESTED',
+      targetDatabase: 'system',
+      status: 'SUCCESS',
+      detail: 'Kode verifikasi reset username & sandi Admin dikirim ke email pemulihan terdaftar.'
+    });
+    await writeDb(db);
+  } else {
+    appendAuditLog(db, {
+      actor: ipKey,
+      actorRole: 'PUBLIC',
+      action: 'ADMIN_RESET_REQUESTED',
+      targetDatabase: 'system',
+      status: 'DENIED',
+      detail: 'Permintaan reset Admin dengan alamat email yang tidak terdaftar.'
+    });
+    await writeDb(db);
+  }
+
+  return res.status(200).json({
+    ok: true,
+    message:
+      'Jika email sesuai dengan email pemulihan Admin yang terdaftar, kode verifikasi 6 digit telah dikirim. Periksa kotak masuk atau folder spam (berlaku 15 menit).'
+  });
+}
+
+async function handleAdminResetConfirm(req, res, db) {
+  const ipKey = getClientIpKey(req);
+  const rate = checkLoginRateLimit(`admin-reset-confirm:${ipKey}`, 10, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return res.status(429).json({
+      ok: false,
+      error: `Terlalu banyak percobaan verifikasi reset Admin. Coba lagi dalam ${rate.retryAfterSec} detik.`
+    });
+  }
+
+  const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+  if (!bodyCheck.valid) {
+    return res.status(400).json({ ok: false, error: bodyCheck.error });
+  }
+
+  const payload = bodyCheck.value || {};
+  const cleanEmail = String(payload.email || '').trim().toLowerCase();
+  const cleanCode = String(payload.code || '').trim();
+  const newUsername = String(payload.newUsername || '').trim();
+  const newPassword = String(payload.newPassword || '').trim();
+
+  if (!isValidEmailFormat(cleanEmail)) {
+    return res.status(400).json({ ok: false, error: 'Masukkan alamat email pemulihan Admin yang valid.' });
+  }
+  if (!/^\d{6}$/.test(cleanCode)) {
+    return res.status(400).json({ ok: false, error: 'Kode verifikasi wajib berupa 6 digit angka.' });
+  }
+  if (!newUsername || newUsername.length < 3 || newUsername.length > 50) {
+    return res.status(400).json({ ok: false, error: 'Username Admin baru wajib 3 sampai 50 karakter.' });
+  }
+  if (!/^[a-zA-Z0-9._@-]+$/.test(newUsername)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Username Admin hanya boleh berisi huruf, angka, titik (.), garis bawah (_), hubung (-), atau @.'
+    });
+  }
+  if (
+    (db.accessUsers || []).some(
+      u => u && u.username.toLowerCase() === newUsername.toLowerCase() && u.status !== 'REJECTED'
+    )
+  ) {
+    return res.status(409).json({
+      ok: false,
+      error: `Username "@${newUsername}" sudah digunakan oleh akun operator layanan.`
+    });
+  }
+
+  const envPass = getAdminPasscodeEnv();
+  if (envPass) {
+    return res.status(409).json({
+      ok: false,
+      error:
+        'Sandi Admin saat ini dikunci oleh environment variable ADMIN_PASSCODE di server. Perbarui atau kosongkan ADMIN_PASSCODE di pengaturan Secrets server agar reset sandi dapat diterapkan.'
+    });
+  }
+
+  if (!newPassword || newPassword.length < 6 || newPassword.length > 100) {
+    return res.status(400).json({ ok: false, error: 'Sandi Admin baru minimal 6 karakter.' });
+  }
+
+  const resetChallenge = db.adminAccountReset;
+  if (!resetChallenge || typeof resetChallenge !== 'object') {
+    return res.status(400).json({
+      ok: false,
+      error: 'Belum ada kode verifikasi aktif. Silakan kirim ulang kode verifikasi ke email pemulihan Admin.'
+    });
+  }
+
+  const expiresMs = Date.parse(resetChallenge.expiresAt || '');
+  if (!expiresMs || Date.now() > expiresMs) {
+    delete db.adminAccountReset;
+    await writeDb(db);
+    return res.status(400).json({
+      ok: false,
+      error: 'Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.'
+    });
+  }
+
+  const submittedEmailFp = computePasswordFingerprint(cleanEmail, db.serverSecurityPepper);
+  const emailMatches = timingSafeEqualStr(submittedEmailFp, String(resetChallenge.emailFingerprint || ''));
+  const codeMatches = verifySecret(cleanCode, String(resetChallenge.codeHash || ''));
+
+  if (!emailMatches || !codeMatches) {
+    const nextAttempts = Number(resetChallenge.attempts || 0) + 1;
+    const maxAttempts = Number(resetChallenge.maxAttempts || 5);
+    if (nextAttempts >= maxAttempts) {
+      delete db.adminAccountReset;
+    } else {
+      db.adminAccountReset = {
+        ...resetChallenge,
+        attempts: nextAttempts
+      };
+    }
+    appendAuditLog(db, {
+      actor: ipKey,
+      actorRole: 'PUBLIC',
+      action: 'ADMIN_RESET_VERIFY_FAILED',
+      targetDatabase: 'system',
+      status: 'DENIED',
+      detail: 'Kode verifikasi atau email pemulihan Admin tidak cocok saat konfirmasi reset.'
+    });
+    await writeDb(db);
+    return res.status(401).json({
+      ok: false,
+      error:
+        nextAttempts >= maxAttempts
+          ? 'Terlalu banyak kode salah. Kode verifikasi dibatalkan, silakan minta kode baru.'
+          : 'Email atau kode verifikasi tidak sesuai.'
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextHash = hashSecret(newPassword);
+  const existingAdmin = db.adminAccount || {
+    id: 'admin-root',
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    createdAt: nowIso
+  };
+  const resolvedRecoveryEmail = resolveConfiguredAdminRecoveryEmail(existingAdmin);
+
+  db.adminAccount = {
+    ...existingAdmin,
+    username: newUsername,
+    email:
+      existingAdmin.email && existingAdmin.email !== 'admin@sekolah.local'
+        ? existingAdmin.email
+        : resolvedRecoveryEmail,
+    recoveryEmail: resolvedRecoveryEmail,
+    namaLengkap: existingAdmin.namaLengkap || 'Administrator Utama',
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    passwordHash: nextHash,
+    isDefaultCredentials: false,
+    updatedAt: nowIso
+  };
+  db.adminCredentialHash = nextHash;
+  delete db.adminAccountReset;
+
+  resetLoginRateLimit(`admin:${ipKey}`);
+  resetLoginRateLimit(`staff:${ipKey}`);
+  resetLoginRateLimit(`admin-reset-confirm:${ipKey}`);
+
+  appendAuditLog(db, {
+    actor: newUsername,
+    actorRole: 'ADMIN',
+    action: 'ADMIN_PASSWORD_RESET_VIA_EMAIL',
+    targetDatabase: 'system',
+    status: 'SUCCESS',
+    detail: `Username & sandi Admin berhasil direset melalui verifikasi email pemulihan (@${newUsername}).`
+  });
+  await writeDb(db);
+
+  const issued = signSessionToken(
+    {
+      sub: db.adminAccount.id,
+      username: db.adminAccount.username,
+      namaLengkap: db.adminAccount.namaLengkap,
+      role: 'ADMIN',
+      sessionType: 'admin'
+    },
+    undefined,
+    db.serverSecurityPepper
+  );
+
+  return res.status(200).json({
+    ok: true,
+    token: issued.token,
+    expiresAt: issued.expiresAt,
+    adminProfile: sanitizeAdminProfile(db.adminAccount),
+    message: `Username (@${db.adminAccount.username}) dan sandi Admin baru berhasil disimpan! Anda langsung masuk ke Konsol Admin.`
+  });
 }
 
 export async function resolveAuthContext(req, db) {
@@ -608,6 +944,14 @@ export async function handleAuthAction(action, req, res) {
       user: sanitizeAccessUserForClient(found, { includeTempResetCode: true }),
       approvedSchoolHeader: found.status === 'APPROVED' ? resolveApprovedSchoolHeader(db, found) : null
     });
+  }
+
+  if (action === 'admin-reset-request' && req.method === 'POST') {
+    return await handleAdminResetRequest(req, res, db);
+  }
+
+  if (action === 'admin-reset-confirm' && req.method === 'POST') {
+    return await handleAdminResetConfirm(req, res, db);
   }
 
   if (action === 'change-password' && req.method === 'POST') {
@@ -1580,12 +1924,25 @@ export async function handleAdminRoute(segments, req, res) {
   // Public-accessible Admin Auth bootstrap & login endpoints
   if (pathJoined === 'auth/status' && req.method === 'GET') {
     const envPass = getAdminPasscodeEnv();
+    const recoveryEmail = resolveConfiguredAdminRecoveryEmail(db.adminAccount);
+    const mailStatus = getMailProviderStatus();
     return res.status(200).json({
       envOverrideActive: Boolean(envPass),
       isClaimed: Boolean(db.adminAccount?.passwordHash || db.adminCredentialHash),
       setupRequired: false,
-      isDefaultCredentials: Boolean(db.adminAccount?.isDefaultCredentials && !envPass)
+      isDefaultCredentials: Boolean(db.adminAccount?.isDefaultCredentials && !envPass),
+      recoveryEmailConfigured: Boolean(recoveryEmail),
+      recoveryEmailMasked: maskEmailAddress(recoveryEmail),
+      emailDeliveryConfigured: mailStatus.configured
     });
+  }
+
+  if (pathJoined === 'auth/reset-request' && req.method === 'POST') {
+    return await handleAdminResetRequest(req, res, db);
+  }
+
+  if (pathJoined === 'auth/reset-confirm' && req.method === 'POST') {
+    return await handleAdminResetConfirm(req, res, db);
   }
 
   if (pathJoined === 'auth/claim' && req.method === 'POST') {
@@ -1726,9 +2083,19 @@ export async function handleAdminRoute(segments, req, res) {
     const adminAcc = db.adminAccount;
     const currentPassword = String(payload.currentPassword || '').trim();
     const newUsername = String(payload.newUsername ?? adminAcc?.username ?? 'admin').trim();
-    const newEmail = String(payload.newEmail ?? adminAcc?.email ?? '').trim();
+    const newEmail = String(payload.newEmail ?? adminAcc?.email ?? DEFAULT_ADMIN_RECOVERY_EMAIL).trim();
+    const newRecoveryEmail = String(
+      payload.newRecoveryEmail ?? adminAcc?.recoveryEmail ?? (newEmail || DEFAULT_ADMIN_RECOVERY_EMAIL)
+    ).trim();
     const newNamaLengkap = String(payload.newNamaLengkap ?? adminAcc?.namaLengkap ?? 'Administrator Utama').trim();
     const newPassword = String(payload.newPassword || '').trim();
+
+    if (newEmail && !isValidEmailFormat(newEmail)) {
+      return res.status(400).json({ ok: false, error: 'Format email Admin tidak valid.' });
+    }
+    if (newRecoveryEmail && !isValidEmailFormat(newRecoveryEmail)) {
+      return res.status(400).json({ ok: false, error: 'Format email pemulihan reset sandi Admin tidak valid.' });
+    }
 
     if (!newUsername || newUsername.length < 3 || newUsername.length > 50) {
       return res.status(400).json({ ok: false, error: 'Username Admin wajib 3 sampai 50 karakter.' });
@@ -1790,7 +2157,8 @@ export async function handleAdminRoute(segments, req, res) {
     db.adminAccount = {
       ...(adminAcc || { id: 'admin-root', role: 'ADMIN', status: 'ACTIVE', createdAt: now }),
       username: newUsername,
-      email: newEmail,
+      email: newEmail || DEFAULT_ADMIN_RECOVERY_EMAIL,
+      recoveryEmail: newRecoveryEmail || newEmail || DEFAULT_ADMIN_RECOVERY_EMAIL,
       namaLengkap: newNamaLengkap,
       role: 'ADMIN',
       status: 'ACTIVE',
@@ -2469,6 +2837,7 @@ export async function handleAdminRoute(segments, req, res) {
       serverSecurityPepper: preservedPepper
     });
     delete db.adminPassword;
+    delete db.adminAccountReset;
 
     appendAuditLog(db, {
       actor: 'ADMIN_UTAMA',
