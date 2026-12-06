@@ -39,6 +39,7 @@ import { formatApiErrorMessage } from '../../services/storageService';
 import { MAIN_BACKGROUND_PRESETS, resolveBackgroundPresentation } from '../../utils/backgroundHelper';
 import { SkeletonLoader } from './SkeletonLoader';
 import { AdminRecoveryPanel } from './AdminRecoveryPanel';
+import { PWAInstallButton } from './PWAInstallButton';
 
 type PortalTab = 'beranda' | 'layanan' | 'status' | 'panduan';
 
@@ -1050,6 +1051,8 @@ export const RoleSelectView: React.FC = () => {
               <span>Buka Konsol Admin</span>
             </button>
           )}
+
+          <PWAInstallButton variant="sidebar-dark" />
         </div>
       </aside>
 
@@ -1093,6 +1096,7 @@ export const RoleSelectView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <PWAInstallButton variant="compact-dark" />
           {isAdminAuthenticated && (
             <button
               type="button"

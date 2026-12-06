@@ -48,6 +48,7 @@ import { LogoKabupatenDefault } from './KopSurat';
 import { formatApiErrorMessage } from '../../services/storageService';
 import { ServiceBackgroundModal } from './BackgroundCustomizer';
 import { isOfficialStudioLetterRecord } from '../../utils/suratResmiExport';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const SchoolConfigModal = lazy(() =>
   import('../settings/SchoolConfigModal').then(m => ({ default: m.SchoolConfigModal }))
@@ -733,6 +734,8 @@ export const Header: React.FC = () => {
             <span className="truncate">Pengaturan Cetak</span>
           </button>
 
+          <PWAInstallButton variant="sidebar-light" />
+
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -842,6 +845,8 @@ export const Header: React.FC = () => {
               <span>{syncStatus === 'saving' ? 'Simpan' : syncStatus === 'synced' ? 'Aktif' : 'Putus'}</span>
             </span>
           )}
+
+          <PWAInstallButton variant="compact-light" />
 
           <button
             type="button"
@@ -1042,6 +1047,8 @@ export const Header: React.FC = () => {
                 <SlidersHorizontal className="w-4 h-4 text-sky-600" />
                 <span>Pengaturan Cetak (Kertas &amp; Tata Letak)</span>
               </button>
+
+              <PWAInstallButton variant="sidebar-light" className="col-span-2 min-h-[44px] text-xs" />
               <button
                 type="button"
                 onClick={() => {

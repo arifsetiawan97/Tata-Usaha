@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { SkeletonLoader } from './components/common/SkeletonLoader';
 import { Bot, Sparkles } from 'lucide-react';
 import { resolveBackgroundPresentation, SERVICE_BACKGROUND_PRESETS } from './utils/backgroundHelper';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 
 const RoleWorkspaceView = lazy(() =>
   import('./components/roles/RoleWorkspaceView').then(m => ({ default: m.RoleWorkspaceView }))
@@ -241,6 +242,7 @@ function SafeAppShell() {
   return (
     <ErrorBoundary onResetHome={() => setCurrentRole(null)}>
       <MainLayout />
+      <OfflineIndicator />
       {isPrintSettingsOpen && (
         <Suspense fallback={null}>
           <PrintSettingsModal />
