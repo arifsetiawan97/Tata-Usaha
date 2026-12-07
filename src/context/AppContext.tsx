@@ -246,6 +246,7 @@ interface AppContextType {
     provider: string;
     storageTarget: string;
     fallbackActive: boolean;
+    cloudFallbackReason?: string;
     label: string;
   };
   isInitialLoading: boolean;
@@ -441,11 +442,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     provider: string;
     storageTarget: string;
     fallbackActive: boolean;
+    cloudFallbackReason?: string;
     label: string;
   }>({
     provider: 'Disk Server Lokal',
     storageTarget: 'data/db.json',
     fallbackActive: false,
+    cloudFallbackReason: undefined,
     label: 'Server Database Admin Aktif (Satu Pintu)'
   });
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
@@ -751,6 +754,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           typeof res.data?.fallbackActive === 'boolean'
             ? res.data.fallbackActive
             : res.data?.storageMode === 'vercel-ephemeral',
+        cloudFallbackReason: res.data?.cloudFallbackReason,
         label: res.data?.label || prev.label
       }));
     }
@@ -782,6 +786,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             typeof json.fallbackActive === 'boolean'
               ? json.fallbackActive
               : json.storageMode === 'vercel-ephemeral',
+          cloudFallbackReason: json.cloudFallbackReason,
           label: json.label || prev.label
         }));
       }

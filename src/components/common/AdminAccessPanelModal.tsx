@@ -455,16 +455,26 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
 
             {/* Active Tab Body */}
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {serverStorageMode === 'vercel-ephemeral' && !cloudPersistent && (
+              {(serverStorageMode === 'vercel-ephemeral' || storageBackendInfo.fallbackActive) && (
                 <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-100 text-xs flex flex-wrap items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
                       <p className="font-bold text-rose-200">
-                        Peringatan Persistensi: Sedang Memakai Fallback /tmp (Sementara)
+                        {serverStorageMode === 'vercel-ephemeral'
+                          ? 'Peringatan Persistensi: Sedang Memakai Fallback /tmp (Sementara)'
+                          : 'Pemberitahuan Cloud DB: Menggunakan Penyimpanan Fallback Lokal'}
                       </p>
                       <p className="text-[11px] opacity-90 leading-relaxed">
-                        Variabel Cloud Database (<code>KV_REST_API_URL</code> / <code>UPSTASH_REDIS_REST_URL</code> atau <code>SUPABASE_URL</code>) belum terdeteksi. Hubungkan Cloud Database di Vercel Environment Variables agar data permanen dan tidak tereset saat deploy ulang.
+                        {storageBackendInfo.cloudFallbackReason ? (
+                          <>
+                            Koneksi Cloud Database belum aktif ({storageBackendInfo.cloudFallbackReason}). Periksa token Upstash Redis (<code>KV_REST_API_TOKEN</code> / <code>UPSTASH_REDIS_REST_TOKEN</code>) atau tabel <code>siops_kv</code> di Supabase.
+                          </>
+                        ) : (
+                          <>
+                            Variabel Cloud Database (<code>KV_REST_API_URL</code> / <code>UPSTASH_REDIS_REST_URL</code> atau <code>SUPABASE_URL</code>) belum terdeteksi. Hubungkan Cloud Database di Vercel Environment Variables agar data permanen dan tidak tereset saat deploy ulang.
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>

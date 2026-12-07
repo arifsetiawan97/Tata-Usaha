@@ -102,6 +102,7 @@ export interface StateSyncResponse {
   provider?: string;
   storageTarget?: string;
   fallbackActive?: boolean;
+  cloudFallbackReason?: string;
   label?: string;
   error?: string;
 }
@@ -411,6 +412,7 @@ class StorageService {
     provider?: string;
     storageTarget?: string;
     fallbackActive?: boolean;
+    cloudFallbackReason?: string;
     label?: string;
   }> {
     const res = await this.requestJson<any>('/api/health', { tokenType: 'none', retries: 1 });
@@ -422,6 +424,7 @@ class StorageService {
       provider: res.data.provider,
       storageTarget: res.data.storageTarget,
       fallbackActive: res.data.fallbackActive,
+      cloudFallbackReason: res.data.cloudFallbackReason,
       label: res.data.label
     };
   }
@@ -440,6 +443,7 @@ class StorageService {
     provider?: string;
     storageTarget?: string;
     fallbackActive?: boolean;
+    cloudFallbackReason?: string;
     label?: string;
   } | null> {
     const res = await this.requestJson<any>('/api/state', { tokenType: 'auto', retries: 1 });
@@ -471,6 +475,7 @@ class StorageService {
       provider: res.data.provider,
       storageTarget: res.data.storageTarget,
       fallbackActive: res.data.fallbackActive,
+      cloudFallbackReason: res.data.cloudFallbackReason,
       label: res.data.label
     };
   }
@@ -817,6 +822,7 @@ class StorageService {
       provider?: string;
       storageTarget?: string;
       fallbackActive?: boolean;
+      cloudFallbackReason?: string;
       label?: string;
     }>(
       '/api/admin/dashboard',

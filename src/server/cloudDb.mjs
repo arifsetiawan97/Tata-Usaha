@@ -224,29 +224,123 @@ export function mergeRegisteredUsers(
   );
 }
 
-function getUpstashConfig() {
-  const url = (
-    process.env.KV_REST_API_URL ||
-    process.env.UPSTASH_REDIS_REST_URL ||
-    ''
-  )
-    .trim()
+const CLOUD_FAILURE_COOLDOWN_MS = 60 * 1000;
+const cloudRuntimeHealth = {
+  upstash: { signature: '', ok: true, status: 0, reason: '', cooldownUntil: 0, warnedSignature: '' },
+  supabase: { signature: '', ok: true, status: 0, reason: '', cooldownUntil: 0, warnedSignature: '' }
+};
+
+function cleanEnvValue(raw) {
+  if (typeof raw !== 'string') return '';
+  let val = raw.trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1).trim();
+  }
+  if (!val) return '';
+  const lower = val.toLowerCase();
+  if (
+    lower === 'null' ||
+    lower === 'undefined' ||
+    lower.startsWith('my_') ||
+    lower.startsWith('your_') ||
+    lower.includes('placeholder') ||
+    (val.startsWith('<') && val.endsWith('>'))
+  ) {
+    return '';
+  }
+  return val;
+}
+
+function isValidHttpUrl(candidate) {
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function getConfigSignature(cfg) {
+  if (!cfg) return '';
+  const secret = cfg.token || cfg.key || '';
+  return crypto.createHash('sha256').update(`${cfg.url}::${secret}`).digest('hex').slice(0, 12);
+}
+
+function isCloudBackendHealthy(name, cfg) {
+  if (!cfg) return false;
+  const health = cloudRuntimeHealth[name];
+  if (!health) return false;
+  const sig = getConfigSignature(cfg);
+  if (health.signature !== sig) {
+    return true;
+  }
+  if (!health.ok && Date.now() < health.cooldownUntil) {
+    return false;
+  }
+  return true;
+}
+
+function markCloudBackendSuccess(name, cfg) {
+  const health = cloudRuntimeHealth[name];
+  if (!health || !cfg) return;
+  health.signature = getConfigSignature(cfg);
+  health.ok = true;
+  health.status = 200;
+  health.reason = '';
+  health.cooldownUntil = 0;
+  health.warnedSignature = '';
+}
+
+function markCloudBackendFailure(name, cfg, status, reason) {
+  const health = cloudRuntimeHealth[name];
+  if (!health || !cfg) return;
+  const sig = getConfigSignature(cfg);
+  health.signature = sig;
+  health.ok = false;
+  health.status = Number(status) || 0;
+  health.reason = String(reason || 'Koneksi gagal');
+  health.cooldownUntil = Date.now() + CLOUD_FAILURE_COOLDOWN_MS;
+  const warnKey = `${sig}:${health.status}`;
+  if (health.warnedSignature !== warnKey) {
+    health.warnedSignature = warnKey;
+    console.warn(`[${name === 'upstash' ? 'Upstash DB' : 'Supabase DB'}] Fallback ke penyimpanan lokal/sementara (${health.reason}).`);
+  }
+}
+
+function normalizeUpstashUrl(rawUrl) {
+  const cleaned = cleanEnvValue(rawUrl)
+    .replace(/\/+(pipeline|multi-exec|get\/.*|set\/.*)?\/?$/i, '')
     .replace(/\/+$/, '');
-  const token = (
-    process.env.KV_REST_API_TOKEN ||
-    process.env.UPSTASH_REDIS_REST_TOKEN ||
-    ''
-  ).trim();
-  return url && token ? { url, token } : null;
+  return isValidHttpUrl(cleaned) ? cleaned : '';
+}
+
+function normalizeSupabaseUrl(rawUrl) {
+  const cleaned = cleanEnvValue(rawUrl)
+    .replace(/\/+rest\/v1(?:\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+  return isValidHttpUrl(cleaned) ? cleaned : '';
+}
+
+function getUpstashConfig() {
+  const kvUrl = normalizeUpstashUrl(process.env.KV_REST_API_URL || '');
+  const kvToken = cleanEnvValue(process.env.KV_REST_API_TOKEN || '');
+  if (kvUrl && kvToken) {
+    return { url: kvUrl, token: kvToken };
+  }
+  const upstashUrl = normalizeUpstashUrl(process.env.UPSTASH_REDIS_REST_URL || '');
+  const upstashToken = cleanEnvValue(process.env.UPSTASH_REDIS_REST_TOKEN || '');
+  if (upstashUrl && upstashToken) {
+    return { url: upstashUrl, token: upstashToken };
+  }
+  return null;
 }
 
 function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
+  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || '');
+  const key = cleanEnvValue(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || ''
+  );
   return url && key ? { url, key } : null;
 }
 
@@ -255,7 +349,8 @@ function isVercelRuntime() {
 }
 
 export function getStorageInfo() {
-  if (getUpstashConfig()) {
+  const upstashCfg = getUpstashConfig();
+  if (upstashCfg && isCloudBackendHealthy('upstash', upstashCfg)) {
     return {
       storageMode: 'upstash',
       cloudPersistent: true,
@@ -265,7 +360,8 @@ export function getStorageInfo() {
       label: 'Cloud Upstash Redis / Vercel KV (Database Admin Satu Pintu)'
     };
   }
-  if (getSupabaseConfig()) {
+  const supabaseCfg = getSupabaseConfig();
+  if (supabaseCfg && isCloudBackendHealthy('supabase', supabaseCfg)) {
     return {
       storageMode: 'supabase',
       cloudPersistent: true,
@@ -275,6 +371,16 @@ export function getStorageInfo() {
       label: 'Cloud Supabase Database (Database Admin Satu Pintu)'
     };
   }
+
+  const fallbackReasons = [];
+  if (upstashCfg && !cloudRuntimeHealth.upstash.ok && cloudRuntimeHealth.upstash.reason) {
+    fallbackReasons.push(`Upstash (${cloudRuntimeHealth.upstash.reason})`);
+  }
+  if (supabaseCfg && !cloudRuntimeHealth.supabase.ok && cloudRuntimeHealth.supabase.reason) {
+    fallbackReasons.push(`Supabase (${cloudRuntimeHealth.supabase.reason})`);
+  }
+  const cloudFallbackReason = fallbackReasons.join('; ');
+
   if (isVercelRuntime()) {
     return {
       storageMode: 'vercel-ephemeral',
@@ -282,16 +388,22 @@ export function getStorageInfo() {
       provider: 'Fallback /tmp (Sementara)',
       storageTarget: '/tmp/siops-data/db.json',
       fallbackActive: true,
-      label: 'Fallback /tmp Sementara (Hubungkan Upstash Redis / Supabase untuk Persistensi Cloud)'
+      ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
+      label: cloudFallbackReason
+        ? `Fallback /tmp Sementara (${cloudFallbackReason})`
+        : 'Fallback /tmp Sementara (Hubungkan Upstash Redis / Supabase untuk Persistensi Cloud)'
     };
   }
   return {
     storageMode: 'local-file',
     cloudPersistent: true,
-    provider: 'Disk Server Lokal',
+    provider: cloudFallbackReason ? 'Disk Server Lokal (Fallback Cloud)' : 'Disk Server Lokal',
     storageTarget: 'data/db.json',
-    fallbackActive: false,
-    label: 'Server Database Admin Aktif (Satu Pintu)'
+    fallbackActive: Boolean(cloudFallbackReason),
+    ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
+    label: cloudFallbackReason
+      ? `Disk Server Lokal (Fallback: ${cloudFallbackReason})`
+      : 'Server Database Admin Aktif (Satu Pintu)'
   };
 }
 
@@ -736,77 +848,163 @@ function migrateAndNormalizeDb(parsed) {
 }
 
 async function readFromUpstash(cfg) {
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(['GET', UPSTASH_KEY])
-  });
-  if (!res.ok) {
-    throw new Error(`Upstash GET failed with status ${res.status}`);
+  try {
+    let res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['GET', UPSTASH_KEY])
+    });
+
+    if (!res.ok && [400, 403, 405].includes(res.status)) {
+      const restGetRes = await fetch(`${cfg.url}/get/${encodeURIComponent(UPSTASH_KEY)}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          Accept: 'application/json'
+        }
+      });
+      if (restGetRes.ok) {
+        res = restGetRes;
+      }
+    }
+
+    if (!res.ok) {
+      const reason =
+        res.status === 401 || res.status === 403
+          ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+          : `HTTP ${res.status}`;
+      markCloudBackendFailure('upstash', cfg, res.status, reason);
+      return { ok: false, data: null };
+    }
+
+    const json = await res.json();
+    markCloudBackendSuccess('upstash', cfg);
+    if (!json || json.result === null || json.result === undefined) {
+      return { ok: true, data: null };
+    }
+    if (typeof json.result === 'string') {
+      return { ok: true, data: JSON.parse(json.result) };
+    }
+    return { ok: true, data: json.result };
+  } catch (err) {
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
+    return { ok: false, data: null };
   }
-  const json = await res.json();
-  if (!json || json.result === null || json.result === undefined) {
-    return null;
-  }
-  if (typeof json.result === 'string') {
-    return JSON.parse(json.result);
-  }
-  return json.result;
 }
 
 async function writeToUpstash(cfg, data) {
-  const serialized = JSON.stringify(data);
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(['SET', UPSTASH_KEY, serialized])
-  });
-  return res.ok;
+  if (!isCloudBackendHealthy('upstash', cfg)) {
+    return false;
+  }
+  try {
+    const serialized = JSON.stringify(data);
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['SET', UPSTASH_KEY, serialized])
+    });
+    if (!res.ok) {
+      const reason =
+        res.status === 401 || res.status === 403
+          ? `HTTP ${res.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
+          : `HTTP ${res.status}`;
+      markCloudBackendFailure('upstash', cfg, res.status, reason);
+      return false;
+    }
+    markCloudBackendSuccess('upstash', cfg);
+    return true;
+  } catch (err) {
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal menulis ke Upstash');
+    return false;
+  }
 }
 
 async function readFromSupabase(cfg) {
-  const res = await fetch(
-    `${cfg.url}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=payload`,
-    {
-      headers: {
-        apikey: cfg.key,
-        Authorization: `Bearer ${cfg.key}`,
-        Accept: 'application/json'
+  try {
+    const res = await fetch(
+      `${cfg.url}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=payload`,
+      {
+        headers: {
+          apikey: cfg.key,
+          Authorization: `Bearer ${cfg.key}`,
+          Accept: 'application/json'
+        }
       }
+    );
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const errJson = await res.json();
+        if (errJson?.code === 'PGRST205') {
+          detail = `Tabel '${SUPABASE_TABLE}' belum dibuat di Supabase`;
+        } else if (errJson?.message) {
+          detail = String(errJson.message).slice(0, 100);
+        }
+      } catch {
+        // Ignore parse error
+      }
+      const reason =
+        res.status === 404
+          ? detail || `HTTP 404: Tabel '${SUPABASE_TABLE}' belum ada atau SUPABASE_URL keliru`
+          : res.status === 401 || res.status === 403
+          ? `HTTP ${res.status}: Kunci akses Supabase ditolak`
+          : `HTTP ${res.status}`;
+      markCloudBackendFailure('supabase', cfg, res.status, reason);
+      return { ok: false, data: null };
     }
-  );
-  if (!res.ok) {
-    throw new Error(`Supabase GET failed with status ${res.status}`);
+    const rows = await res.json();
+    markCloudBackendSuccess('supabase', cfg);
+    if (Array.isArray(rows) && rows.length > 0 && rows[0]?.payload) {
+      return { ok: true, data: rows[0].payload };
+    }
+    return { ok: true, data: null };
+  } catch (err) {
+    markCloudBackendFailure('supabase', cfg, 0, err?.message || 'Koneksi Supabase gagal');
+    return { ok: false, data: null };
   }
-  const rows = await res.json();
-  if (Array.isArray(rows) && rows.length > 0 && rows[0]?.payload) {
-    return rows[0].payload;
-  }
-  return null;
 }
 
 async function writeToSupabase(cfg, data) {
-  const res = await fetch(`${cfg.url}/rest/v1/${SUPABASE_TABLE}`, {
-    method: 'POST',
-    headers: {
-      apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
-      'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates'
-    },
-    body: JSON.stringify({
-      id: SUPABASE_ROW_ID,
-      payload: data,
-      updated_at: new Date().toISOString()
-    })
-  });
-  return res.ok;
+  if (!isCloudBackendHealthy('supabase', cfg)) {
+    return false;
+  }
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/${SUPABASE_TABLE}`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify({
+        id: SUPABASE_ROW_ID,
+        payload: data,
+        updated_at: new Date().toISOString()
+      })
+    });
+    if (!res.ok) {
+      const reason =
+        res.status === 404
+          ? `HTTP 404: Tabel '${SUPABASE_TABLE}' belum ada di Supabase`
+          : res.status === 401 || res.status === 403
+          ? `HTTP ${res.status}: Kunci tulis Supabase ditolak`
+          : `HTTP ${res.status}`;
+      markCloudBackendFailure('supabase', cfg, res.status, reason);
+      return false;
+    }
+    markCloudBackendSuccess('supabase', cfg);
+    return true;
+  } catch (err) {
+    markCloudBackendFailure('supabase', cfg, 0, err?.message || 'Gagal menulis ke Supabase');
+    return false;
+  }
 }
 
 function getLocalPaths() {
@@ -879,9 +1077,10 @@ function writeToLocalDisk(data) {
 
 export async function readDb() {
   const upstash = getUpstashConfig();
-  if (upstash) {
-    try {
-      let parsed = await readFromUpstash(upstash);
+  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+    const res = await readFromUpstash(upstash);
+    if (res.ok) {
+      let parsed = res.data;
       if (!parsed || typeof parsed !== 'object') {
         parsed = createInitialDbData();
         await writeToUpstash(upstash, parsed);
@@ -892,15 +1091,14 @@ export async function readDb() {
         await writeToUpstash(upstash, data);
       }
       return data;
-    } catch (err) {
-      console.error('[Upstash DB] Error reading, using fallback:', err);
     }
   }
 
   const supabase = getSupabaseConfig();
-  if (supabase) {
-    try {
-      let parsed = await readFromSupabase(supabase);
+  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
+    const res = await readFromSupabase(supabase);
+    if (res.ok) {
+      let parsed = res.data;
       if (!parsed || typeof parsed !== 'object') {
         parsed = createInitialDbData();
         await writeToSupabase(supabase, parsed);
@@ -911,8 +1109,6 @@ export async function readDb() {
         await writeToSupabase(supabase, data);
       }
       return data;
-    } catch (err) {
-      console.error('[Supabase DB] Error reading, using fallback:', err);
     }
   }
 
@@ -933,23 +1129,15 @@ export async function readDb() {
 export async function writeDb(data) {
   data.lastUpdated = new Date().toISOString();
   const upstash = getUpstashConfig();
-  if (upstash) {
-    try {
-      const ok = await writeToUpstash(upstash, data);
-      if (ok) return true;
-    } catch (err) {
-      console.error('[Upstash DB] Error writing:', err);
-    }
+  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+    const ok = await writeToUpstash(upstash, data);
+    if (ok) return true;
   }
 
   const supabase = getSupabaseConfig();
-  if (supabase) {
-    try {
-      const ok = await writeToSupabase(supabase, data);
-      if (ok) return true;
-    } catch (err) {
-      console.error('[Supabase DB] Error writing:', err);
-    }
+  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
+    const ok = await writeToSupabase(supabase, data);
+    if (ok) return true;
   }
 
   return writeToLocalDisk(data);
