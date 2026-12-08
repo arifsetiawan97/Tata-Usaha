@@ -582,11 +582,17 @@ export async function handleAuthAction(action, req, res) {
 
     const fp = computePasswordFingerprint(password, db.serverSecurityPepper);
     if (rules.enforceUniquePassword) {
-      const dupPass = existingUsers.find(
-        u =>
-          u.username.toLowerCase() !== usernameKey &&
-          (u.passwordFingerprint ? u.passwordFingerprint === fp : verifyUserCredentials(u, password))
-      );
+  let dupPass = null;
+for (const u of existingUsers) {
+  if (u.username.toLowerCase() === usernameKey) continue;
+  const isMatch = u.passwordFingerprint
+    ? u.passwordFingerprint === fp
+    : await verifyUserCredentials(u, password);
+  if (isMatch) {
+    dupPass = u;
+    break;
+  }
+}
       if (dupPass) {
         return res.status(409).json({
           ok: false,
@@ -767,7 +773,14 @@ export async function handleAuthAction(action, req, res) {
         });
       }
     } else {
-      targetUser = matchingUsers.find(u => verifyUserCredentials(u, cleanPassword)) || matchingUsers[0];
+     let matchedUser = null;
+for (const u of matchingUsers) {
+  if (await verifyUserCredentials(u, cleanPassword)) {
+    matchedUser = u;
+    break;
+  }
+}
+targetUser = matchedUser || matchingUsers[0];
     }
 
     if (targetUser.status === 'REJECTED') {
@@ -784,7 +797,7 @@ export async function handleAuthAction(action, req, res) {
       });
     }
 
-    if (!verifyUserCredentials(targetUser, cleanPassword)) {
+   if (!(await verifyUserCredentials(targetUser, cleanPassword)))
       appendAuditLog(db, {
         actor: targetUser.username,
         actorRole: targetUser.role,
@@ -857,6 +870,7 @@ export async function handleAuthAction(action, req, res) {
   if (action === 'refresh' && req.method === 'POST') {
     const ctx = await resolveAuthContext(req, db);
     if (!ctx.isStaff || !ctx.userRecord) {
+     clearSessionCookie(res); 
       return res.status(401).json({ ok: false, message: 'Sesi pengguna berakhir. Silakan masuk ulang.' });
     }
     const issued = signSessionToken(
@@ -960,7 +974,7 @@ export async function handleAuthAction(action, req, res) {
     if (newPassword.length < 4 || newPassword.length > 64) {
       return res.status(400).json({ ok: false, message: 'Sandi baru minimal 4 karakter.' });
     }
-    if (verifyUserCredentials(ctx.userRecord, newPassword)) {
+   if (await verifyUserCredentials(ctx.userRecord, newPassword))
       return res.status(400).json({
         ok: false,
         message: 'Sandi baru tidak boleh sama dengan sandi saat ini / sandi sementara.'
@@ -970,12 +984,22 @@ export async function handleAuthAction(action, req, res) {
     const rules = { ...DEFAULT_ACCESS_RULES, ...(db.accessRules || {}) };
     const fp = computePasswordFingerprint(newPassword, db.serverSecurityPepper);
     if (rules.enforceUniquePassword) {
-      const conflict = (db.accessUsers || []).find(
-        u =>
-          u.id !== ctx.userRecord.id &&
-          u.username.toLowerCase() !== ctx.userRecord.username.toLowerCase() &&
-          (u.passwordFingerprint ? u.passwordFingerprint === fp : verifyUserCredentials(u, newPassword))
-      );
+     let conflict = null;
+for (const u of db.accessUsers || []) {
+  if (
+    u.id === ctx.userRecord.id ||
+    u.username.toLowerCase() === ctx.userRecord.username.toLowerCase()
+  ) {
+    continue;
+  }
+  const isMatch = u.passwordFingerprint
+    ? u.passwordFingerprint === fp
+    : await verifyUserCredentials(u, newPassword);
+  if (isMatch) {
+    conflict = u;
+    break;
+  }
+}
       if (conflict) {
         return res.status(409).json({
           ok: false,
@@ -2082,6 +2106,7 @@ export async function handleAdminRoute(segments, req, res) {
       undefined,
       db.serverSecurityPepper
     );
+setSessionCookie(res, issued.token);
 
     return res.status(200).json({
       ok: true,
@@ -2109,6 +2134,8 @@ export async function handleAdminRoute(segments, req, res) {
       undefined,
       db.serverSecurityPepper
     );
+    setSessionCookie(res, issued.token);
+
     return res.status(200).json({ ok: true, token: issued.token, expiresAt: issued.expiresAt });
   }
 
@@ -2227,6 +2254,7 @@ export async function handleAdminRoute(segments, req, res) {
       undefined,
       db.serverSecurityPepper
     );
+setSessionCookie(res, issued.token);
 
     return res.status(200).json({
       ok: true,
