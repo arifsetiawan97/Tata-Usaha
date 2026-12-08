@@ -15,7 +15,8 @@ import {
   handleStaffSelfSave,
   handleStaffSubmission,
   parseJsonBody,
-  requireAdminOrReject
+  requireAdminOrReject,
+  requireStaffOrAdminOrReject
 } from '../src/server/adminApiHandlers.mjs';
 import { sanitizeAndInspectPayload } from '../src/server/dbValidator.mjs';
 import {
@@ -151,6 +152,10 @@ export default async function handler(req: any, res: any) {
       if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
       }
+      const db = await readDb();
+      const authCtx = await requireStaffOrAdminOrReject(req, res, db, 'gemini');
+      if (!authCtx) return;
+
       const action = segments[1] || '';
       const body = parseJsonBody(req.body);
       if (action === 'analyze-monthly') return res.status(200).json(await handleAnalyzeMonthly(body));
