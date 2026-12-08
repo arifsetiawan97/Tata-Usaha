@@ -3423,3 +3423,24 @@ export async function handleProtectedDeleteAccessUser(id, req, res) {
   }
   return res.status(result.status || 500).json({ error: result.error || 'Gagal menghapus pengguna.' });
 }
+export async function requireStaffForAdminOrReject(req, res, db, attemptedTarget = 'gemini') {
+  const ctx = await resolveAuthContext(req, db);
+  if (ctx.isAdmin || ctx.isStaff) {
+    return ctx;
+  }
+  appendAuditLog(db, {
+    actor: ctx.session?.username || getClientIpKey(req),
+    actorRole: 'PUBLIC',
+    action: 'UNAUTHORIZED_STAFF_ATTEMPT',
+    targetDatabase: attemptedTarget,
+    status: 'DENIED',
+    detail: `Percobaan akses endpoint Staff/AI ditolak (${req.method})`,
+  });
+  await writeDb(db);
+
+  res.status(ctx.authenticated ? 403 : 401).json({
+    error: 'Otorisasi Staff atau Admin diperlukan. Silakan masuk terlebih dahulu.',
+    code: ctx.authenticated ? 'STAFF_FORBIDDEN' : 'STAFF_AUTH_REQUIRED',
+  });
+  return null;
+}
