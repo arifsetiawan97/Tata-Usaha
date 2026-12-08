@@ -1034,7 +1034,6 @@ for (const u of db.accessUsers || []) {
       user: sanitizeAccessUserForClient(updatedUser),
       message: `Sandi baru untuk "@${updatedUser.username}" berhasil disimpan dan tercatat di Admin.`
     });
-  }
   if (action === 'logout' && req.method === 'POST') {
     clearSessionCookie(res);
     return res.status(200).json({ ok: true, message: 'Berhasil keluar dari sesi.' });
