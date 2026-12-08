@@ -404,7 +404,7 @@ async function handleAdminResetConfirm(req, res, db) {
 }
 
 export async function resolveAuthContext(req, db) {
-  const token = extractBearerToken(req);
+  const token = extractBearerToken(req) || extractSessionCookie(req);
   if (!token) {
     return { authenticated: false, isAdmin: false, isStaff: false, session: null, userRecord: null };
   }
