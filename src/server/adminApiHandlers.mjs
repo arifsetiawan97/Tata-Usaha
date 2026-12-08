@@ -11,39 +11,22 @@ import {
   timingSafeEqualStr,
   verifySecret,
   verifySessionToken
+} from import {
+  checkLoginRateLimit,
+  clearSessionCookie,
+  computePasswordFingerprint,
+  extractBearerToken,
+  extractSessionCookie,
+  getAdminPasscodeEnv,
+  hashSecret,
+  resetLoginRateLimit,
+  sanitizeAccessUserForClient,
+  setSessionCookie,
+  signSessionToken,
+  timingSafeEqualStr,
+  verifySecret,
+  verifySessionToken
 } from './authSecurity.mjs';
-import {
-  ALL_STORAGE_MODULES,
-  DEFAULT_ACCESS_RULES,
-  DEFAULT_ADMIN_RECOVERY_EMAIL,
-  DEFAULT_WELCOME_HEADLINE,
-  DEFAULT_WELCOME_SUBHEADLINE,
-  STORAGE_MODULES,
-  VALID_COLLECTIONS,
-  appendAuditLog,
-  buildAdminStateResponse,
-  buildPublicStateResponse,
-  buildStaffStateResponse,
-  createBackupSnapshot,
-  deleteAccessUserFromDb,
-  getStorageInfo,
-  maskEmailAddress,
-  maybeRunScheduledBackup,
-  normalizeUserSchoolIdentity,
-  purgeSoftDeletedRecord,
-  readDb,
-  readDbModules,
-  resolveApprovedSchoolHeader,
-  resolveConfiguredAdminRecoveryEmail,
-  restoreSoftDeletedRecord,
-  rollbackMigration,
-  runDataMigration,
-  sanitizeAdminProfile,
-  softDeleteRecord,
-  validateBackgroundConfigInput,
-  verifyUserCredentials,
-  writeDb
-} from './cloudDb.mjs';
 import { getMailProviderStatus, sendAdminResetCodeEmail } from './mailService.mjs';
 import {
   DEFAULT_DATABASE_QUOTA_BYTES,
@@ -170,7 +153,7 @@ async function handleAdminResetRequest(req, res, db) {
 
     db.adminAccountReset = {
       emailFingerprint: computePasswordFingerprint(cleanEmail, db.serverSecurityPepper),
-      codeHash: hashSecret(code),
+      codeHash: await await await await await await await await await await await await await await await await await await await hashSecret(code),
       createdAt: nowIso,
       lastSentAt: nowIso,
       expiresAt,
@@ -358,7 +341,7 @@ async function handleAdminResetConfirm(req, res, db) {
   }
 
   const nowIso = new Date().toISOString();
-  const nextHash = hashSecret(newPassword);
+  const nextHash = await await await await await await await await await await await await await await await await await await await hashSecret(newPassword);
   const existingAdmin = db.adminAccount || {
     id: 'admin-root',
     role: 'ADMIN',
@@ -632,7 +615,7 @@ export async function handleAuthAction(action, req, res) {
       username,
       role,
       ...(schoolIdentity ? { schoolIdentity } : {}),
-      passwordHash: hashSecret(password),
+      passwordHash: await await await await await await await await await await await await await await await await await await await hashSecret(password),
       passwordFingerprint: fp,
       status: initialStatus,
       createdAt: now,
@@ -822,7 +805,7 @@ export async function handleAuthAction(action, req, res) {
 
     const now = new Date().toISOString();
     // Upgrade legacy plaintext user to scrypt hash if still needed
-    const upgradedHash = targetUser.passwordHash || hashSecret(cleanPassword);
+    const upgradedHash = targetUser.passwordHash || await await await await await await await await await await await await await await await await await await await hashSecret(cleanPassword);
     const upgradedFp =
       targetUser.passwordFingerprint || computePasswordFingerprint(cleanPassword, db.serverSecurityPepper);
 
@@ -1004,7 +987,7 @@ export async function handleAuthAction(action, req, res) {
     const now = new Date().toISOString();
     const updatedUser = {
       ...ctx.userRecord,
-      passwordHash: hashSecret(newPassword),
+      passwordHash: await await await await await await await await await await await await await await await await await await await hashSecret(newPassword),
       passwordFingerprint: fp,
       mustChangePassword: false,
       resetRequestStatus: ctx.userRecord.resetRequestStatus === 'RESET_ISSUED' ? 'COMPLETED' : ctx.userRecord.resetRequestStatus,
@@ -2205,7 +2188,7 @@ export async function handleAdminRoute(segments, req, res) {
 
     const now = new Date().toISOString();
     const updatedHash = passwordChanged
-      ? hashSecret(newPassword)
+      ? await await await await await await await await await await await await await await await await await await await hashSecret(newPassword)
       : adminAcc?.passwordHash || db.adminCredentialHash;
 
     db.adminAccount = {
@@ -2268,7 +2251,7 @@ export async function handleAdminRoute(segments, req, res) {
     if (newPassword.length < 6) {
       return res.status(400).json({ ok: false, error: 'Sandi Admin baru minimal 6 karakter.' });
     }
-    const nextHash = hashSecret(newPassword);
+    const nextHash = await await await await await await await await await await await await await await await await await await await hashSecret(newPassword);
     db.adminCredentialHash = nextHash;
     if (db.adminAccount) {
       db.adminAccount = {
@@ -3094,7 +3077,7 @@ export async function handleAdminRoute(segments, req, res) {
       username: cleanUsername,
       role,
       ...(schoolIdentity ? { schoolIdentity } : {}),
-      passwordHash: hashSecret(cleanPass),
+      passwordHash: await await await await await await await await await await await await await await await await await await await hashSecret(cleanPass),
       passwordFingerprint: fp,
       status: ['APPROVED', 'PENDING', 'REJECTED'].includes(status) ? status : 'APPROVED',
       createdAt: now,
@@ -3145,7 +3128,7 @@ export async function handleAdminRoute(segments, req, res) {
         ) {
           return res.status(409).json({ ok: false, error: 'Sandi konflik dengan pengguna lain.' });
         }
-        updatedUser.passwordHash = hashSecret(assignedPass);
+        updatedUser.passwordHash = await await await await await await await await await await await await await await await await await await await hashSecret(assignedPass);
         updatedUser.passwordFingerprint = fp;
         delete updatedUser.password;
       }
@@ -3202,7 +3185,7 @@ export async function handleAdminRoute(segments, req, res) {
       const isReset = subAction === 'reset-password';
       const updatedUser = {
         ...target,
-        passwordHash: hashSecret(newPass),
+        passwordHash: await await await await await await await await await await await await await await await await await await await hashSecret(newPass),
         passwordFingerprint: fp,
         mustChangePassword: isReset,
         resetRequestStatus: isReset ? 'RESET_ISSUED' : target.resetRequestStatus,
