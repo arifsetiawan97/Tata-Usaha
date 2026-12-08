@@ -445,11 +445,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     cloudFallbackReason?: string;
     label: string;
   }>({
-    provider: 'Disk Server Lokal',
-    storageTarget: 'data/db.json',
+    provider: 'Disk Server Lokal (Modular)',
+    storageTarget: 'data/modules/siops_*.json',
     fallbackActive: false,
     cloudFallbackReason: undefined,
-    label: 'Server Database Admin Aktif (Satu Pintu)'
+    label: 'Server Database Admin Modular Aktif'
   });
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);

@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import type * as XLSXTypes from 'xlsx';
 import { 
   LibraryBookItem, 
   LibraryMemberItem, 
@@ -57,7 +57,8 @@ export const detectDdcFromTitle = (title: string): string => {
  */
 
 // Helper to save workbook as .xlsx file in browser
-const saveWorkbook = (workbook: XLSX.WorkBook, filename: string) => {
+const saveWorkbook = async (workbook: XLSXTypes.WorkBook, filename: string) => {
+  const XLSX = await import('xlsx');
   const wbout = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
   const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
@@ -184,7 +185,8 @@ export const formatExcelDate = (val: any, fallback: string): string => {
 // 1. BUKU PERPUSTAKAAN (LIBRARY BOOKS)
 // ==========================================
 
-export const downloadBookExcelTemplate = () => {
+export const downloadBookExcelTemplate = async () => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Data Buku
@@ -365,10 +367,11 @@ export const downloadBookExcelTemplate = () => {
   wsGuide['!cols'] = [{ wch: 28 }, { wch: 75 }];
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk & Referensi');
 
-  saveWorkbook(wb, `Template_Impor_Buku_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `Template_Impor_Buku_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
-export const exportBooksToExcel = (books: LibraryBookItem[], filename: string = 'Daftar_Buku_Perpustakaan') => {
+export const exportBooksToExcel = async (books: LibraryBookItem[], filename: string = 'Daftar_Buku_Perpustakaan') => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -441,7 +444,7 @@ export const exportBooksToExcel = (books: LibraryBookItem[], filename: string = 
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Katalog Buku');
-  saveWorkbook(wb, `${filename}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `${filename}_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
 export const parseBookExcelFile = async (
@@ -449,6 +452,7 @@ export const parseBookExcelFile = async (
   targetDate: string,
   existingCount: number = 0
 ): Promise<Omit<LibraryBookItem, 'id'>[]> => {
+  const XLSX = await import('xlsx');
   const data = await file.arrayBuffer();
   const wb = XLSX.read(data, { type: 'array' });
   const firstSheetName = wb.SheetNames[0];
@@ -647,7 +651,8 @@ export const parseBookExcelFile = async (
 // 2. INVENTARIS SARPRAS (INVENTORY ITEMS)
 // ==========================================
 
-export const downloadInventoryExcelTemplate = (role: RoleType = 'TU') => {
+export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -756,10 +761,11 @@ export const downloadInventoryExcelTemplate = (role: RoleType = 'TU') => {
   wsGuide['!cols'] = [{ wch: 28 }, { wch: 70 }];
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk');
 
-  saveWorkbook(wb, `Template_Impor_Inventaris_${role}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `Template_Impor_Inventaris_${role}_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
-export const exportInventoriesToExcel = (items: InventoryItem[], roleTitle: string = 'Sarpras') => {
+export const exportInventoriesToExcel = async (items: InventoryItem[], roleTitle: string = 'Sarpras') => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -806,13 +812,14 @@ export const exportInventoriesToExcel = (items: InventoryItem[], roleTitle: stri
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Buku Inventaris');
-  saveWorkbook(wb, `Buku_Inventaris_${roleTitle}_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `Buku_Inventaris_${roleTitle}_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
 export const parseInventoryExcelFile = async (
   file: File, 
   role: RoleType
 ): Promise<Omit<InventoryItem, 'id'>[]> => {
+  const XLSX = await import('xlsx');
   const data = await file.arrayBuffer();
   const wb = XLSX.read(data, { type: 'array' });
   const firstSheetName = wb.SheetNames[0];
@@ -898,7 +905,8 @@ export const parseInventoryExcelFile = async (
 // 3. ANGGOTA PERPUSTAKAAN (LIBRARY MEMBERS)
 // ==========================================
 
-export const downloadMemberExcelTemplate = () => {
+export const downloadMemberExcelTemplate = async () => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -1031,10 +1039,11 @@ export const downloadMemberExcelTemplate = () => {
   wsGuide['!cols'] = [{ wch: 28 }, { wch: 70 }];
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk');
 
-  saveWorkbook(wb, `Template_Impor_Anggota_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `Template_Impor_Anggota_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
-export const exportMembersToExcel = (members: LibraryMemberItem[]) => {
+export const exportMembersToExcel = async (members: LibraryMemberItem[]) => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -1081,13 +1090,14 @@ export const exportMembersToExcel = (members: LibraryMemberItem[]) => {
   ];
 
   XLSX.utils.book_append_sheet(wb, ws, 'Daftar Anggota');
-  saveWorkbook(wb, `Daftar_Anggota_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
+  await saveWorkbook(wb, `Daftar_Anggota_Perpustakaan_${new Date().toISOString().split('T')[0]}.xlsx`);
 };
 
 export const parseMemberExcelFile = async (
   file: File,
   existingCount: number = 0
 ): Promise<Omit<LibraryMemberItem, 'id'>[]> => {
+  const XLSX = await import('xlsx');
   const data = await file.arrayBuffer();
   const wb = XLSX.read(data, { type: 'array' });
   const firstSheetName = wb.SheetNames[0];
@@ -1175,7 +1185,8 @@ export const parseMemberExcelFile = async (
 // 4. JURNAL TUGAS HARIAN (DAILY TASKS)
 // ==========================================
 
-export const downloadDailyTaskExcelTemplate = (role: RoleType = 'TU') => {
+export const downloadDailyTaskExcelTemplate = async (role: RoleType = 'TU') => {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const headers = [
@@ -1266,13 +1277,14 @@ export const downloadDailyTaskExcelTemplate = (role: RoleType = 'TU') => {
   wsGuide['!cols'] = [{ wch: 28 }, { wch: 75 }];
   XLSX.utils.book_append_sheet(wb, wsGuide, 'Petunjuk');
 
-  saveWorkbook(wb, `Template_Impor_Tugas_Harian_${role}_${today}.xlsx`);
+  await saveWorkbook(wb, `Template_Impor_Tugas_Harian_${role}_${today}.xlsx`);
 };
 
 export const parseDailyTaskExcelFile = async (
   file: File,
   role: RoleType
 ): Promise<Omit<TaskLog, 'id'>[]> => {
+  const XLSX = await import('xlsx');
   const data = await file.arrayBuffer();
   const wb = XLSX.read(data, { type: 'array' });
   const firstSheetName = wb.SheetNames[0];

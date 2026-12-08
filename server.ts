@@ -88,7 +88,7 @@ app.post('/api/state', async (req, res) => {
 
     const info = getStorageInfo();
     const result = await applyStateUpdate(safeCheck.value, 'ADMIN_UTAMA');
-    if (result.ok) {
+    if (result.ok && result.updated) {
       res.json({
         success: true,
         lastUpdated: result.updated.lastUpdated,
@@ -198,7 +198,7 @@ app.all('/api/index', async (req, res) => {
         if (!safeCheck.valid) return res.status(400).json({ error: safeCheck.error });
         const info = getStorageInfo();
         const result = await applyStateUpdate(safeCheck.value, 'ADMIN_UTAMA');
-        if (result.ok) {
+        if (result.ok && result.updated) {
           return res.json({
             success: true,
             lastUpdated: result.updated.lastUpdated,

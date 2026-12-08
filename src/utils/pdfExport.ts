@@ -1,6 +1,3 @@
-import html2canvas from 'html2canvas-pro';
-import { jsPDF } from 'jspdf';
-
 export interface ExportPdfOptions {
   fileName?: string;
   margin?: [number, number, number, number]; // [top, left, bottom, right] in mm (used if manual margins needed)
@@ -28,6 +25,12 @@ export async function exportElementToPdf(
   if (!element) {
     throw new Error('Elemen dokumen tidak ditemukan.');
   }
+
+  onProgress?.('Memuat modul pembuat PDF...');
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas-pro'),
+    import('jspdf')
+  ]);
 
   // 1. Check if the element contains explicit pre-calibrated A4 pages (.print-page)
   const explicitPages = Array.from(element.querySelectorAll<HTMLElement>('.print-page'));

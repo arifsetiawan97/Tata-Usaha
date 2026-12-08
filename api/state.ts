@@ -36,7 +36,7 @@ export default async function handler(req: any, res: any) {
 
       const storageInfo = getStorageInfo();
       const result = await applyStateUpdate(safeCheck.value, 'ADMIN_UTAMA');
-      if (result.ok) {
+      if (result.ok && result.updated) {
         return res.status(200).json({
           success: true,
           lastUpdated: result.updated.lastUpdated,

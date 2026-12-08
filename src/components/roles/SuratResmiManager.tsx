@@ -21,9 +21,6 @@ import {
   OfficialLetterKind,
   PengantarPersonItem,
   PermohonanPesertaRow,
-  downloadOfficialLetterDocx,
-  downloadStarterTemplateDocx,
-  fillUploadedDocxAndDownload,
   formatHariTanggalIndoFull,
   formatRecipientDisplayLines,
   formatSuratIzinTanggalDisplay,
@@ -35,7 +32,7 @@ import {
   resolveEffectiveLetterTemplates,
   shouldRecommendF4Paper,
   toRomanMonth
-} from '../../utils/suratResmiExport';
+} from '../../utils/suratResmiHelper';
 import {
   Printer,
   Download,
@@ -851,6 +848,7 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       const localTpl =
         customDocxTemplates[activeTemplate.id] || customDocxTemplates[activeTemplate.label];
       const adminDocx = activeTemplate.docxTemplateBase64;
+      const { downloadOfficialLetterDocx, fillUploadedDocxAndDownload } = await import('../../utils/suratResmiExport');
       if (localTpl?.dataUrl) {
         await fillUploadedDocxAndDownload(localTpl.dataUrl, exportPayload, activeTemplate);
         showToast(`Word (.docx) dibuat menggunakan template lokal "${localTpl.fileName}".`);
@@ -2674,7 +2672,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               </div>
               <button
                 type="button"
-                onClick={() => downloadStarterTemplateDocx(effectiveSchoolConfig)}
+                onClick={async () => {
+                  const { downloadStarterTemplateDocx } = await import('../../utils/suratResmiExport');
+                  await downloadStarterTemplateDocx(effectiveSchoolConfig);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />

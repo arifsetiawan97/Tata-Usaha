@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ArchiveDocument, RoleType } from '../../types';
-import { exportElementToPdf } from '../../utils/pdfExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { 
   Archive, 

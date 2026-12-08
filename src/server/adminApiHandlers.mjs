@@ -13,10 +13,12 @@ import {
   verifySessionToken
 } from './authSecurity.mjs';
 import {
+  ALL_STORAGE_MODULES,
   DEFAULT_ACCESS_RULES,
   DEFAULT_ADMIN_RECOVERY_EMAIL,
   DEFAULT_WELCOME_HEADLINE,
   DEFAULT_WELCOME_SUBHEADLINE,
+  STORAGE_MODULES,
   VALID_COLLECTIONS,
   appendAuditLog,
   buildAdminStateResponse,
@@ -30,6 +32,7 @@ import {
   normalizeUserSchoolIdentity,
   purgeSoftDeletedRecord,
   readDb,
+  readDbModules,
   resolveApprovedSchoolHeader,
   resolveConfiguredAdminRecoveryEmail,
   restoreSoftDeletedRecord,
@@ -525,7 +528,17 @@ export async function handleAuthAction(action, req, res) {
     return res.status(400).json({ ok: false, message: bodyCheck.error, error: bodyCheck.error });
   }
   const body = bodyCheck.value || {};
-  const db = await readDb();
+  const authModulesMap = {
+    register: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    login: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    'status-lookup': [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS],
+    refresh: [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    'request-reset': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    'admin-reset-request': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    'admin-reset-confirm': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    'change-password': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]
+  };
+  const db = await readDbModules(authModulesMap[action] || [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
 
   if (action === 'register' && req.method === 'POST') {
     const namaLengkap = String(body.namaLengkap || '').trim();
@@ -1038,15 +1051,19 @@ export async function handleStaffSubmission(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  const db = await readDb();
-  const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/submissions');
-  if (!ctx) return;
-
   const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
   if (!bodyCheck.valid) {
     return res.status(400).json({ ok: false, error: bodyCheck.error });
   }
   const { targetCollection, operationType, payload, note } = bodyCheck.value || {};
+  const needsLayananCapacity = VALID_COLLECTIONS.includes(targetCollection);
+  const db = await readDbModules(
+    needsLayananCapacity
+      ? [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS]
+      : [STORAGE_MODULES.USERS, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.AUDIT_LOGS]
+  );
+  const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/submissions');
+  if (!ctx) return;
 
   // Strictly block direct DELETE from non-admin staff
   if (String(operationType || '').toUpperCase().includes('DELETE')) {
@@ -1351,10 +1368,6 @@ export async function handleStaffSelfSave(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
-  const db = await readDb();
-  const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/self-save');
-  if (!ctx) return;
-
   const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
   if (!bodyCheck.valid) {
     return res.status(400).json({ ok: false, error: bodyCheck.error });
@@ -1362,6 +1375,26 @@ export async function handleStaffSelfSave(req, res) {
 
   const body = bodyCheck.value || {};
   const actionType = String(body.actionType || '').trim();
+  const selfSaveModulesMap = {
+    RESET_LETTERHEAD: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    RESET_SIGNATURE: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_LETTERHEAD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_SIGNATURE: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_TUPOKSI: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_LIBRARY_MEMBER_STATS: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.AUDIT_LOGS],
+    RESET_SERVICE_BACKGROUND: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_SERVICE_BACKGROUND: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    DELETE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    DELETE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS]
+  };
+  const db = await readDbModules(
+    selfSaveModulesMap[actionType] || ALL_STORAGE_MODULES
+  );
+  const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/self-save');
+  if (!ctx) return;
+
   const now = new Date().toISOString();
 
   // Derive caller identity strictly from verified server token
@@ -1919,7 +1952,28 @@ export async function handleStaffSelfSave(req, res) {
 
 export async function handleAdminRoute(segments, req, res) {
   const pathJoined = segments.join('/');
-  const db = await readDb();
+  let adminRequiredModules = ALL_STORAGE_MODULES;
+  if (pathJoined === 'auth/status') {
+    adminRequiredModules = [STORAGE_MODULES.USERS];
+  } else if (
+    pathJoined === 'auth/reset-request' ||
+    pathJoined === 'auth/reset-confirm' ||
+    pathJoined === 'auth/login' ||
+    pathJoined === 'auth/refresh' ||
+    pathJoined === 'auth/profile' ||
+    pathJoined === 'auth/change-password' ||
+    segments[0] === 'users'
+  ) {
+    adminRequiredModules = [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS];
+  } else if (pathJoined === 'site-settings') {
+    adminRequiredModules = [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS];
+  } else if (
+    (segments[0] === 'submissions' && segments[2] === 'reject') ||
+    (segments[0] === 'trash' && segments[2] === 'purge')
+  ) {
+    adminRequiredModules = [STORAGE_MODULES.USERS, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.AUDIT_LOGS];
+  }
+  const db = await readDbModules(adminRequiredModules);
 
   // Public-accessible Admin Auth bootstrap & login endpoints
   if (pathJoined === 'auth/status' && req.method === 'GET') {
@@ -3350,7 +3404,7 @@ export async function handleProtectedBackupDownload(req, res) {
 }
 
 export async function handleProtectedDeleteAccessUser(id, req, res) {
-  const db = await readDb();
+  const db = await readDbModules([STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
   const adminCtx = await requireAdminOrReject(req, res, db, 'access-users');
   if (!adminCtx) return;
 

@@ -10,10 +10,8 @@ import {
   toRomanMonthNumber
 } from '../../utils/letterNumberHelper';
 import { MonthlyReport, AnnualReport, RoleType, TaskLog } from '../../types';
-import { exportElementToPdf } from '../../utils/pdfExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
-import { createOfficialDocumentDocx, downloadDocxFile } from '../../utils/docxExport';
 import { 
   isTaskInMonth, 
   isTaskInYear, 
@@ -490,7 +488,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
 
     try {
       const fileName = `${isMonthly ? 'Laporan_Bulanan' : 'Laporan_Tahunan'}_${role}_${new Date().toISOString().split('T')[0]}.pdf`;
-      
+      const { exportElementToPdf } = await import('../../utils/pdfExport');
+
       await exportElementToPdf(printableRef.current, {
         fileName,
         margin: [10, 10, 10, 10], // 10mm margins for A4
@@ -585,6 +584,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
   const handleDownloadDocx = async () => {
     setIsGeneratingDocx(true);
     try {
+      const { createOfficialDocumentDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createOfficialDocumentDocx({
         reportType,
         reportData,

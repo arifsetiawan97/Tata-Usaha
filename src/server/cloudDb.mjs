@@ -46,9 +46,73 @@ export const DEFAULT_ADMIN_RECOVERY_EMAIL = 'as2616390@gmail.com';
 const VALID_ROLES = ['TU', 'PENJAGA', 'SERVICE', 'PERPUS', 'LAB_IPA'];
 const VALID_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
 
-const UPSTASH_KEY = 'siops:app_state:v1';
-const SUPABASE_TABLE = 'siops_kv';
-const SUPABASE_ROW_ID = 'main';
+// =====================================================================
+// MODULAR STORAGE KEYS & PARTITION SCHEMA (WITH LEGACY COMPATIBILITY)
+// =====================================================================
+
+export const STORAGE_MODULES = {
+  USERS: 'siops:users',
+  LAYANAN: 'siops:layanan',
+  NOTIFIKASI: 'siops:notifikasi',
+  AUDIT_LOGS: 'siops:audit_logs',
+  SETTINGS: 'siops:settings'
+};
+
+export const ALL_STORAGE_MODULES = [
+  STORAGE_MODULES.USERS,
+  STORAGE_MODULES.LAYANAN,
+  STORAGE_MODULES.NOTIFIKASI,
+  STORAGE_MODULES.AUDIT_LOGS,
+  STORAGE_MODULES.SETTINGS
+];
+
+export const MODULE_FIELDS_MAP = {
+  [STORAGE_MODULES.USERS]: [
+    'accessUsers',
+    'deletedAccessUserIds',
+    'accessRules',
+    'adminAccount',
+    'adminCredentialHash',
+    'adminAccountReset',
+    'serverSecurityPepper'
+  ],
+  [STORAGE_MODULES.LAYANAN]: [
+    'tasks',
+    'inventories',
+    'monthlyReports',
+    'annualReports',
+    'archives',
+    'customCategories',
+    'libraryBooks',
+    'libraryMembers',
+    'libraryMemberStats',
+    'beritaAcaraHistory',
+    'tuAdminRecords',
+    'userTupoksiDefinitions',
+    'userLibraryMemberStats',
+    'userServiceBackgrounds',
+    'userHiddenRecords',
+    'customDatabaseRecords'
+  ],
+  [STORAGE_MODULES.NOTIFIKASI]: ['staffSubmissions', 'softDeletedItems'],
+  [STORAGE_MODULES.AUDIT_LOGS]: ['auditLogs', 'backups', 'backupSchedule', 'migrationLogs'],
+  [STORAGE_MODULES.SETTINGS]: [
+    'schoolConfig',
+    'tupoksiDefinitions',
+    'siteSettings',
+    'databaseRegistry',
+    'databaseQuotaBytes',
+    'schemaVersion',
+    'lastUpdated'
+  ]
+};
+
+export const LEGACY_UPSTASH_KEY = 'siops:app_state:v1';
+export const SUPABASE_TABLE = 'siops_kv';
+export const LEGACY_SUPABASE_ROW_ID = 'main';
+
+const LOADED_MODULES_SYM = Symbol('siopsLoadedModules');
+const MODULE_SNAPSHOTS_SYM = Symbol('siopsModuleSnapshots');
 
 function parseTimestamp(iso) {
   if (!iso || typeof iso !== 'string') return 0;
@@ -349,15 +413,18 @@ function isVercelRuntime() {
 }
 
 export function getStorageInfo() {
+  const modularTargetList = ALL_STORAGE_MODULES.join(', ');
   const upstashCfg = getUpstashConfig();
   if (upstashCfg && isCloudBackendHealthy('upstash', upstashCfg)) {
     return {
       storageMode: 'upstash',
       cloudPersistent: true,
-      provider: 'Upstash Redis / Vercel KV',
-      storageTarget: UPSTASH_KEY,
+      provider: 'Upstash Redis / Vercel KV (Modular)',
+      storageTarget: modularTargetList,
+      storageModules: ALL_STORAGE_MODULES,
+      legacyMigrationTarget: LEGACY_UPSTASH_KEY,
       fallbackActive: false,
-      label: 'Cloud Upstash Redis / Vercel KV (Database Admin Satu Pintu)'
+      label: 'Cloud Upstash Redis / Vercel KV (Modular per Modul)'
     };
   }
   const supabaseCfg = getSupabaseConfig();
@@ -365,10 +432,12 @@ export function getStorageInfo() {
     return {
       storageMode: 'supabase',
       cloudPersistent: true,
-      provider: 'Supabase PostgreSQL',
-      storageTarget: `${SUPABASE_TABLE} (id=${SUPABASE_ROW_ID})`,
+      provider: 'Supabase PostgreSQL (Modular)',
+      storageTarget: `${SUPABASE_TABLE} (${modularTargetList})`,
+      storageModules: ALL_STORAGE_MODULES,
+      legacyMigrationTarget: `${SUPABASE_TABLE} (id=${LEGACY_SUPABASE_ROW_ID})`,
       fallbackActive: false,
-      label: 'Cloud Supabase Database (Database Admin Satu Pintu)'
+      label: 'Cloud Supabase Database (Modular per Modul)'
     };
   }
 
@@ -385,8 +454,10 @@ export function getStorageInfo() {
     return {
       storageMode: 'vercel-ephemeral',
       cloudPersistent: false,
-      provider: 'Fallback /tmp (Sementara)',
-      storageTarget: '/tmp/siops-data/db.json',
+      provider: 'Fallback /tmp (Modular Sementara)',
+      storageTarget: '/tmp/siops-data/modules/siops_*.json',
+      storageModules: ALL_STORAGE_MODULES,
+      legacyMigrationTarget: '/tmp/siops-data/db.json',
       fallbackActive: true,
       ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
       label: cloudFallbackReason
@@ -397,13 +468,15 @@ export function getStorageInfo() {
   return {
     storageMode: 'local-file',
     cloudPersistent: true,
-    provider: cloudFallbackReason ? 'Disk Server Lokal (Fallback Cloud)' : 'Disk Server Lokal',
-    storageTarget: 'data/db.json',
+    provider: cloudFallbackReason ? 'Disk Server Lokal (Fallback Cloud Modular)' : 'Disk Server Lokal (Modular)',
+    storageTarget: 'data/modules/siops_*.json',
+    storageModules: ALL_STORAGE_MODULES,
+    legacyMigrationTarget: 'data/db.json',
     fallbackActive: Boolean(cloudFallbackReason),
     ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
     label: cloudFallbackReason
       ? `Disk Server Lokal (Fallback: ${cloudFallbackReason})`
-      : 'Server Database Admin Aktif (Satu Pintu)'
+      : 'Server Database Admin Modular Aktif'
   };
 }
 
@@ -520,6 +593,7 @@ function buildFallbackSeedData() {
       welcomeHeadline: DEFAULT_WELCOME_HEADLINE,
       welcomeSubheadline: DEFAULT_WELCOME_SUBHEADLINE,
       mainBackground: null,
+      officialLetterTemplates: [],
       updatedAt: new Date().toISOString(),
       updatedBy: 'Sistem'
     },
@@ -539,6 +613,7 @@ function buildFallbackSeedData() {
     adminAccount: defaultAdmin,
     adminCredentialHash: defaultAdmin.passwordHash,
     serverSecurityPepper: crypto.randomBytes(32).toString('hex'),
+    schemaVersion: 2,
     lastUpdated: new Date().toISOString()
   };
 }
@@ -563,71 +638,131 @@ export function createInitialDbData() {
   return buildFallbackSeedData();
 }
 
-function migrateAndNormalizeDb(parsed) {
-  let patched = false;
+// =====================================================================
+// PER-MODULE SLICE NORMALIZATION & EXTRACTION (NON-DESTRUCTIVE)
+// =====================================================================
 
-  if (typeof parsed.serverSecurityPepper !== 'string' || !parsed.serverSecurityPepper.trim()) {
-    parsed.serverSecurityPepper = crypto.randomBytes(32).toString('hex');
+function extractModuleSlice(data, moduleKey) {
+  const fields = MODULE_FIELDS_MAP[moduleKey] || [];
+  const slice = {};
+  for (const field of fields) {
+    if (data && Object.prototype.hasOwnProperty.call(data, field) && data[field] !== undefined) {
+      slice[field] = data[field];
+    }
+  }
+  return slice;
+}
+
+function extractAllModuleSlices(data) {
+  const slices = {};
+  for (const modKey of ALL_STORAGE_MODULES) {
+    slices[modKey] = extractModuleSlice(data, modKey);
+  }
+  return slices;
+}
+
+function normalizeUsersSlice(rawSlice) {
+  const slice = rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {};
+  let patched = !rawSlice || typeof rawSlice !== 'object';
+
+  if (typeof slice.serverSecurityPepper !== 'string' || !slice.serverSecurityPepper.trim()) {
+    slice.serverSecurityPepper = crypto.randomBytes(32).toString('hex');
     patched = true;
   }
 
-  // Strip insecure legacy plaintext adminPassword field
-  if (Object.prototype.hasOwnProperty.call(parsed, 'adminPassword')) {
-    delete parsed.adminPassword;
+  if (Object.prototype.hasOwnProperty.call(slice, 'adminPassword')) {
+    delete slice.adminPassword;
     patched = true;
   }
 
-  if (typeof parsed.adminCredentialHash !== 'string') {
-    parsed.adminCredentialHash = '';
+  if (typeof slice.adminCredentialHash !== 'string') {
+    slice.adminCredentialHash = '';
     patched = true;
   }
 
-  // Bootstrap default admin account when database/storage has no admin account yet
   if (
-    !parsed.adminAccount ||
-    typeof parsed.adminAccount !== 'object' ||
-    !String(parsed.adminAccount.username || '').trim() ||
-    !String(parsed.adminAccount.passwordHash || '').trim()
+    !slice.adminAccount ||
+    typeof slice.adminAccount !== 'object' ||
+    !String(slice.adminAccount.username || '').trim() ||
+    !String(slice.adminAccount.passwordHash || '').trim()
   ) {
     const defaultAdmin = createDefaultAdminAccount();
-    parsed.adminAccount = defaultAdmin;
-    parsed.adminCredentialHash = defaultAdmin.passwordHash;
+    slice.adminAccount = defaultAdmin;
+    slice.adminCredentialHash = defaultAdmin.passwordHash;
     patched = true;
   } else {
-    if (!parsed.adminAccount.status) {
-      parsed.adminAccount.status = 'ACTIVE';
+    slice.adminAccount = { ...slice.adminAccount };
+    if (!slice.adminAccount.status) {
+      slice.adminAccount.status = 'ACTIVE';
       patched = true;
     }
-    if (parsed.adminAccount.role !== 'ADMIN') {
-      parsed.adminAccount.role = 'ADMIN';
-      patched = true;
-    }
-    if (
-      typeof parsed.adminAccount.email !== 'string' ||
-      !parsed.adminAccount.email.trim() ||
-      parsed.adminAccount.email.trim().toLowerCase() === 'admin@sekolah.local'
-    ) {
-      parsed.adminAccount.email = DEFAULT_ADMIN_RECOVERY_EMAIL;
+    if (slice.adminAccount.role !== 'ADMIN') {
+      slice.adminAccount.role = 'ADMIN';
       patched = true;
     }
     if (
-      typeof parsed.adminAccount.recoveryEmail !== 'string' ||
-      !parsed.adminAccount.recoveryEmail.trim() ||
-      parsed.adminAccount.recoveryEmail.trim().toLowerCase() === 'admin@sekolah.local'
+      typeof slice.adminAccount.email !== 'string' ||
+      !slice.adminAccount.email.trim() ||
+      slice.adminAccount.email.trim().toLowerCase() === 'admin@sekolah.local'
     ) {
-      parsed.adminAccount.recoveryEmail = DEFAULT_ADMIN_RECOVERY_EMAIL;
+      slice.adminAccount.email = DEFAULT_ADMIN_RECOVERY_EMAIL;
       patched = true;
     }
-    if (parsed.adminCredentialHash !== parsed.adminAccount.passwordHash) {
-      parsed.adminCredentialHash = parsed.adminAccount.passwordHash;
+    if (
+      typeof slice.adminAccount.recoveryEmail !== 'string' ||
+      !slice.adminAccount.recoveryEmail.trim() ||
+      slice.adminAccount.recoveryEmail.trim().toLowerCase() === 'admin@sekolah.local'
+    ) {
+      slice.adminAccount.recoveryEmail = DEFAULT_ADMIN_RECOVERY_EMAIL;
+      patched = true;
+    }
+    if (slice.adminCredentialHash !== slice.adminAccount.passwordHash) {
+      slice.adminCredentialHash = slice.adminAccount.passwordHash;
       patched = true;
     }
   }
 
-  // Non-destructive default collection hydration for legacy/upgraded payloads
+  if (!Array.isArray(slice.deletedAccessUserIds)) {
+    slice.deletedAccessUserIds = [];
+    patched = true;
+  }
+
+  const rawUsers = Array.isArray(slice.accessUsers) ? slice.accessUsers : [];
+  const hadPlainUserPass = rawUsers.some(u => u && typeof u.password === 'string' && !u.passwordHash);
+  const normalizedUsers = mergeRegisteredUsers(
+    rawUsers,
+    [],
+    slice.deletedAccessUserIds,
+    slice.serverSecurityPepper
+  );
+  if (!Array.isArray(slice.accessUsers) || normalizedUsers.length !== rawUsers.length || hadPlainUserPass) {
+    slice.accessUsers = normalizedUsers;
+    patched = true;
+  } else {
+    slice.accessUsers = normalizedUsers;
+  }
+
+  if (!slice.accessRules || typeof slice.accessRules !== 'object') {
+    slice.accessRules = { ...DEFAULT_ACCESS_RULES };
+    patched = true;
+  } else {
+    const mergedRules = { ...DEFAULT_ACCESS_RULES, ...slice.accessRules };
+    if (JSON.stringify(mergedRules) !== JSON.stringify(slice.accessRules)) {
+      slice.accessRules = mergedRules;
+      patched = true;
+    }
+  }
+
+  return { slice: extractModuleSlice(slice, STORAGE_MODULES.USERS), patched };
+}
+
+function normalizeLayananSlice(rawSlice) {
+  const slice = rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {};
+  let patched = !rawSlice || typeof rawSlice !== 'object';
+
   for (const col of VALID_COLLECTIONS) {
-    if (!Array.isArray(parsed[col])) {
-      parsed[col] = [];
+    if (!Array.isArray(slice[col])) {
+      slice[col] = [];
       patched = true;
     }
   }
@@ -643,19 +778,89 @@ function migrateAndNormalizeDb(parsed) {
     staffPerempuan: 0,
     lastUpdated: ''
   };
-  if (!parsed.libraryMemberStats || typeof parsed.libraryMemberStats !== 'object') {
-    parsed.libraryMemberStats = { ...defaultMemberStats };
+  if (!slice.libraryMemberStats || typeof slice.libraryMemberStats !== 'object') {
+    slice.libraryMemberStats = { ...defaultMemberStats };
     patched = true;
   } else {
-    const mergedStats = { ...defaultMemberStats, ...parsed.libraryMemberStats };
-    if (Object.keys(mergedStats).length !== Object.keys(parsed.libraryMemberStats).length) {
-      parsed.libraryMemberStats = mergedStats;
+    const mergedStats = { ...defaultMemberStats, ...slice.libraryMemberStats };
+    if (Object.keys(mergedStats).length !== Object.keys(slice.libraryMemberStats).length) {
+      slice.libraryMemberStats = mergedStats;
       patched = true;
     }
   }
 
-  if (parsed.schoolConfig && typeof parsed.schoolConfig === 'object') {
-    const sc = parsed.schoolConfig;
+  if (!slice.userTupoksiDefinitions || typeof slice.userTupoksiDefinitions !== 'object') {
+    slice.userTupoksiDefinitions = {};
+    patched = true;
+  }
+  if (!slice.userLibraryMemberStats || typeof slice.userLibraryMemberStats !== 'object') {
+    slice.userLibraryMemberStats = {};
+    patched = true;
+  }
+  if (!slice.userServiceBackgrounds || typeof slice.userServiceBackgrounds !== 'object') {
+    slice.userServiceBackgrounds = {};
+    patched = true;
+  }
+  if (!slice.userHiddenRecords || typeof slice.userHiddenRecords !== 'object') {
+    slice.userHiddenRecords = {};
+    patched = true;
+  }
+  if (!slice.customDatabaseRecords || typeof slice.customDatabaseRecords !== 'object') {
+    slice.customDatabaseRecords = {};
+    patched = true;
+  }
+
+  return { slice: extractModuleSlice(slice, STORAGE_MODULES.LAYANAN), patched };
+}
+
+function normalizeNotifikasiSlice(rawSlice) {
+  const slice = rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {};
+  let patched = !rawSlice || typeof rawSlice !== 'object';
+
+  if (!Array.isArray(slice.softDeletedItems)) {
+    slice.softDeletedItems = [];
+    patched = true;
+  }
+  if (!Array.isArray(slice.staffSubmissions)) {
+    slice.staffSubmissions = [];
+    patched = true;
+  }
+
+  return { slice: extractModuleSlice(slice, STORAGE_MODULES.NOTIFIKASI), patched };
+}
+
+function normalizeAuditLogsSlice(rawSlice) {
+  const slice = rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {};
+  let patched = !rawSlice || typeof rawSlice !== 'object';
+
+  if (!Array.isArray(slice.backups)) {
+    slice.backups = [];
+    patched = true;
+  }
+  if (!slice.backupSchedule || typeof slice.backupSchedule !== 'object') {
+    slice.backupSchedule = { enabled: true, intervalHours: 24, lastBackupAt: '' };
+    patched = true;
+  }
+  if (!Array.isArray(slice.auditLogs)) {
+    slice.auditLogs = [];
+    patched = true;
+  }
+  if (!Array.isArray(slice.migrationLogs)) {
+    slice.migrationLogs = [];
+    patched = true;
+  }
+
+  return { slice: extractModuleSlice(slice, STORAGE_MODULES.AUDIT_LOGS), patched };
+}
+
+function normalizeSettingsSlice(rawSlice) {
+  const slice = rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {};
+  let patched = !rawSlice || typeof rawSlice !== 'object';
+
+  if (slice.schoolConfig === undefined) {
+    slice.schoolConfig = null;
+  } else if (slice.schoolConfig && typeof slice.schoolConfig === 'object') {
+    const sc = { ...slice.schoolConfig };
     let scPatched = false;
     if (typeof sc.logoAplikasiUrl !== 'string') {
       sc.logoAplikasiUrl = '';
@@ -674,44 +879,18 @@ function migrateAndNormalizeDb(parsed) {
       scPatched = true;
     }
     if (scPatched) patched = true;
+    slice.schoolConfig = sc;
   }
 
-  if (!Array.isArray(parsed.deletedAccessUserIds)) {
-    parsed.deletedAccessUserIds = [];
-    patched = true;
+  if (slice.tupoksiDefinitions === undefined) {
+    slice.tupoksiDefinitions = null;
   }
 
-  if (!parsed.userTupoksiDefinitions || typeof parsed.userTupoksiDefinitions !== 'object') {
-    parsed.userTupoksiDefinitions = {};
-    patched = true;
-  }
-
-  if (!parsed.userLibraryMemberStats || typeof parsed.userLibraryMemberStats !== 'object') {
-    parsed.userLibraryMemberStats = {};
-    patched = true;
-  }
-
-  if (!parsed.userServiceBackgrounds || typeof parsed.userServiceBackgrounds !== 'object') {
-    parsed.userServiceBackgrounds = {};
-    patched = true;
-  }
-
-  if (!parsed.userHiddenRecords || typeof parsed.userHiddenRecords !== 'object') {
-    parsed.userHiddenRecords = {};
-    patched = true;
-  }
-
-  if (!parsed.customDatabaseRecords || typeof parsed.customDatabaseRecords !== 'object') {
-    parsed.customDatabaseRecords = {};
-    patched = true;
-  }
-
-  if (!Array.isArray(parsed.databaseRegistry) || parsed.databaseRegistry.length === 0) {
-    parsed.databaseRegistry = buildDefaultDatabaseRegistry();
+  if (!Array.isArray(slice.databaseRegistry) || slice.databaseRegistry.length === 0) {
+    slice.databaseRegistry = buildDefaultDatabaseRegistry();
     patched = true;
   } else {
-    // Ensure all built-in modules & newly added metadata fields exist while preserving Admin's custom limits & status
-    const existingByCode = new Map(parsed.databaseRegistry.map(item => [item.code, item]));
+    const existingByCode = new Map(slice.databaseRegistry.map(item => [item.code, item]));
     let registryChanged = false;
     for (const def of BUILTIN_DATABASE_DEFS) {
       const prev = existingByCode.get(def.code);
@@ -737,18 +916,18 @@ function migrateAndNormalizeDb(parsed) {
       }
     }
     if (registryChanged) {
-      parsed.databaseRegistry = Array.from(existingByCode.values());
+      slice.databaseRegistry = Array.from(existingByCode.values());
       patched = true;
     }
   }
 
-  if (!Number.isFinite(Number(parsed.databaseQuotaBytes)) || Number(parsed.databaseQuotaBytes) < 100 * 1024) {
-    parsed.databaseQuotaBytes = DEFAULT_DATABASE_QUOTA_BYTES;
+  if (!Number.isFinite(Number(slice.databaseQuotaBytes)) || Number(slice.databaseQuotaBytes) < 100 * 1024) {
+    slice.databaseQuotaBytes = DEFAULT_DATABASE_QUOTA_BYTES;
     patched = true;
   }
 
-  if (!parsed.siteSettings || typeof parsed.siteSettings !== 'object') {
-    parsed.siteSettings = {
+  if (!slice.siteSettings || typeof slice.siteSettings !== 'object') {
+    slice.siteSettings = {
       welcomeHeadline: DEFAULT_WELCOME_HEADLINE,
       welcomeSubheadline: DEFAULT_WELCOME_SUBHEADLINE,
       mainBackground: null,
@@ -758,223 +937,409 @@ function migrateAndNormalizeDb(parsed) {
     };
     patched = true;
   } else {
+    slice.siteSettings = { ...slice.siteSettings };
     if (
-      typeof parsed.siteSettings.welcomeHeadline !== 'string' ||
-      !parsed.siteSettings.welcomeHeadline.trim()
+      typeof slice.siteSettings.welcomeHeadline !== 'string' ||
+      !slice.siteSettings.welcomeHeadline.trim()
     ) {
-      parsed.siteSettings.welcomeHeadline = DEFAULT_WELCOME_HEADLINE;
+      slice.siteSettings.welcomeHeadline = DEFAULT_WELCOME_HEADLINE;
       patched = true;
     }
     if (
-      typeof parsed.siteSettings.welcomeSubheadline !== 'string' ||
-      !parsed.siteSettings.welcomeSubheadline.trim()
+      typeof slice.siteSettings.welcomeSubheadline !== 'string' ||
+      !slice.siteSettings.welcomeSubheadline.trim()
     ) {
-      parsed.siteSettings.welcomeSubheadline = DEFAULT_WELCOME_SUBHEADLINE;
+      slice.siteSettings.welcomeSubheadline = DEFAULT_WELCOME_SUBHEADLINE;
       patched = true;
     }
-    if (parsed.siteSettings.mainBackground) {
-      const bgCheck = validateBackgroundConfigInput(parsed.siteSettings.mainBackground, {
-        actorName: parsed.siteSettings.updatedBy || 'ADMIN_UTAMA',
+    if (slice.siteSettings.mainBackground) {
+      const bgCheck = validateBackgroundConfigInput(slice.siteSettings.mainBackground, {
+        actorName: slice.siteSettings.updatedBy || 'ADMIN_UTAMA',
         defaultOpacity: 0.55
       });
       if (!bgCheck.valid) {
-        parsed.siteSettings.mainBackground = null;
+        slice.siteSettings.mainBackground = null;
         patched = true;
       }
     }
-    if (!Array.isArray(parsed.siteSettings.officialLetterTemplates)) {
-      parsed.siteSettings.officialLetterTemplates = [];
+    if (!Array.isArray(slice.siteSettings.officialLetterTemplates)) {
+      slice.siteSettings.officialLetterTemplates = [];
       patched = true;
     }
   }
 
-  if (!Array.isArray(parsed.softDeletedItems)) {
-    parsed.softDeletedItems = [];
-    patched = true;
-  }
-  if (!Array.isArray(parsed.backups)) {
-    parsed.backups = [];
-    patched = true;
-  }
-  if (!parsed.backupSchedule || typeof parsed.backupSchedule !== 'object') {
-    parsed.backupSchedule = { enabled: true, intervalHours: 24, lastBackupAt: '' };
-    patched = true;
-  }
-  if (!Array.isArray(parsed.auditLogs)) {
-    parsed.auditLogs = [];
-    patched = true;
-  }
-  if (!Array.isArray(parsed.staffSubmissions)) {
-    parsed.staffSubmissions = [];
-    patched = true;
-  }
-  if (!Array.isArray(parsed.migrationLogs)) {
-    parsed.migrationLogs = [];
+  if ((Number(slice.schemaVersion) || 0) < 2) {
+    slice.schemaVersion = 2;
     patched = true;
   }
 
-  const rawUsers = Array.isArray(parsed.accessUsers) ? parsed.accessUsers : [];
-  const hadPlainUserPass = rawUsers.some(u => u && typeof u.password === 'string' && !u.passwordHash);
-  const normalizedUsers = mergeRegisteredUsers(
-    rawUsers,
-    [],
-    parsed.deletedAccessUserIds,
-    parsed.serverSecurityPepper
-  );
-  if (!Array.isArray(parsed.accessUsers) || normalizedUsers.length !== rawUsers.length || hadPlainUserPass) {
-    parsed.accessUsers = normalizedUsers;
-    patched = true;
-  } else {
-    parsed.accessUsers = normalizedUsers;
-  }
-
-  if (!parsed.accessRules || typeof parsed.accessRules !== 'object') {
-    parsed.accessRules = { ...DEFAULT_ACCESS_RULES };
-    patched = true;
-  } else {
-    const mergedRules = { ...DEFAULT_ACCESS_RULES, ...parsed.accessRules };
-    if (JSON.stringify(mergedRules) !== JSON.stringify(parsed.accessRules)) {
-      parsed.accessRules = mergedRules;
-      patched = true;
-    }
-  }
-
-  if ((Number(parsed.schemaVersion) || 0) < 2) {
-    parsed.schemaVersion = 2;
+  if (typeof slice.lastUpdated !== 'string' || !slice.lastUpdated) {
+    slice.lastUpdated = new Date().toISOString();
     patched = true;
   }
 
-  return { data: parsed, patched };
+  return { slice: extractModuleSlice(slice, STORAGE_MODULES.SETTINGS), patched };
 }
 
-async function readFromUpstash(cfg) {
-  try {
-    let res = await fetch(cfg.url, {
-      method: 'POST',
+function normalizeModuleSlice(moduleKey, rawSlice) {
+  switch (moduleKey) {
+    case STORAGE_MODULES.USERS:
+      return normalizeUsersSlice(rawSlice);
+    case STORAGE_MODULES.LAYANAN:
+      return normalizeLayananSlice(rawSlice);
+    case STORAGE_MODULES.NOTIFIKASI:
+      return normalizeNotifikasiSlice(rawSlice);
+    case STORAGE_MODULES.AUDIT_LOGS:
+      return normalizeAuditLogsSlice(rawSlice);
+    case STORAGE_MODULES.SETTINGS:
+      return normalizeSettingsSlice(rawSlice);
+    default:
+      return { slice: rawSlice && typeof rawSlice === 'object' ? { ...rawSlice } : {}, patched: false };
+  }
+}
+
+function migrateAndNormalizeDb(parsed) {
+  const src = parsed && typeof parsed === 'object' ? parsed : {};
+  let patched = false;
+  const combined = {};
+
+  for (const modKey of ALL_STORAGE_MODULES) {
+    const rawSlice = extractModuleSlice(src, modKey);
+    const hasAnyField = Object.keys(rawSlice).length > 0;
+    const res = normalizeModuleSlice(modKey, hasAnyField ? rawSlice : null);
+    if (res.patched) patched = true;
+    Object.assign(combined, res.slice);
+  }
+
+  return { data: combined, patched };
+}
+
+function assembleDbFromSlices(moduleSlicesMap, requestedKeys) {
+  const db = {};
+  const loadedSet = new Set();
+  const snapshotMap = new Map();
+
+  for (const modKey of requestedKeys) {
+    const slice = moduleSlicesMap[modKey] || {};
+    Object.assign(db, slice);
+    loadedSet.add(modKey);
+    snapshotMap.set(modKey, JSON.stringify(slice));
+  }
+
+  if (typeof db.lastUpdated !== 'string' || !db.lastUpdated) {
+    db.lastUpdated = new Date().toISOString();
+  }
+
+  Object.defineProperty(db, LOADED_MODULES_SYM, {
+    value: loadedSet,
+    enumerable: false,
+    writable: true,
+    configurable: true
+  });
+  Object.defineProperty(db, MODULE_SNAPSHOTS_SYM, {
+    value: snapshotMap,
+    enumerable: false,
+    writable: true,
+    configurable: true
+  });
+
+  return db;
+}
+
+export function isAllModulesLoaded(db) {
+  const loadedSet = db?.[LOADED_MODULES_SYM];
+  if (!(loadedSet instanceof Set)) return true;
+  return ALL_STORAGE_MODULES.every(k => loadedSet.has(k));
+}
+
+function normalizeRequestedModuleKeys(moduleKeys) {
+  if (!Array.isArray(moduleKeys) || moduleKeys.length === 0) {
+    return [...ALL_STORAGE_MODULES];
+  }
+  const unique = [];
+  for (const key of moduleKeys) {
+    if (ALL_STORAGE_MODULES.includes(key) && !unique.includes(key)) {
+      unique.push(key);
+    }
+  }
+  return unique.length > 0 ? unique : [...ALL_STORAGE_MODULES];
+}
+
+// =====================================================================
+// UPSTASH REDIS MODULAR I/O (PRIORITAS 1) + LEGACY READ
+// =====================================================================
+
+function parseUpstashValue(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'string') {
+    try {
+      return JSON.parse(val);
+    } catch {
+      return null;
+    }
+  }
+  return typeof val === 'object' ? val : null;
+}
+
+async function readSingleKeyFromUpstash(cfg, key) {
+  let res = await fetch(cfg.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['GET', key])
+  });
+
+  if (!res.ok && [400, 403, 405].includes(res.status)) {
+    const restGetRes = await fetch(`${cfg.url}/get/${encodeURIComponent(key)}`, {
+      method: 'GET',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(['GET', UPSTASH_KEY])
-    });
-
-    if (!res.ok && [400, 403, 405].includes(res.status)) {
-      const restGetRes = await fetch(`${cfg.url}/get/${encodeURIComponent(UPSTASH_KEY)}`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${cfg.token}`,
-          Accept: 'application/json'
-        }
-      });
-      if (restGetRes.ok) {
-        res = restGetRes;
+        Accept: 'application/json'
       }
+    });
+    if (restGetRes.ok) {
+      res = restGetRes;
     }
+  }
 
-    if (!res.ok) {
-      const reason =
-        res.status === 401 || res.status === 403
-          ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
-          : `HTTP ${res.status}`;
-      markCloudBackendFailure('upstash', cfg, res.status, reason);
-      return { ok: false, data: null };
-    }
-
-    const json = await res.json();
-    markCloudBackendSuccess('upstash', cfg);
-    if (!json || json.result === null || json.result === undefined) {
-      return { ok: true, data: null };
-    }
-    if (typeof json.result === 'string') {
-      return { ok: true, data: JSON.parse(json.result) };
-    }
-    return { ok: true, data: json.result };
-  } catch (err) {
-    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
+  if (!res.ok) {
+    const reason =
+      res.status === 401 || res.status === 403
+        ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+        : `HTTP ${res.status}`;
+    markCloudBackendFailure('upstash', cfg, res.status, reason);
     return { ok: false, data: null };
   }
+
+  const json = await res.json();
+  markCloudBackendSuccess('upstash', cfg);
+  return { ok: true, data: parseUpstashValue(json?.result) };
 }
 
-async function writeToUpstash(cfg, data) {
-  if (!isCloudBackendHealthy('upstash', cfg)) {
-    return false;
-  }
+async function readModulesFromUpstash(cfg, keys) {
   try {
-    const serialized = JSON.stringify(data);
+    if (keys.length === 1) {
+      const single = await readSingleKeyFromUpstash(cfg, keys[0]);
+      if (!single.ok) return { ok: false, modules: null };
+      return { ok: true, modules: { [keys[0]]: single.data } };
+    }
+
     const res = await fetch(cfg.url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(['SET', UPSTASH_KEY, serialized])
+      body: JSON.stringify(['MGET', ...keys])
     });
-    if (!res.ok) {
-      const reason =
-        res.status === 401 || res.status === 403
-          ? `HTTP ${res.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
-          : `HTTP ${res.status}`;
-      markCloudBackendFailure('upstash', cfg, res.status, reason);
-      return false;
+
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.result)) {
+        markCloudBackendSuccess('upstash', cfg);
+        const modules = {};
+        for (let i = 0; i < keys.length; i++) {
+          modules[keys[i]] = parseUpstashValue(json.result[i]);
+        }
+        return { ok: true, modules };
+      }
     }
-    markCloudBackendSuccess('upstash', cfg);
-    return true;
+
+    if ([400, 403, 404, 405].includes(res.status)) {
+      // Fallback to individual GETs (handles mocks or REST proxies without MGET)
+      const modules = {};
+      for (const k of keys) {
+        const single = await readSingleKeyFromUpstash(cfg, k);
+        if (!single.ok) return { ok: false, modules: null };
+        modules[k] = single.data;
+      }
+      return { ok: true, modules };
+    }
+
+    const reason =
+      res.status === 401 || res.status === 403
+        ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+        : `HTTP ${res.status}`;
+    markCloudBackendFailure('upstash', cfg, res.status, reason);
+    return { ok: false, modules: null };
+  } catch (err) {
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
+    return { ok: false, modules: null };
+  }
+}
+
+async function writeModulesToUpstash(cfg, entriesMap) {
+  if (!isCloudBackendHealthy('upstash', cfg)) {
+    return false;
+  }
+  const entries = Object.entries(entriesMap || {});
+  if (entries.length === 0) return true;
+
+  try {
+    if (entries.length === 1) {
+      const [key, slice] = entries[0];
+      const res = await fetch(cfg.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(['SET', key, JSON.stringify(slice)])
+      });
+      if (!res.ok) {
+        const reason =
+          res.status === 401 || res.status === 403
+            ? `HTTP ${res.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
+            : `HTTP ${res.status}`;
+        markCloudBackendFailure('upstash', cfg, res.status, reason);
+        return false;
+      }
+      markCloudBackendSuccess('upstash', cfg);
+      return true;
+    }
+
+    const pipelineCommands = entries.map(([key, slice]) => ['SET', key, JSON.stringify(slice)]);
+    const pipeRes = await fetch(`${cfg.url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(pipelineCommands)
+    });
+
+    if (pipeRes.ok) {
+      markCloudBackendSuccess('upstash', cfg);
+      return true;
+    }
+
+    // Fallback to sequential SET commands if /pipeline is unsupported
+    if ([400, 404, 405].includes(pipeRes.status)) {
+      for (const [key, slice] of entries) {
+        const setRes = await fetch(cfg.url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(['SET', key, JSON.stringify(slice)])
+        });
+        if (!setRes.ok) {
+          const reason =
+            setRes.status === 401 || setRes.status === 403
+              ? `HTTP ${setRes.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
+              : `HTTP ${setRes.status}`;
+          markCloudBackendFailure('upstash', cfg, setRes.status, reason);
+          return false;
+        }
+      }
+      markCloudBackendSuccess('upstash', cfg);
+      return true;
+    }
+
+    const reason =
+      pipeRes.status === 401 || pipeRes.status === 403
+        ? `HTTP ${pipeRes.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
+        : `HTTP ${pipeRes.status}`;
+    markCloudBackendFailure('upstash', cfg, pipeRes.status, reason);
+    return false;
   } catch (err) {
     markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal menulis ke Upstash');
     return false;
   }
 }
 
-async function readFromSupabase(cfg) {
+async function readLegacyFromUpstash(cfg) {
   try {
-    const res = await fetch(
-      `${cfg.url}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=payload`,
-      {
-        headers: {
-          apikey: cfg.key,
-          Authorization: `Bearer ${cfg.key}`,
-          Accept: 'application/json'
-        }
-      }
-    );
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const errJson = await res.json();
-        if (errJson?.code === 'PGRST205') {
-          detail = `Tabel '${SUPABASE_TABLE}' belum dibuat di Supabase`;
-        } else if (errJson?.message) {
-          detail = String(errJson.message).slice(0, 100);
-        }
-      } catch {
-        // Ignore parse error
-      }
-      const reason =
-        res.status === 404
-          ? detail || `HTTP 404: Tabel '${SUPABASE_TABLE}' belum ada atau SUPABASE_URL keliru`
-          : res.status === 401 || res.status === 403
-          ? `HTTP ${res.status}: Kunci akses Supabase ditolak`
-          : `HTTP ${res.status}`;
-      markCloudBackendFailure('supabase', cfg, res.status, reason);
-      return { ok: false, data: null };
-    }
-    const rows = await res.json();
-    markCloudBackendSuccess('supabase', cfg);
-    if (Array.isArray(rows) && rows.length > 0 && rows[0]?.payload) {
-      return { ok: true, data: rows[0].payload };
-    }
-    return { ok: true, data: null };
+    return await readSingleKeyFromUpstash(cfg, LEGACY_UPSTASH_KEY);
   } catch (err) {
-    markCloudBackendFailure('supabase', cfg, 0, err?.message || 'Koneksi Supabase gagal');
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
     return { ok: false, data: null };
   }
 }
 
-async function writeToSupabase(cfg, data) {
+// =====================================================================
+// SUPABASE POSTGRESQL MODULAR I/O (PRIORITAS 2) + LEGACY READ
+// =====================================================================
+
+function buildSupabaseFailureReason(status, errJson) {
+  let detail = '';
+  if (errJson?.code === 'PGRST205') {
+    detail = `Tabel '${SUPABASE_TABLE}' belum dibuat di Supabase`;
+  } else if (errJson?.message) {
+    detail = String(errJson.message).slice(0, 100);
+  }
+  if (status === 404) {
+    return detail || `HTTP 404: Tabel '${SUPABASE_TABLE}' belum ada atau SUPABASE_URL keliru`;
+  }
+  if (status === 401 || status === 403) {
+    return `HTTP ${status}: Kunci akses Supabase ditolak`;
+  }
+  return `HTTP ${status}`;
+}
+
+async function readModulesFromSupabase(cfg, keys) {
+  try {
+    const queryFilter =
+      keys.length === 1
+        ? `id=eq.${encodeURIComponent(keys[0])}`
+        : `id=in.(${keys.map(k => `"${encodeURIComponent(k)}"`).join(',')})`;
+
+    const res = await fetch(`${cfg.url}/rest/v1/${SUPABASE_TABLE}?${queryFilter}&select=id,payload`, {
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+        Accept: 'application/json'
+      }
+    });
+
+    if (!res.ok) {
+      let errJson = null;
+      try {
+        errJson = await res.json();
+      } catch {
+        // Ignore parse error
+      }
+      markCloudBackendFailure('supabase', cfg, res.status, buildSupabaseFailureReason(res.status, errJson));
+      return { ok: false, modules: null };
+    }
+
+    const rows = await res.json();
+    markCloudBackendSuccess('supabase', cfg);
+
+    const modules = {};
+    for (const k of keys) modules[k] = null;
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (row && typeof row.id === 'string' && Object.prototype.hasOwnProperty.call(modules, row.id)) {
+          modules[row.id] = row.payload && typeof row.payload === 'object' ? row.payload : null;
+        }
+      }
+    }
+    return { ok: true, modules };
+  } catch (err) {
+    markCloudBackendFailure('supabase', cfg, 0, err?.message || 'Koneksi Supabase gagal');
+    return { ok: false, modules: null };
+  }
+}
+
+async function writeModulesToSupabase(cfg, entriesMap) {
   if (!isCloudBackendHealthy('supabase', cfg)) {
     return false;
   }
+  const entries = Object.entries(entriesMap || {});
+  if (entries.length === 0) return true;
+
   try {
+    const nowIso = new Date().toISOString();
+    const payloadRows = entries.map(([id, payload]) => ({
+      id,
+      payload,
+      updated_at: nowIso
+    }));
+
     const res = await fetch(`${cfg.url}/rest/v1/${SUPABASE_TABLE}`, {
       method: 'POST',
       headers: {
@@ -983,12 +1348,9 @@ async function writeToSupabase(cfg, data) {
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates'
       },
-      body: JSON.stringify({
-        id: SUPABASE_ROW_ID,
-        payload: data,
-        updated_at: new Date().toISOString()
-      })
+      body: JSON.stringify(payloadRows.length === 1 ? payloadRows[0] : payloadRows)
     });
+
     if (!res.ok) {
       const reason =
         res.status === 404
@@ -1007,17 +1369,55 @@ async function writeToSupabase(cfg, data) {
   }
 }
 
+async function readLegacyFromSupabase(cfg) {
+  try {
+    const res = await readModulesFromSupabase(cfg, [LEGACY_SUPABASE_ROW_ID]);
+    if (!res.ok) return { ok: false, data: null };
+    return { ok: true, data: res.modules?.[LEGACY_SUPABASE_ROW_ID] || null };
+  } catch (err) {
+    markCloudBackendFailure('supabase', cfg, 0, err?.message || 'Koneksi Supabase gagal');
+    return { ok: false, data: null };
+  }
+}
+
+// =====================================================================
+// LOCAL DISK + IN-MEMORY MODULAR CACHE (PRIORITAS 3 FALLBACK)
+// =====================================================================
+
 function getLocalPaths() {
   const baseDir = isVercelRuntime() ? '/tmp/siops-data' : path.join(process.cwd(), 'data');
   return {
     dataDir: baseDir,
+    modulesDir: path.join(baseDir, 'modules'),
     dbFile: path.join(baseDir, 'db.json'),
     backupFile: path.join(baseDir, 'db.backup.json'),
     tmpFile: path.join(baseDir, 'db.json.tmp')
   };
 }
 
-function readFromLocalDisk() {
+function getModuleFileName(moduleKey) {
+  return `${String(moduleKey).replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
+}
+
+function getModuleFilePaths(moduleKey) {
+  const { modulesDir } = getLocalPaths();
+  const baseName = getModuleFileName(moduleKey);
+  return {
+    modulesDir,
+    primaryFile: path.join(modulesDir, baseName),
+    backupFile: path.join(modulesDir, `${baseName}.backup`),
+    tmpFile: path.join(modulesDir, `${baseName}.tmp`)
+  };
+}
+
+function getMemModuleCache() {
+  if (!globalThis.__siopsModuleCache || typeof globalThis.__siopsModuleCache !== 'object') {
+    globalThis.__siopsModuleCache = {};
+  }
+  return globalThis.__siopsModuleCache;
+}
+
+function readLegacyFromLocalDisk() {
   const { dbFile, backupFile } = getLocalPaths();
   let parsed = null;
   let recoveredFromBackup = false;
@@ -1046,101 +1446,305 @@ function readFromLocalDisk() {
   return { parsed, recoveredFromBackup };
 }
 
-function writeToLocalDisk(data) {
-  globalThis.__siopsMemDb = data;
-  try {
-    const { dataDir, dbFile, backupFile, tmpFile } = getLocalPaths();
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
-    const serialized = JSON.stringify(data, null, 2);
-    JSON.parse(serialized);
+function readModulesFromLocalDisk(keys) {
+  const memCache = getMemModuleCache();
+  const modules = {};
+  let anyRecoveredFromBackup = false;
 
-    if (fs.existsSync(dbFile)) {
+  for (const key of keys) {
+    let parsed = null;
+    const { primaryFile, backupFile } = getModuleFilePaths(key);
+
+    if (fs.existsSync(primaryFile)) {
       try {
-        const existingRaw = fs.readFileSync(dbFile, 'utf-8');
-        JSON.parse(existingRaw);
-        fs.writeFileSync(backupFile, existingRaw, 'utf-8');
-      } catch {
-        // Ignore corrupt primary
+        parsed = JSON.parse(fs.readFileSync(primaryFile, 'utf-8'));
+      } catch (err) {
+        console.error(`[Server DB] Modul ${key} gagal dibaca, mencoba backup:`, err);
       }
     }
 
-    fs.writeFileSync(tmpFile, serialized, 'utf-8');
-    fs.renameSync(tmpFile, dbFile);
+    if (!parsed && fs.existsSync(backupFile)) {
+      try {
+        parsed = JSON.parse(fs.readFileSync(backupFile, 'utf-8'));
+        anyRecoveredFromBackup = true;
+      } catch (err) {
+        console.error(`[Server DB] Backup modul ${key} gagal dibaca:`, err);
+      }
+    }
+
+    if (!parsed && memCache[key]) {
+      parsed = memCache[key];
+    }
+
+    modules[key] = parsed && typeof parsed === 'object' ? parsed : null;
+    if (modules[key]) {
+      memCache[key] = modules[key];
+    }
+  }
+
+  return { modules, anyRecoveredFromBackup };
+}
+
+function writeModulesToLocalDisk(entriesMap, { silent = false } = {}) {
+  const entries = Object.entries(entriesMap || {});
+  if (entries.length === 0) return true;
+
+  const memCache = getMemModuleCache();
+  for (const [key, slice] of entries) {
+    memCache[key] = slice;
+  }
+
+  try {
+    const { modulesDir } = getLocalPaths();
+    if (!fs.existsSync(modulesDir)) {
+      fs.mkdirSync(modulesDir, { recursive: true });
+    }
+    for (const [key, slice] of entries) {
+      const { primaryFile, backupFile, tmpFile } = getModuleFilePaths(key);
+      const serialized = JSON.stringify(slice, null, 2);
+      JSON.parse(serialized);
+
+      if (fs.existsSync(primaryFile)) {
+        try {
+          const existingRaw = fs.readFileSync(primaryFile, 'utf-8');
+          JSON.parse(existingRaw);
+          fs.writeFileSync(backupFile, existingRaw, 'utf-8');
+        } catch {
+          // Ignore corrupt primary
+        }
+      }
+
+      fs.writeFileSync(tmpFile, serialized, 'utf-8');
+      fs.renameSync(tmpFile, primaryFile);
+    }
     return true;
   } catch (err) {
-    console.error('[Server DB] Error writing local db.json:', err);
+    if (!silent) {
+      console.error('[Server DB] Error writing modular local files:', err);
+    }
     return false;
   }
 }
 
-export async function readDb() {
-  const upstash = getUpstashConfig();
-  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
-    const res = await readFromUpstash(upstash);
-    if (res.ok) {
-      let parsed = res.data;
-      if (!parsed || typeof parsed !== 'object') {
-        parsed = createInitialDbData();
-        await writeToUpstash(upstash, parsed);
-        return parsed;
-      }
-      const { data, patched } = migrateAndNormalizeDb(parsed);
-      if (patched) {
-        await writeToUpstash(upstash, data);
-      }
-      return data;
-    }
-  }
-
-  const supabase = getSupabaseConfig();
-  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
-    const res = await readFromSupabase(supabase);
-    if (res.ok) {
-      let parsed = res.data;
-      if (!parsed || typeof parsed !== 'object') {
-        parsed = createInitialDbData();
-        await writeToSupabase(supabase, parsed);
-        return parsed;
-      }
-      const { data, patched } = migrateAndNormalizeDb(parsed);
-      if (patched) {
-        await writeToSupabase(supabase, data);
-      }
-      return data;
-    }
-  }
-
-  const { parsed: diskParsed, recoveredFromBackup } = readFromLocalDisk();
-  if (!diskParsed || typeof diskParsed !== 'object') {
-    const seeded = createInitialDbData();
-    writeToLocalDisk(seeded);
-    return seeded;
-  }
-
-  const { data, patched } = migrateAndNormalizeDb(diskParsed);
-  if (patched || recoveredFromBackup) {
-    writeToLocalDisk(data);
-  }
-  return data;
+function mirrorSlicesToLocalCache(slicesMap) {
+  if (!slicesMap || typeof slicesMap !== 'object') return;
+  writeModulesToLocalDisk(slicesMap, { silent: true });
 }
 
-export async function writeDb(data) {
-  data.lastUpdated = new Date().toISOString();
+// =====================================================================
+// CORE MODULAR READ & DIRTY-TRACKED WRITE + SAFE LEGACY MIGRATION
+// =====================================================================
+
+async function resolveAndNormalizeLoadedModules({
+  requestedKeys,
+  rawModules,
+  readLegacyFn,
+  readAllModulesFn,
+  writeModulesFn
+}) {
+  const missingKeys = requestedKeys.filter(k => !rawModules[k] || typeof rawModules[k] !== 'object');
+  const resolvedSlices = {};
+  const toPersist = {};
+
+  if (missingKeys.length > 0) {
+    // Check if legacy monolithic state exists (without deleting or mutating it)
+    const legacyRes = readLegacyFn ? await readLegacyFn() : { ok: true, data: null };
+    const legacyData = legacyRes?.ok && legacyRes.data && typeof legacyRes.data === 'object'
+      ? legacyRes.data
+      : null;
+
+    if (legacyData) {
+      // Non-destructive one-time migration from legacy key to modular keys:
+      // Inspect existing modular keys first so we NEVER overwrite modules that already have newer modular data
+      const allExistingRes = readAllModulesFn ? await readAllModulesFn() : { ok: true, modules: rawModules };
+      const existingAll = allExistingRes?.ok && allExistingRes.modules ? allExistingRes.modules : rawModules;
+      const normalizedLegacyAll = extractAllModuleSlices(migrateAndNormalizeDb(legacyData).data);
+
+      for (const modKey of ALL_STORAGE_MODULES) {
+        const existingMod = existingAll[modKey];
+        if (!existingMod || typeof existingMod !== 'object') {
+          toPersist[modKey] = normalizedLegacyAll[modKey];
+          if (requestedKeys.includes(modKey)) {
+            resolvedSlices[modKey] = normalizedLegacyAll[modKey];
+          }
+        }
+      }
+    } else if (missingKeys.length === ALL_STORAGE_MODULES.length) {
+      // Fresh bootstrap (no legacy key in cloud yet; check bundled local seed or fallback defaults)
+      const allExistingRes = readAllModulesFn ? await readAllModulesFn() : { ok: true, modules: rawModules };
+      const existingAll = allExistingRes?.ok && allExistingRes.modules ? allExistingRes.modules : rawModules;
+      const allEmpty = ALL_STORAGE_MODULES.every(k => !existingAll[k] || typeof existingAll[k] !== 'object');
+      if (allEmpty) {
+        const seededAll = extractAllModuleSlices(createInitialDbData());
+        for (const modKey of ALL_STORAGE_MODULES) {
+          toPersist[modKey] = seededAll[modKey];
+          if (requestedKeys.includes(modKey)) {
+            resolvedSlices[modKey] = seededAll[modKey];
+          }
+        }
+      }
+    }
+  }
+
+  for (const modKey of requestedKeys) {
+    if (resolvedSlices[modKey]) continue;
+    const rawSlice = rawModules[modKey];
+    const { slice, patched } = normalizeModuleSlice(modKey, rawSlice);
+    resolvedSlices[modKey] = slice;
+    if (patched || !rawSlice || typeof rawSlice !== 'object') {
+      toPersist[modKey] = slice;
+    }
+  }
+
+  if (Object.keys(toPersist).length > 0 && writeModulesFn) {
+    await writeModulesFn(toPersist);
+  }
+
+  mirrorSlicesToLocalCache(resolvedSlices);
+  if (Object.keys(toPersist).length > 0) {
+    mirrorSlicesToLocalCache(toPersist);
+  }
+
+  return resolvedSlices;
+}
+
+export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES) {
+  const requestedKeys = normalizeRequestedModuleKeys(moduleKeys);
+
   const upstash = getUpstashConfig();
   if (upstash && isCloudBackendHealthy('upstash', upstash)) {
-    const ok = await writeToUpstash(upstash, data);
-    if (ok) return true;
+    const res = await readModulesFromUpstash(upstash, requestedKeys);
+    if (res.ok && res.modules) {
+      const slices = await resolveAndNormalizeLoadedModules({
+        requestedKeys,
+        rawModules: res.modules,
+        readLegacyFn: () => readLegacyFromUpstash(upstash),
+        readAllModulesFn: () =>
+          requestedKeys.length === ALL_STORAGE_MODULES.length
+            ? Promise.resolve(res)
+            : readModulesFromUpstash(upstash, ALL_STORAGE_MODULES),
+        writeModulesFn: entries => writeModulesToUpstash(upstash, entries)
+      });
+      return assembleDbFromSlices(slices, requestedKeys);
+    }
   }
 
   const supabase = getSupabaseConfig();
   if (supabase && isCloudBackendHealthy('supabase', supabase)) {
-    const ok = await writeToSupabase(supabase, data);
-    if (ok) return true;
+    const res = await readModulesFromSupabase(supabase, requestedKeys);
+    if (res.ok && res.modules) {
+      const slices = await resolveAndNormalizeLoadedModules({
+        requestedKeys,
+        rawModules: res.modules,
+        readLegacyFn: () => readLegacyFromSupabase(supabase),
+        readAllModulesFn: () =>
+          requestedKeys.length === ALL_STORAGE_MODULES.length
+            ? Promise.resolve(res)
+            : readModulesFromSupabase(supabase, ALL_STORAGE_MODULES),
+        writeModulesFn: entries => writeModulesToSupabase(supabase, entries)
+      });
+      return assembleDbFromSlices(slices, requestedKeys);
+    }
   }
 
-  return writeToLocalDisk(data);
+  const localRes = readModulesFromLocalDisk(requestedKeys);
+  const slices = await resolveAndNormalizeLoadedModules({
+    requestedKeys,
+    rawModules: localRes.modules,
+    readLegacyFn: async () => {
+      const legacy = readLegacyFromLocalDisk();
+      return { ok: true, data: legacy.parsed };
+    },
+    readAllModulesFn: async () => {
+      if (requestedKeys.length === ALL_STORAGE_MODULES.length) {
+        return { ok: true, modules: localRes.modules };
+      }
+      return { ok: true, modules: readModulesFromLocalDisk(ALL_STORAGE_MODULES).modules };
+    },
+    writeModulesFn: async entries => {
+      writeModulesToLocalDisk(entries);
+      return true;
+    }
+  });
+  return assembleDbFromSlices(slices, requestedKeys);
+}
+
+export async function readDb() {
+  return await readDbModules(ALL_STORAGE_MODULES);
+}
+
+export async function writeDb(data, options = {}) {
+  if (!data || typeof data !== 'object') return false;
+
+  const loadedModules =
+    data[LOADED_MODULES_SYM] instanceof Set
+      ? Array.from(data[LOADED_MODULES_SYM])
+      : [...ALL_STORAGE_MODULES];
+  const snapshots = data[MODULE_SNAPSHOTS_SYM] instanceof Map ? data[MODULE_SNAPSHOTS_SYM] : null;
+
+  const explicitModules = Array.isArray(options?.modules) ? options.modules : null;
+  const candidateModules = explicitModules
+    ? explicitModules.filter(m => loadedModules.includes(m))
+    : loadedModules;
+
+  const dirtySlices = {};
+  const dirtyKeys = [];
+
+  for (const modKey of candidateModules) {
+    const slice = extractModuleSlice(data, modKey);
+    const serialized = JSON.stringify(slice);
+    if (options?.forceWrite || !snapshots || snapshots.get(modKey) !== serialized) {
+      dirtySlices[modKey] = slice;
+      dirtyKeys.push(modKey);
+    }
+  }
+
+  if (dirtyKeys.length === 0) {
+    return true;
+  }
+
+  const nowIso = new Date().toISOString();
+  // Only persist updated lastUpdated inside siops:settings if siops:settings itself changed
+  if (dirtySlices[STORAGE_MODULES.SETTINGS]) {
+    dirtySlices[STORAGE_MODULES.SETTINGS] = {
+      ...dirtySlices[STORAGE_MODULES.SETTINGS],
+      lastUpdated: nowIso
+    };
+  }
+  data.lastUpdated = nowIso;
+
+  const updateSnapshots = () => {
+    if (snapshots) {
+      for (const modKey of dirtyKeys) {
+        snapshots.set(modKey, JSON.stringify(dirtySlices[modKey]));
+      }
+    }
+    mirrorSlicesToLocalCache(dirtySlices);
+  };
+
+  const upstash = getUpstashConfig();
+  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+    const ok = await writeModulesToUpstash(upstash, dirtySlices);
+    if (ok) {
+      updateSnapshots();
+      return true;
+    }
+  }
+
+  const supabase = getSupabaseConfig();
+  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
+    const ok = await writeModulesToSupabase(supabase, dirtySlices);
+    if (ok) {
+      updateSnapshots();
+      return true;
+    }
+  }
+
+  const localOk = writeModulesToLocalDisk(dirtySlices);
+  if (localOk) {
+    updateSnapshots();
+  }
+  return localOk;
 }
 
 // =====================================================================
@@ -1199,6 +1803,7 @@ export function createBackupSnapshot(db, { type = 'MANUAL', label = '', actor = 
 }
 
 export function maybeRunScheduledBackup(db) {
+  if (!isAllModulesLoaded(db)) return false;
   const schedule = db.backupSchedule || { enabled: true, intervalHours: 24, lastBackupAt: '' };
   if (!schedule.enabled) return false;
   const intervalMs = Math.max(1, Number(schedule.intervalHours) || 24) * 60 * 60 * 1000;
@@ -2031,8 +2636,8 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
     };
   };
 
-  const updated = {
-    ...current,
+  const updated = current;
+  Object.assign(updated, {
     tasks: pickCollection(tasks, current.tasks),
     inventories: pickCollection(inventories, current.inventories),
     monthlyReports: pickCollection(monthlyReports, current.monthlyReports),
@@ -2062,9 +2667,8 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
       siteSettings && typeof siteSettings === 'object'
         ? { ...current.siteSettings, ...siteSettings, updatedAt: new Date().toISOString() }
         : current.siteSettings,
-    accessRules: mergedAccessRules,
-    lastUpdated: new Date().toISOString()
-  };
+    accessRules: mergedAccessRules
+  });
 
   appendAuditLog(updated, {
     actor,
@@ -2080,7 +2684,11 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
 }
 
 export async function deleteAccessUserFromDb(id, actor = 'ADMIN') {
-  const current = (await readDb()) || {};
+  const current = await readDbModules([
+    STORAGE_MODULES.USERS,
+    STORAGE_MODULES.NOTIFIKASI,
+    STORAGE_MODULES.AUDIT_LOGS
+  ]);
   const result = softDeleteRecord(current, {
     collection: 'accessUsers',
     id,

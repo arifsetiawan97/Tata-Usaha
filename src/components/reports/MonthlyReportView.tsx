@@ -58,7 +58,6 @@ import {
 } from 'lucide-react';
 import { SecretAiGeneratorModal } from '../common/SecretAiGeneratorModal';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
-import { createOfficialDocumentDocx, downloadDocxFile } from '../../utils/docxExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 
 interface MonthlyReportViewProps {
@@ -790,6 +789,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
   const handleDownloadDocx = async () => {
     try {
       showNotification('Sedang menyusun dokumen asli Microsoft Word (.docx)...');
+      const { createOfficialDocumentDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createOfficialDocumentDocx({
         reportType: 'monthly',
         reportData: reportState,

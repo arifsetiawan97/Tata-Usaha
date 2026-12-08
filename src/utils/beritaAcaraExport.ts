@@ -1,17 +1,20 @@
-import {
+import type {
   Document,
   Paragraph,
-  TextRun,
   Table,
   TableRow,
   TableCell,
-  WidthType,
-  AlignmentType,
-  BorderStyle,
-  ShadingType,
-  VerticalAlign,
-  ImageRun
+  AlignmentType as DocxAlignmentType
 } from 'docx';
+
+type DocxModule = typeof import('docx');
+let docxModuleCache: DocxModule | null = null;
+async function loadDocx(): Promise<DocxModule> {
+  if (!docxModuleCache) {
+    docxModuleCache = await import('docx');
+  }
+  return docxModuleCache;
+}
 import {
   BeritaAcaraSignatory,
   GeneratedBeritaAcaraContent,
@@ -38,39 +41,43 @@ import {
   sortSignatoriesByHierarchy
 } from './signatoryOrderHelper';
 
-type DocxAlignment = (typeof AlignmentType)[keyof typeof AlignmentType];
+type DocxAlignment = (typeof DocxAlignmentType)[keyof typeof DocxAlignmentType];
 
-const thinBorder = {
-  style: BorderStyle.SINGLE,
-  size: 4,
-  color: '334155'
-};
+function getBeritaAcaraBorders(BorderStyle: DocxModule['BorderStyle']) {
+  const thinBorder = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: '334155'
+  };
 
-const tableBordersAll = {
-  top: thinBorder,
-  bottom: thinBorder,
-  left: thinBorder,
-  right: thinBorder,
-  insideHorizontal: thinBorder,
-  insideVertical: thinBorder
-};
+  const tableBordersAll = {
+    top: thinBorder,
+    bottom: thinBorder,
+    left: thinBorder,
+    right: thinBorder,
+    insideHorizontal: thinBorder,
+    insideVertical: thinBorder
+  };
 
-const noBorder = {
-  style: BorderStyle.NONE,
-  size: 0,
-  color: 'auto'
-};
+  const noBorder = {
+    style: BorderStyle.NONE,
+    size: 0,
+    color: 'auto'
+  };
 
-const tableBordersNone = {
-  top: noBorder,
-  bottom: noBorder,
-  left: noBorder,
-  right: noBorder,
-  insideHorizontal: noBorder,
-  insideVertical: noBorder
-};
+  const tableBordersNone = {
+    top: noBorder,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+    insideHorizontal: noBorder,
+    insideVertical: noBorder
+  };
 
-function mapAlign(align?: 'left' | 'center' | 'right'): DocxAlignment {
+  return { tableBordersAll, tableBordersNone };
+}
+
+function mapAlign(AlignmentType: DocxModule['AlignmentType'], align?: 'left' | 'center' | 'right'): DocxAlignment {
   if (align === 'center') return AlignmentType.CENTER;
   if (align === 'right') return AlignmentType.RIGHT;
   return AlignmentType.LEFT;
@@ -104,6 +111,15 @@ async function renderDocxSignatoryColumnCells(
   colWidth: number,
   includeSignatureImg: boolean
 ): Promise<TableCell> {
+  const {
+    Paragraph,
+    AlignmentType,
+    TextRun,
+    ImageRun,
+    TableCell,
+    WidthType,
+    VerticalAlign
+  } = await loadDocx();
   const imgData =
     includeSignatureImg && signatory.signatureImage
       ? await imageSourceToPngBytes(signatory.signatureImage, undefined, { maxW: 150, maxH: 65 })
@@ -215,6 +231,20 @@ export async function createBeritaAcaraDocx(
   schoolConfig: SchoolConfig,
   options: { includeSignatureImages?: boolean } = {}
 ): Promise<Document> {
+  const {
+    Document,
+    Paragraph,
+    TextRun,
+    Table,
+    TableRow,
+    TableCell,
+    WidthType,
+    AlignmentType,
+    BorderStyle,
+    ShadingType,
+    VerticalAlign
+  } = await loadDocx();
+  const { tableBordersAll, tableBordersNone } = getBeritaAcaraBorders(BorderStyle);
   const { includeSignatureImages = false } = options;
   const children: (Paragraph | Table)[] = [];
 
@@ -451,7 +481,7 @@ export async function createBeritaAcaraDocx(
             margins: { top: 80, bottom: 80, left: 80, right: 80 },
             children: [
               new Paragraph({
-                alignment: mapAlign(col.align || 'center'),
+                alignment: mapAlign(AlignmentType, col.align || 'center'),
                 spacing: { line: 240, after: 20 },
                 children: [
                   new TextRun({
@@ -480,7 +510,7 @@ export async function createBeritaAcaraDocx(
               margins: { top: 65, bottom: 65, left: 80, right: 80 },
               children: [
                 new Paragraph({
-                  alignment: mapAlign(col.align || 'left'),
+                  alignment: mapAlign(AlignmentType, col.align || 'left'),
                   spacing: { line: 240, after: 20 },
                   children: [
                     new TextRun({
@@ -510,7 +540,7 @@ export async function createBeritaAcaraDocx(
               margins: { top: 75, bottom: 75, left: 80, right: 80 },
               children: [
                 new Paragraph({
-                  alignment: mapAlign(col.align || 'left'),
+                  alignment: mapAlign(AlignmentType, col.align || 'left'),
                   spacing: { line: 240, after: 20 },
                   children: [
                     new TextRun({

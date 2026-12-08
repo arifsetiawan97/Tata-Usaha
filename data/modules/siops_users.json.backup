@@ -1,0 +1,67 @@
+{
+  "accessUsers": [
+    {
+      "id": "usr-legacy-1795134200714-abukf",
+      "namaLengkap": "KHODIJAH, A.Ma.",
+      "username": "khodijah",
+      "role": "TU",
+      "passwordHash": "scrypt$4b98534022842f7149d33fdf32133763$c2c26057a791053bd4a85c759ff77fdf9ba68a6d28714783855b1387434830ba2b82dafb997276730e6e5883080e61c2aaa6934d036e5ea451abbd946741d609",
+      "passwordFingerprint": "4f43cf38ac5d3f8efb61cd7ec1022ddbb4ddbd3c027bfda51a1f38f7081db240",
+      "status": "APPROVED",
+      "createdAt": "2026-11-20T00:23:20.714Z",
+      "approvedAt": "2026-11-20T00:23:20.714Z",
+      "lastLoginAt": "2026-11-20T00:23:20.714Z",
+      "mustChangePassword": false,
+      "passwordUpdatedAt": "2026-11-20T00:23:20.714Z",
+      "passwordChangeHistory": [
+        {
+          "changedAt": "2026-11-20T00:23:20.714Z",
+          "source": "LEGACY_MIGRATION",
+          "maskedPreview": "••••••"
+        }
+      ]
+    },
+    {
+      "id": "usr-legacy-1794964826881-nlsu3",
+      "namaLengkap": "ARIF SETIAWAN, SE",
+      "username": "arif setiawan",
+      "role": "PERPUS",
+      "passwordHash": "scrypt$85900efd8693e4ec2c503609fc278646$5b792cb7130437d075444ba6833dc5b94edb5beafec783de88862da2c2d1ed086cf96ab131399d8be180ab2e3180549464d5167799f05a41d28b5e29f9d01e14",
+      "passwordFingerprint": "8738aeefe738af103e36641a39a6e7a456926e201a803e8206e9def280723e2e",
+      "status": "APPROVED",
+      "createdAt": "2026-11-18T01:20:26.877Z",
+      "approvedAt": "2026-11-18T01:20:26.877Z",
+      "lastLoginAt": "2026-11-18T01:20:26.877Z",
+      "mustChangePassword": false,
+      "passwordUpdatedAt": "2026-11-18T01:20:26.877Z",
+      "passwordChangeHistory": [
+        {
+          "changedAt": "2026-11-18T01:20:26.877Z",
+          "source": "LEGACY_MIGRATION",
+          "maskedPreview": "••••••"
+        }
+      ]
+    }
+  ],
+  "deletedAccessUserIds": [],
+  "accessRules": {
+    "requireAdminApproval": true,
+    "enforceUniquePassword": true,
+    "enforceSingleServicePerUser": true
+  },
+  "adminAccount": {
+    "id": "admin-root",
+    "username": "admin",
+    "email": "as2616390@gmail.com",
+    "namaLengkap": "Administrator Utama",
+    "role": "ADMIN",
+    "status": "ACTIVE",
+    "passwordHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
+    "isDefaultCredentials": true,
+    "createdAt": "2026-11-22T11:40:12.633Z",
+    "updatedAt": "2026-11-22T11:40:12.633Z",
+    "recoveryEmail": "as2616390@gmail.com"
+  },
+  "adminCredentialHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
+  "serverSecurityPepper": "ccf853d4bdae8bb062dc419bb09426faf84fd06d4e461171892b3e9135d7a627"
+}

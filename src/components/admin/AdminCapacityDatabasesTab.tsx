@@ -328,10 +328,10 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
               </span>
             </div>
             <p className="text-[11px] opacity-85">
-              Target Utama: <code className="font-mono">{storageBackendInfo.storageTarget}</code>
+              Target Modular: <code className="font-mono">{storageBackendInfo.storageTarget}</code>
               {storageBackendInfo.cloudFallbackReason
                 ? ` · Alasan fallback: ${storageBackendInfo.cloudFallbackReason}`
-                : ' · Migrasi non-destruktif aktif (data lama digabung otomatis tanpa menimpa struktur lama).'}
+                : ' · Penulisan terisolasi per modul & migrasi non-destruktif dari siops:app_state:v1 aktif.'}
             </p>
           </div>
         </div>

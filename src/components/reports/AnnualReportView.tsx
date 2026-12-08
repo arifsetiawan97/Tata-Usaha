@@ -44,7 +44,6 @@ import {
   FileCheck2
 } from 'lucide-react';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
-import { createOfficialDocumentDocx, downloadDocxFile } from '../../utils/docxExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 
 interface AnnualReportViewProps {
@@ -678,6 +677,7 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
   const handleDownloadDocx = async () => {
     try {
       showNotification('Sedang menyusun dokumen asli Microsoft Word (.docx)...');
+      const { createOfficialDocumentDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createOfficialDocumentDocx({
         reportType: 'annual',
         reportData: reportState,

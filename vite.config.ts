@@ -84,6 +84,11 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               {
+                name: 'vite-preload',
+                test: (id: string) => id.includes('preload-helper'),
+                priority: 40,
+              },
+              {
                 name: 'vendor-react',
                 test: /node_modules[\\/](react|react-dom|scheduler)/,
                 priority: 30,
@@ -99,13 +104,23 @@ export default defineConfig(() => {
                 priority: 28,
               },
               {
+                name: 'vendor-html2canvas',
+                test: /node_modules[\\/]html2canvas-pro/,
+                priority: 26,
+              },
+              {
                 name: 'vendor-html2pdf',
-                test: /node_modules[\\/](html2pdf\.js|html2canvas-pro|dompurify|canvg|fflate|rgbcolor|stackblur-canvas|svg-pathdata)/,
+                test: /node_modules[\\/](html2pdf\.js|dompurify|canvg|fflate|rgbcolor|stackblur-canvas|svg-pathdata)/,
                 priority: 25,
               },
               {
                 name: 'vendor-docx',
-                test: /node_modules[\\/](docx|jszip)/,
+                test: /node_modules[\\/]docx/,
+                priority: 26,
+              },
+              {
+                name: 'vendor-jszip',
+                test: /node_modules[\\/]jszip/,
                 priority: 25,
               },
               {

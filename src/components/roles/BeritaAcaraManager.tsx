@@ -13,11 +13,6 @@ import {
   SavedBeritaAcaraRecord
 } from '../../types';
 import {
-  downloadBeritaAcaraDocx,
-  downloadBeritaAcaraHtml,
-  downloadBeritaAcaraWord
-} from '../../utils/beritaAcaraExport';
-import {
   JABATAN_HIERARCHY_PRESETS,
   chunkSignatoriesIntoRows,
   extractOrderedSignatoriesFromContent,
@@ -25,7 +20,7 @@ import {
   prepareOrderedSignatoriesWithDate,
   sortSignatoriesByHierarchy
 } from '../../utils/signatoryOrderHelper';
-import { isOfficialStudioLetterRecord } from '../../utils/suratResmiExport';
+import { isOfficialStudioLetterRecord } from '../../utils/suratResmiHelper';
 import {
   Printer,
   Download,
@@ -352,6 +347,7 @@ export const BeritaAcaraManager: React.FC = () => {
   const handleDownloadDocx = async () => {
     setIsExportingDocx(true);
     try {
+      const { downloadBeritaAcaraDocx } = await import('../../utils/beritaAcaraExport');
       await downloadBeritaAcaraDocx(
         effectiveGeneratedDoc,
         schoolConfig,
@@ -367,7 +363,8 @@ export const BeritaAcaraManager: React.FC = () => {
     }
   };
 
-  const handleDownloadWord = () => {
+  const handleDownloadWord = async () => {
+    const { downloadBeritaAcaraWord } = await import('../../utils/beritaAcaraExport');
     downloadBeritaAcaraWord(
       effectiveGeneratedDoc,
       schoolConfig,
@@ -377,7 +374,8 @@ export const BeritaAcaraManager: React.FC = () => {
     showToast('Dokumen .doc berhasil diunduh.');
   };
 
-  const handleDownloadHtml = () => {
+  const handleDownloadHtml = async () => {
+    const { downloadBeritaAcaraHtml } = await import('../../utils/beritaAcaraExport');
     downloadBeritaAcaraHtml(
       effectiveGeneratedDoc,
       schoolConfig,

@@ -29,15 +29,6 @@ import { LibraryBookItem, LibraryBookCategory, LibraryProcurementSource } from '
 import { DDC_CATEGORIES } from '../../data/bookPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
 import { KopSurat } from '../common/KopSurat';
-import { 
-  downloadBookExcelTemplate, 
-  exportBooksToExcel, 
-  parseBookExcelFile 
-} from '../../utils/excelHelper';
-import { 
-  createLibraryBooksDocx, 
-  downloadDocxFile 
-} from '../../utils/docxExport';
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -856,13 +847,15 @@ export const LibraryBookManager: React.FC = () => {
   };
 
   // Download Native Microsoft Excel (.xlsx) Template with Formatted Columns & Guide
-  const handleDownloadExcelTemplate = () => {
-    downloadBookExcelTemplate();
+  const handleDownloadExcelTemplate = async () => {
+    const { downloadBookExcelTemplate } = await import('../../utils/excelHelper');
+    await downloadBookExcelTemplate();
   };
 
   // Export Current Books Catalog to Native Excel (.xlsx)
-  const handleExportAllBooksExcel = () => {
-    exportBooksToExcel(filteredBooks, `Katalog_Buku_Perpustakaan_${selectedMonth !== 'all' ? selectedMonth : 'Semua'}`);
+  const handleExportAllBooksExcel = async () => {
+    const { exportBooksToExcel } = await import('../../utils/excelHelper');
+    await exportBooksToExcel(filteredBooks, `Katalog_Buku_Perpustakaan_${selectedMonth !== 'all' ? selectedMonth : 'Semua'}`);
   };
 
   // Handle Excel (.xlsx, .xls, .csv) File Upload & Auto-Parsing
@@ -875,6 +868,7 @@ export const LibraryBookManager: React.FC = () => {
       setExcelFileName(file.name);
       setImportStatusNotice(`Membaca dan memetakan kolom dari ${file.name}...`);
       
+      const { parseBookExcelFile } = await import('../../utils/excelHelper');
       const parsed = await parseBookExcelFile(file, importDate, libraryBooks.length);
       if (parsed.length > 0) {
         setParsedExcelBooks(parsed);
@@ -1288,6 +1282,7 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
           ? `421.2/BA-BUKU/${selectedMonth !== 'all' ? selectedMonth.replace('-', '/') : new Date().getFullYear()}/PERPUS`
           : `421.2/INV-BUKU/${new Date().getFullYear()}/PERPUS`;
 
+      const { createLibraryBooksDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createLibraryBooksDocx({
         schoolConfig,
         books: printBooks,

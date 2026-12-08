@@ -1,18 +1,20 @@
-import {
+import type {
   Document,
-  Packer,
   Paragraph,
-  TextRun,
   Table,
   TableRow,
   TableCell,
-  WidthType,
-  AlignmentType,
-  BorderStyle,
-  ShadingType,
-  VerticalAlign,
-  ImageRun
+  AlignmentType as DocxAlignmentType
 } from 'docx';
+
+type DocxModule = typeof import('docx');
+let docxModuleCache: DocxModule | null = null;
+async function loadDocx(): Promise<DocxModule> {
+  if (!docxModuleCache) {
+    docxModuleCache = await import('docx');
+  }
+  return docxModuleCache;
+}
 import {
   SchoolConfig,
   MonthlyReport,
@@ -87,35 +89,39 @@ const COMPACT_PARAGRAPH_SPACING = {
   after: 60
 };
 
-const thinBorder = {
-  style: BorderStyle.SINGLE,
-  size: 4,
-  color: '334155'
-};
+function getDocxBorders(BorderStyle: DocxModule['BorderStyle']) {
+  const thinBorder = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: '334155'
+  };
 
-const tableBordersAll = {
-  top: thinBorder,
-  bottom: thinBorder,
-  left: thinBorder,
-  right: thinBorder,
-  insideHorizontal: thinBorder,
-  insideVertical: thinBorder
-};
+  const tableBordersAll = {
+    top: thinBorder,
+    bottom: thinBorder,
+    left: thinBorder,
+    right: thinBorder,
+    insideHorizontal: thinBorder,
+    insideVertical: thinBorder
+  };
 
-const noBorder = {
-  style: BorderStyle.NONE,
-  size: 0,
-  color: 'auto'
-};
+  const noBorder = {
+    style: BorderStyle.NONE,
+    size: 0,
+    color: 'auto'
+  };
 
-const tableBordersNone = {
-  top: noBorder,
-  bottom: noBorder,
-  left: noBorder,
-  right: noBorder,
-  insideHorizontal: noBorder,
-  insideVertical: noBorder
-};
+  const tableBordersNone = {
+    top: noBorder,
+    bottom: noBorder,
+    left: noBorder,
+    right: noBorder,
+    insideHorizontal: noBorder,
+    insideVertical: noBorder
+  };
+
+  return { thinBorder, tableBordersAll, noBorder, tableBordersNone };
+}
 
 export interface OfficialDocxParams {
   reportType: 'monthly' | 'annual';
@@ -161,7 +167,7 @@ export interface InventoryKirDocxParams {
   manualDate?: string;
 }
 
-type DocxAlignment = (typeof AlignmentType)[keyof typeof AlignmentType];
+type DocxAlignment = (typeof DocxAlignmentType)[keyof typeof DocxAlignmentType];
 
 /**
  * Default SVG logos matching KopSurat.tsx for crisp fallback in .docx
@@ -256,6 +262,7 @@ export async function imageSourceToPngBytes(
  * Download a generated docx document as a native .docx file in the browser
  */
 export async function downloadDocxFile(doc: Document, filename: string): Promise<void> {
+  const { Packer } = await loadDocx();
   const blob = await Packer.toBlob(doc);
   const cleanFilename = filename.endsWith('.docx') ? filename : `${filename}.docx`;
   const url = URL.createObjectURL(blob);
@@ -273,6 +280,19 @@ export async function downloadDocxFile(doc: Document, filename: string): Promise
  * [Logo Kiri | Teks Instansi Sekolah | Logo Kanan] + Double Bottom Border
  */
 export async function createKopSuratTable(config: SchoolConfig): Promise<Table> {
+  const {
+    Paragraph,
+    TextRun,
+    Table,
+    TableRow,
+    TableCell,
+    WidthType,
+    AlignmentType,
+    BorderStyle,
+    VerticalAlign,
+    ImageRun
+  } = await loadDocx();
+  const { noBorder } = getDocxBorders(BorderStyle);
   const leftSrc = config.logoKopKiri || config.logoKabupatenUrl;
   const rightSrc = config.logoKopKanan || config.logoSekolahUrl;
 
@@ -454,6 +474,7 @@ export async function createKopSuratTable(config: SchoolConfig): Promise<Table> 
  * Helper: Sub-judul / Section Heading (14 pt Bold, underline border bottom)
  */
 function createSectionHeader(title: string): Paragraph {
+  const { Paragraph, BorderStyle, TextRun } = docxModuleCache!;
   return new Paragraph({
     spacing: { before: 160, after: 120, line: 276 },
     border: {
@@ -485,6 +506,7 @@ function createBodyParagraph(
     indentFirstLine?: number;
   } = {}
 ): Paragraph {
+  const { AlignmentType, Paragraph, TextRun } = docxModuleCache!;
   const { align = AlignmentType.LEFT, bold = false, italics = false, size = 24, indentFirstLine } = options;
   return new Paragraph({
     alignment: align,
@@ -502,7 +524,9 @@ function createBodyParagraph(
   });
 }
 
-function createHeaderCell(text: string, widthDxa: number, align: DocxAlignment = AlignmentType.CENTER): TableCell {
+function createHeaderCell(text: string, widthDxa: number, align?: DocxAlignment): TableCell {
+  const { AlignmentType, TableCell, WidthType, VerticalAlign, ShadingType, Paragraph, TextRun } = docxModuleCache!;
+  const resolvedAlign = align ?? AlignmentType.CENTER;
   return new TableCell({
     width: { size: widthDxa, type: WidthType.DXA },
     verticalAlign: VerticalAlign.CENTER,
@@ -510,7 +534,7 @@ function createHeaderCell(text: string, widthDxa: number, align: DocxAlignment =
     margins: { top: 90, bottom: 90, left: 80, right: 80 },
     children: [
       new Paragraph({
-        alignment: align,
+        alignment: resolvedAlign,
         spacing: COMPACT_PARAGRAPH_SPACING,
         children: [
           new TextRun({
@@ -539,6 +563,7 @@ function createBodyCell(
     subtext?: string;
   } = {}
 ): TableCell {
+  const { AlignmentType, Paragraph, TextRun, TableCell, WidthType, VerticalAlign, ShadingType } = docxModuleCache!;
   const {
     align = AlignmentType.LEFT,
     bold = false,
@@ -606,6 +631,19 @@ async function createOfficialSignatureBlockDocx(params: {
   docDate: string;
   forceTwoCol?: boolean;
 }): Promise<Table> {
+  const {
+    Paragraph,
+    AlignmentType,
+    ImageRun,
+    TableCell,
+    WidthType,
+    VerticalAlign,
+    TextRun,
+    Table,
+    TableRow,
+    BorderStyle
+  } = await loadDocx();
+  const { tableBordersNone } = getDocxBorders(BorderStyle);
   const { schoolConfig, role, operatorTitle, docDate, forceTwoCol = false } = params;
 
   type DocxSigLayout = '2_col' | '2_col_wakasek' | '3_col_wakasek' | '3_col' | '4_col_hierarchy';
@@ -889,6 +927,7 @@ async function createOfficialSignatureBlockDocx(params: {
 }
 
 function buildStandardDocxDocument(docChildren: (Paragraph | Table)[]): Document {
+  const { Document } = docxModuleCache!;
   return new Document({
     sections: [
       {
@@ -916,6 +955,18 @@ function buildStandardDocxDocument(docChildren: (Paragraph | Table)[]): Document
  * 1. GENERATOR RESMI DOCX UNTUK LAPOR BULANAN & LAPOR TAHUNAN (RENDER 1:1 AKURAT DENGAN ANTAMUKA WEB)
  */
 export async function createOfficialDocumentDocx(params: OfficialDocxParams): Promise<Document> {
+  const {
+    Paragraph,
+    AlignmentType,
+    TextRun,
+    Table,
+    WidthType,
+    TableRow,
+    TableCell,
+    ShadingType,
+    BorderStyle
+  } = await loadDocx();
+  const { tableBordersAll } = getDocxBorders(BorderStyle);
   const {
     reportType,
     reportData,
@@ -2135,6 +2186,16 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
  */
 export async function createLibraryMemberReportDocx(params: LibraryMemberDocxParams): Promise<Document> {
   const {
+    Paragraph,
+    AlignmentType,
+    TextRun,
+    Table,
+    WidthType,
+    TableRow,
+    BorderStyle
+  } = await loadDocx();
+  const { tableBordersAll } = getDocxBorders(BorderStyle);
+  const {
     schoolConfig,
     libraryMembers,
     memberStats,
@@ -2461,6 +2522,16 @@ export async function createLibraryMemberReportDocx(params: LibraryMemberDocxPar
  */
 export async function createLibraryBooksDocx(params: LibraryBooksDocxParams): Promise<Document> {
   const {
+    Paragraph,
+    AlignmentType,
+    TextRun,
+    Table,
+    WidthType,
+    TableRow,
+    BorderStyle
+  } = await loadDocx();
+  const { tableBordersAll } = getDocxBorders(BorderStyle);
+  const {
     schoolConfig,
     books,
     docTitle = 'KATALOG LENGKAP BUKU INVENTARIS PERPUSTAKAAN SEKOLAH',
@@ -2644,6 +2715,16 @@ export async function createLibraryBooksDocx(params: LibraryBooksDocxParams): Pr
  * 4. GENERATOR RESMI DOCX UNTUK BUKU INDUK INVENTARIS SARPRAS KERJA (KIR) — SERAGAM UNTUK SEMUA 5 LAYANAN
  */
 export async function createInventoryKirDocx(params: InventoryKirDocxParams): Promise<Document> {
+  const {
+    Paragraph,
+    AlignmentType,
+    TextRun,
+    Table,
+    WidthType,
+    TableRow,
+    BorderStyle
+  } = await loadDocx();
+  const { tableBordersAll } = getDocxBorders(BorderStyle);
   const { schoolConfig, role, roleTitle, inventories, manualDate } = params;
   const roleInventories = inventories.filter(i => i.role && i.role.trim().toUpperCase() === role.trim().toUpperCase());
 

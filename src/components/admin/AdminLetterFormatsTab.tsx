@@ -17,9 +17,8 @@ import { AdminLetterFormatTemplate, AdminLetterLayoutMode } from '../../types';
 import { storageService } from '../../services/storageService';
 import {
   DEFAULT_ADMIN_LETTER_TEMPLATES,
-  downloadStarterTemplateDocx,
   resolveEffectiveLetterTemplates
-} from '../../utils/suratResmiExport';
+} from '../../utils/suratResmiHelper';
 
 interface AdminLetterFormatsTabProps {
   onNotice: (ok: boolean, text: string) => void;
@@ -682,7 +681,10 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => downloadStarterTemplateDocx(effectiveSchoolConfig)}
+                  onClick={async () => {
+                    const { downloadStarterTemplateDocx } = await import('../../utils/suratResmiExport');
+                    await downloadStarterTemplateDocx(effectiveSchoolConfig);
+                  }}
                   className="text-[10.5px] text-sky-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />

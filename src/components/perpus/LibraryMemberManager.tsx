@@ -28,18 +28,9 @@ import { formatOfficialNameWithDegree, formatOfficialNipOrPppk, isMemberJoinedIn
 import { computeLibraryMemberRecap, computeMonthlyMemberAdditions } from '../../utils/libraryStatsHelper';
 import { KopSurat } from '../common/KopSurat';
 import { 
-  downloadMemberExcelTemplate, 
-  exportMembersToExcel, 
-  parseMemberExcelFile 
-} from '../../utils/excelHelper';
-import { 
   generateLibraryMemberReportWord, 
   downloadWordBlob 
 } from '../../utils/wordExport';
-import { 
-  createLibraryMemberReportDocx, 
-  downloadDocxFile 
-} from '../../utils/docxExport';
 
 export const LibraryMemberManager: React.FC = () => {
   const { 
@@ -390,13 +381,15 @@ export const LibraryMemberManager: React.FC = () => {
   };
 
   // Download Native Microsoft Excel (.xlsx) Template with Columns & Guide
-  const handleDownloadExcelTemplate = () => {
-    downloadMemberExcelTemplate();
+  const handleDownloadExcelTemplate = async () => {
+    const { downloadMemberExcelTemplate } = await import('../../utils/excelHelper');
+    await downloadMemberExcelTemplate();
   };
 
   // Export Current Library Members to Native Excel (.xlsx)
-  const handleExportExcel = () => {
-    exportMembersToExcel(filteredMembers);
+  const handleExportExcel = async () => {
+    const { exportMembersToExcel } = await import('../../utils/excelHelper');
+    await exportMembersToExcel(filteredMembers);
   };
 
   // Download CSV Template
@@ -432,6 +425,7 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
       setExcelFileName(file.name);
       setImportStatusMsg(`Membaca dan memetakan kolom dari ${file.name}...`);
 
+      const { parseMemberExcelFile } = await import('../../utils/excelHelper');
       const parsed = await parseMemberExcelFile(file, libraryMembers.length);
       if (parsed.length > 0) {
         setParsedExcelMembers(parsed);
@@ -1044,6 +1038,7 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
   // Fungsi Unduh Dokumen Word (.docx) Asli Berstandar Resmi Dinas (Top 3cm, Left 4cm, Bottom 3cm, Right 3cm)
   const handleDownloadMemberReportDocx = async () => {
     try {
+      const { createLibraryMemberReportDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createLibraryMemberReportDocx({
         schoolConfig,
         libraryMembers,

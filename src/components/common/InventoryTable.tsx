@@ -4,14 +4,8 @@ import { InventoryItem, RoleType } from '../../types';
 import { exportInventoryToCsv, parseInventoryCsv } from '../../data/taskPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
 import { generateInventoryKirWord, downloadWordBlob } from '../../utils/wordExport';
-import { createInventoryKirDocx, downloadDocxFile } from '../../utils/docxExport';
 import { generateInventoryKirHtml } from '../../utils/htmlExport';
 import { KopSurat } from './KopSurat';
-import { 
-  downloadInventoryExcelTemplate, 
-  exportInventoriesToExcel, 
-  parseInventoryExcelFile 
-} from '../../utils/excelHelper';
 import { 
   Plus, 
   Edit2, 
@@ -208,12 +202,14 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
     setIsModalOpen(false);
   };
 
-  const handleDownloadExcelTemplate = () => {
-    downloadInventoryExcelTemplate(effectiveRole);
+  const handleDownloadExcelTemplate = async () => {
+    const { downloadInventoryExcelTemplate } = await import('../../utils/excelHelper');
+    await downloadInventoryExcelTemplate(effectiveRole);
   };
 
-  const handleExportExcel = () => {
-    exportInventoriesToExcel(roleInventories, roleTitle);
+  const handleExportExcel = async () => {
+    const { exportInventoriesToExcel } = await import('../../utils/excelHelper');
+    await exportInventoriesToExcel(roleInventories, roleTitle);
   };
 
   const handleDownloadTemplateCsv = () => {
@@ -236,6 +232,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
       setExcelFileName(file.name);
       setImportStatus(`Membaca berkas ${file.name}...`);
 
+      const { parseInventoryExcelFile } = await import('../../utils/excelHelper');
       const parsed = await parseInventoryExcelFile(file, effectiveRole);
       if (parsed.length > 0) {
         setParsedExcelItems(parsed);
@@ -304,6 +301,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
 
   const handleDownloadKirDocx = async () => {
     try {
+      const { createInventoryKirDocx, downloadDocxFile } = await import('../../utils/docxExport');
       const doc = await createInventoryKirDocx({
         schoolConfig,
         role: effectiveRole,

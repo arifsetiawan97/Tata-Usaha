@@ -47,7 +47,7 @@ import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
 import { LogoKabupatenDefault } from './KopSurat';
 import { formatApiErrorMessage } from '../../services/storageService';
 import { ServiceBackgroundModal } from './BackgroundCustomizer';
-import { isOfficialStudioLetterRecord } from '../../utils/suratResmiExport';
+import { isOfficialStudioLetterRecord } from '../../utils/suratResmiHelper';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const SchoolConfigModal = lazy(() =>
