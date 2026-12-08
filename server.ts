@@ -19,7 +19,8 @@ import {
   handleStaffSelfSave,
   handleStaffSubmission,
   parseJsonBody,
-  requireAdminOrReject
+  requireAdminOrReject,
+  requireStaffOrAdminOrReject
 } from './src/server/adminApiHandlers.mjs';
 import { sanitizeAndInspectPayload } from './src/server/dbValidator.mjs';
 import {
@@ -236,6 +237,14 @@ app.all('/api/index', async (req, res) => {
 // ========================================================
 // GEMINI AI ROUTES
 // ========================================================
+// Lindungi seluruh endpoint AI agar hanya bisa diakses oleh Staff/Admin yang sudah login
+app.use('/api/gemini', async (req, res, next) => {
+  const db = await readDb();
+  const authCtx = await requireStaffOrAdminOrReject(req, res, db, 'gemini');
+  if (!authCtx) return;
+  next();
+});
+
 app.post('/api/gemini/analyze-monthly', async (req, res) => {
   res.json(await handleAnalyzeMonthly(req.body));
 });
