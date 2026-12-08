@@ -1150,7 +1150,9 @@
         "signatureType": "script",
         "signatureData": "HendraPrasetya"
       }
-    }
+    },
+    "userLetterheads": {},
+    "userSignatures": {}
   },
   "archives": [
     {
@@ -1909,7 +1911,11 @@
     "siswaLaki": 142,
     "siswaPerempuan": 158,
     "guruPendidik": 24,
+    "guruLaki": 0,
+    "guruPerempuan": 0,
     "staffTendik": 8,
+    "staffLaki": 0,
+    "staffPerempuan": 0,
     "lastUpdated": "2026-10-25"
   },
   "accessUsers": [
@@ -2096,6 +2102,19 @@
       "fields": [],
       "createdAt": "2026-11-21T15:54:06.803Z",
       "updatedAt": "2026-11-21T15:54:06.803Z"
+    },
+    {
+      "code": "tuAdminRecords",
+      "name": "Pembukuan & Administrasi TU",
+      "module": "Layanan Tata Usaha (TU)",
+      "description": "Pembukuan Surat Masuk & Keluar, Administrasi Guru (Sertifikasi), Mutasi Siswa (Masuk/Keluar), dan Pencatatan PPDB.",
+      "capacityLimitBytes": 1048576,
+      "maxRecords": 5000,
+      "isBuiltin": true,
+      "status": "ACTIVE",
+      "fields": [],
+      "createdAt": "2026-12-08T01:49:18.287Z",
+      "updatedAt": "2026-12-08T01:49:18.287Z"
     }
   ],
   "databaseQuotaBytes": 5242880,
@@ -2103,7 +2122,8 @@
     "welcomeHeadline": "SELAMAT DATANG OPERATOR LAYANAN OPERASIONAL",
     "welcomeSubheadline": "Masuk ke layanan sesuai bidang tugas Anda, pantau status akun, dan kirim laporan operasional terpusat satu pintu.",
     "updatedAt": "2026-11-21T15:54:06.803Z",
-    "updatedBy": "Sistem"
+    "updatedBy": "Sistem",
+    "officialLetterTemplates": []
   },
   "softDeletedItems": [],
   "backups": [
@@ -4535,15 +4555,18 @@
   "adminAccount": {
     "id": "admin-root",
     "username": "admin",
-    "email": "admin@sekolah.local",
+    "email": "as2616390@gmail.com",
     "namaLengkap": "Administrator Utama",
     "role": "ADMIN",
     "status": "ACTIVE",
     "passwordHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
     "isDefaultCredentials": true,
     "createdAt": "2026-11-22T11:40:12.633Z",
-    "updatedAt": "2026-11-22T11:40:12.633Z"
+    "updatedAt": "2026-11-22T11:40:12.633Z",
+    "recoveryEmail": "as2616390@gmail.com"
   },
   "userServiceBackgrounds": {},
-  "userHiddenRecords": {}
+  "userHiddenRecords": {},
+  "tuAdminRecords": [],
+  "schemaVersion": 2
 }
