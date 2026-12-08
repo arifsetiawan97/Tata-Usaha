@@ -2702,10 +2702,10 @@ export async function deleteAccessUserFromDb(id, actor = 'ADMIN') {
     : { ok: false, status: 500, error: 'Gagal menyimpan penghapusan sementara pengguna.' };
 }
 
-export function verifyUserCredentials(user, plainPassword) {
+export async function verifyUserCredentials(user, plainPassword) {
   if (!user || !plainPassword) return false;
   if (user.passwordHash) {
-    return verifySecret(plainPassword, user.passwordHash);
+    return await verifySecret(plainPassword, user.passwordHash);
   }
   if (typeof user.password === 'string') {
     return user.password === plainPassword;
