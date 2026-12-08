@@ -519,7 +519,8 @@ export async function handleAuthAction(action, req, res) {
     'request-reset': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
     'admin-reset-request': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
     'admin-reset-confirm': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
-    'change-password': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]
+    'change-password': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    logout: [],
   };
   const db = await readDbModules(authModulesMap[action] || [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
 
@@ -1046,7 +1047,10 @@ for (const u of db.accessUsers || []) {
       message: `Sandi baru untuk "@${updatedUser.username}" berhasil disimpan dan tercatat di Admin.`
     });
   }
-
+  if (action === 'logout' && req.method === 'POST') {
+    clearSessionCookie(res);
+    return res.status(200).json({ ok: true, message: 'Berhasil keluar dari sesi.' });
+  }
   return res.status(404).json({ error: `Endpoint auth tidak ditemukan: ${action}` });
 }
 
