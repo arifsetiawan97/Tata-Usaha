@@ -309,7 +309,7 @@ async function handleAdminResetConfirm(req, res, db) {
 
   const submittedEmailFp = computePasswordFingerprint(cleanEmail, db.serverSecurityPepper);
   const emailMatches = timingSafeEqualStr(submittedEmailFp, String(resetChallenge.emailFingerprint || ''));
-  const codeMatches = verifySecret(cleanCode, String(resetChallenge.codeHash || ''));
+  const codeMatches = await verifySecret(cleanCode, String(resetChallenge.codeHash || ''));
 
   if (!emailMatches || !codeMatches) {
     const nextAttempts = Number(resetChallenge.attempts || 0) + 1;
@@ -684,7 +684,7 @@ export async function handleAuthAction(action, req, res) {
         const envPass = getAdminPasscodeEnv();
         const adminPassOk = envPass
           ? timingSafeEqualStr(cleanPassword, envPass)
-          : verifySecret(cleanPassword, adminAcc.passwordHash || db.adminCredentialHash);
+          : await verifySecret(cleanPassword, adminAcc.passwordHash || db.adminCredentialHash);
         if (!adminPassOk) {
           appendAuditLog(db, {
             actor: cleanUsername,
@@ -2039,9 +2039,9 @@ export async function handleAdminRoute(segments, req, res) {
     if (envPass) {
       verified = timingSafeEqualStr(password, envPass);
     } else if (adminAcc?.passwordHash) {
-      verified = verifySecret(password, adminAcc.passwordHash);
+      verified = await verifySecret(password, adminAcc.passwordHash);
     } else if (db.adminCredentialHash) {
-      verified = verifySecret(password, db.adminCredentialHash);
+      verified = await verifySecret(password, db.adminCredentialHash);
     }
 
     if (!verified) {
@@ -2180,7 +2180,7 @@ export async function handleAdminRoute(segments, req, res) {
       }
       const currentValid = envPass
         ? timingSafeEqualStr(currentPassword, envPass)
-        : verifySecret(currentPassword, adminAcc?.passwordHash || db.adminCredentialHash);
+        : await verifySecret(currentPassword, adminAcc?.passwordHash || db.adminCredentialHash);
       if (!currentValid) {
         return res.status(401).json({ ok: false, error: 'Sandi Admin saat ini tidak sesuai.' });
       }
