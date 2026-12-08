@@ -1,7 +1,11 @@
 import crypto from 'crypto';
+import { promisify } from 'util';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 const EPHEMERAL_FALLBACK_KEY = '__siopsEphemeralSessionSecret';
-const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12 hours (refreshed automatically for 24h uptime)
+const TOKEN_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+export const REFRESH_COOKIE_NAME = 'siops_rt';
 
 export function getSessionSecret(persistentPepper = '') {
   const fromEnv = (process.env.SESSION_SECRET || '').trim();
@@ -12,6 +16,11 @@ export function getSessionSecret(persistentPepper = '') {
   if (cleanPepper && cleanPepper.length >= 16) {
     return crypto.createHash('sha256').update(`siops-session-v1:${cleanPepper}`).digest('hex');
   }
+
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
+    console.warn('[SECURITY WARNING] SESSION_SECRET tidak disetel di Environment Variables! Sesi akan ter-reset saat Serverless cold start.');
+  }
+
   if (!globalThis[EPHEMERAL_FALLBACK_KEY]) {
     globalThis[EPHEMERAL_FALLBACK_KEY] = crypto.randomBytes(32).toString('hex');
   }
@@ -30,23 +39,23 @@ export function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function hashSecret(plain) {
+export async function hashSecret(plain) {
   if (typeof plain !== 'string' || !plain) {
     throw new Error('Secret tidak boleh kosong.');
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return `scrypt$${salt}$${derived}`;
+  const derived = await scryptAsync(plain, salt, 64);
+  return `scrypt$${salt}$${derived.toString('hex')}`;
 }
 
-export function verifySecret(plain, storedHash) {
+export async function verifySecret(plain, storedHash) {
   if (typeof plain !== 'string' || typeof storedHash !== 'string') return false;
   const parts = storedHash.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const [, salt, expectedHex] = parts;
   if (!salt || !expectedHex) return false;
   try {
-    const derived = crypto.scryptSync(plain, salt, 64);
+    const derived = await scryptAsync(plain, salt, 64);
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
@@ -125,6 +134,39 @@ export function extractBearerToken(req) {
   return match ? match[1].trim() : null;
 }
 
+export function setSessionCookie(res, token, maxAgeSeconds = TOKEN_TTL_SECONDS) {
+  if (!res || typeof res.setHeader !== 'function') return;
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const cookieParts = [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
+  ];
+  if (isProd) {
+    cookieParts.push('Secure');
+  }
+  res.setHeader('Set-Cookie', cookieParts.join('; '));
+}
+
+export function clearSessionCookie(res) {
+  setSessionCookie(res, '', 0);
+}
+
+export function extractSessionCookie(req) {
+  const rawCookie = req?.headers?.cookie;
+  if (!rawCookie || typeof rawCookie !== 'string') return null;
+  const cookies = rawCookie.split(';');
+  for (const item of cookies) {
+    const [key, ...valParts] = item.trim().split('=');
+    if (key === REFRESH_COOKIE_NAME) {
+      return decodeURIComponent(valParts.join('='));
+    }
+  }
+  return null;
+}
+
 export function isAllowedCorsOrigin(origin, req) {
   if (!origin || typeof origin !== 'string') return false;
   try {
@@ -169,6 +211,7 @@ export function applySecurityHeaders(req, res) {
   const origin = req?.headers?.origin;
   if (origin && isAllowedCorsOrigin(origin, req)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -183,6 +226,15 @@ const loginAttemptsMap = new Map();
 
 export function checkLoginRateLimit(key, maxAttempts = 10, windowMs = 5 * 60 * 1000) {
   const now = Date.now();
+
+  if (loginAttemptsMap.size > 500) {
+    for (const [k, v] of loginAttemptsMap.entries()) {
+      if (now - v.firstAttemptAt > windowMs) {
+        loginAttemptsMap.delete(k);
+      }
+    }
+  }
+
   const safeKey = String(key || 'global').slice(0, 120);
   const record = loginAttemptsMap.get(safeKey);
   if (!record || now - record.firstAttemptAt > windowMs) {
@@ -231,10 +283,3 @@ export function sanitizeAccessUserForClient(user, options = {}) {
     resetIssuedAt: user.resetIssuedAt,
     mustChangePassword: Boolean(user.mustChangePassword),
     passwordUpdatedAt: user.passwordUpdatedAt,
-    hasPassword: Boolean(user.passwordHash || user.password),
-    ...(isAdmin || includeTempResetCode
-      ? { tempResetCode: user.resetRequestStatus === 'RESET_ISSUED' ? user.tempResetCode : undefined }
-      : {}),
-    passwordChangeHistory: cleanHistory
-  };
-}
