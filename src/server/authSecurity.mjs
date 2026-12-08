@@ -283,3 +283,12 @@ export function sanitizeAccessUserForClient(user, options = {}) {
     resetIssuedAt: user.resetIssuedAt,
     mustChangePassword: Boolean(user.mustChangePassword),
     passwordUpdatedAt: user.passwordUpdatedAt,
+    passwordChangeCount: Array.isArray(user.passwordChangeHistory)
+      ? user.passwordChangeHistory.length
+      : Number(user.passwordChangeCount || 0),
+    passwordChangeHistory: isAdmin ? cleanHistory : [],
+    ...(includeTempResetCode && user.tempResetCode
+      ? { tempResetCode: user.tempResetCode }
+      : {}),
+  };
+}
