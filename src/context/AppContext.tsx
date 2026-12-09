@@ -552,6 +552,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   adminAuthStatusRef.current = adminAuthStatus;
   const hasHydratedFromServerRef = useRef(false);
   const isFetchingRef = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const recentlyDeletedIdsRef = useRef<Record<string, Map<string, number>>>({});
+
+  const markRecentlyDeleted = useCallback((collection: string, ids: string[]) => {
+    const clean = (ids || []).map(x => String(x || '').trim()).filter(Boolean);
+    if (clean.length === 0) return;
+    if (!recentlyDeletedIdsRef.current[collection]) {
+      recentlyDeletedIdsRef.current[collection] = new Map<string, number>();
+    }
+    const expiresAt = Date.now() + 25000;
+    clean.forEach(id => {
+      recentlyDeletedIdsRef.current[collection].set(id, expiresAt);
+    });
+  }, []);
+
+  const unmarkRecentlyDeleted = useCallback((collection: string, ids: string[]) => {
+    const map = recentlyDeletedIdsRef.current[collection];
+    if (!map) return;
+    (ids || []).forEach(id => map.delete(String(id || '').trim()));
+  }, []);
+
+  const filterRecentlyDeleted = useCallback(<T extends { id?: string }>(collection: string, items: T[]): T[] => {
+    const map = recentlyDeletedIdsRef.current[collection];
+    if (!map || map.size === 0) return items;
+    const now = Date.now();
+    const presentIds = new Set<string>();
+    for (const item of items) {
+      if (item && typeof item.id === 'string') {
+        presentIds.add(item.id);
+      }
+    }
+    for (const [id, exp] of map.entries()) {
+      if (exp <= now || !presentIds.has(id)) {
+        map.delete(id);
+      }
+    }
+    if (map.size === 0) return items;
+    return items.filter(item => !(item && typeof item.id === 'string' && map.has(item.id)));
+  }, []);
 
   const effectiveSchoolConfig = useMemo<SchoolConfig>(
     () => getEffectiveSchoolConfigForUser(schoolConfig, currentUser, currentRole),
@@ -609,13 +648,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Operational collections hydrated on STAFF / ADMIN view
     if (!serverData.publicOnly) {
-      if (Array.isArray(serverData.tasks)) setTasks(serverData.tasks);
-      if (Array.isArray(serverData.inventories)) setInventories(serverData.inventories);
-      if (Array.isArray(serverData.monthlyReports)) setMonthlyReports(serverData.monthlyReports);
-      if (Array.isArray(serverData.annualReports)) setAnnualReports(serverData.annualReports);
-      if (Array.isArray(serverData.archives)) setArchives(serverData.archives);
-      if (Array.isArray(serverData.beritaAcaraHistory)) setBeritaAcaraHistory(serverData.beritaAcaraHistory);
-      if (Array.isArray(serverData.tuAdminRecords)) setTuAdminRecords(serverData.tuAdminRecords);
+      if (Array.isArray(serverData.tasks)) setTasks(filterRecentlyDeleted('tasks', serverData.tasks));
+      if (Array.isArray(serverData.inventories)) setInventories(filterRecentlyDeleted('inventories', serverData.inventories));
+      if (Array.isArray(serverData.monthlyReports)) setMonthlyReports(filterRecentlyDeleted('monthlyReports', serverData.monthlyReports));
+      if (Array.isArray(serverData.annualReports)) setAnnualReports(filterRecentlyDeleted('annualReports', serverData.annualReports));
+      if (Array.isArray(serverData.archives)) setArchives(filterRecentlyDeleted('archives', serverData.archives));
+      if (Array.isArray(serverData.beritaAcaraHistory)) setBeritaAcaraHistory(filterRecentlyDeleted('beritaAcaraHistory', serverData.beritaAcaraHistory));
+      if (Array.isArray(serverData.tuAdminRecords)) setTuAdminRecords(filterRecentlyDeleted('tuAdminRecords', serverData.tuAdminRecords));
     if (serverData.tupoksiDefinitions) {
       const baseTupoksi: any = {
         ...OFFICIAL_TUPOKSI_DEFINITIONS,
@@ -631,9 +670,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setTupoksiDefinitions(baseTupoksi);
     }
-    if (Array.isArray(serverData.customCategories)) setCustomCategories(serverData.customCategories);
-    if (Array.isArray(serverData.libraryBooks)) setLibraryBooks(serverData.libraryBooks);
-    if (Array.isArray(serverData.libraryMembers)) setLibraryMembers(serverData.libraryMembers);
+    if (Array.isArray(serverData.customCategories)) setCustomCategories(filterRecentlyDeleted('customCategories', serverData.customCategories));
+    if (Array.isArray(serverData.libraryBooks)) setLibraryBooks(filterRecentlyDeleted('libraryBooks', serverData.libraryBooks));
+    if (Array.isArray(serverData.libraryMembers)) setLibraryMembers(filterRecentlyDeleted('libraryMembers', serverData.libraryMembers));
     {
       const activeUserKey = getUserIsolationKey(currentUserRef.current);
       const userStats =
@@ -761,8 +800,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     applyServerStatePayload(res.data.data);
     return true;
   }, [applyServerStatePayload]);
-
-  const fetchSeqRef = useRef(0);
 
   const fetchLatestState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
     if (isFetchingRef.current && !force) return accessUsersRef.current;
@@ -925,11 +962,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const persistDirectAdminState = useCallback(
     async (partialState: Partial<AppStateData>, fallbackActionName?: string): Promise<boolean> => {
       if (storageService.getAdminToken()) {
+        fetchSeqRef.current += 1;
         setSyncStatus('saving');
         const res = await storageService.syncServerStateDetailed({
           ...partialState,
           clientHydratedFromServer: true
         });
+        fetchSeqRef.current += 1;
         if (res.ok) {
           setSyncStatus('synced');
           if (res.data) applyServerStatePayload(res.data);
@@ -959,6 +998,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const hasAdminSession = Boolean(storageService.getAdminToken());
 
       if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+        fetchSeqRef.current += 1;
         setSyncStatus('saving');
         const res = await storageService.staffSelfSave({
           actionType: 'SAVE_RECORD',
@@ -1044,12 +1084,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const hasAdminSession = Boolean(storageService.getAdminToken());
 
       if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+        fetchSeqRef.current += 1;
+        markRecentlyDeleted(collection, [id]);
         setSyncStatus('saving');
         const res = await storageService.staffSelfSave({
           actionType: 'DELETE_RECORD',
           collection,
           id
         });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok) {
           if (res.data?.databaseMetrics) {
@@ -1064,20 +1107,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showActionFeedback(true, msg);
           return { ok: true, message: msg };
         }
+        unmarkRecentlyDeleted(collection, [id]);
         const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
         showActionFeedback(false, errMsg);
         return { ok: false, message: errMsg };
       }
 
       if (hasAdminSession) {
+        fetchSeqRef.current += 1;
+        markRecentlyDeleted(collection, [id]);
         setSyncStatus('saving');
         const res = await storageService.adminSoftDeleteRecord(collection, id);
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok) {
           const msg = `${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
           showActionFeedback(true, msg);
           return { ok: true, message: msg };
         }
+        unmarkRecentlyDeleted(collection, [id]);
         const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
         showActionFeedback(false, errMsg);
         return { ok: false, message: errMsg };
@@ -1087,7 +1135,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showActionFeedback(false, authMsg);
       return { ok: false, message: authMsg };
     },
-    [showActionFeedback]
+    [markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
   );
 
   const performUserOrAdminBatchSoftDelete = useCallback(
@@ -1105,12 +1153,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const hasAdminSession = Boolean(storageService.getAdminToken());
 
       if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+        fetchSeqRef.current += 1;
+        markRecentlyDeleted(collection, cleanIds);
         setSyncStatus('saving');
         const res = await storageService.staffSelfSave({
           actionType: 'DELETE_RECORDS_BATCH',
           collection,
           ids: cleanIds
         });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok) {
           if (res.data?.databaseMetrics) {
@@ -1122,6 +1173,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
           }
           const deletedIds = res.data?.deletedIds || cleanIds;
+          markRecentlyDeleted(collection, deletedIds);
           const msg = formatApiErrorMessage(
             res.data?.message,
             `${deletedIds.length} ${label} berhasil dihapus secara permanen.`
@@ -1129,16 +1181,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           showActionFeedback(true, msg);
           return { ok: true, deletedIds, message: msg };
         }
+        unmarkRecentlyDeleted(collection, cleanIds);
         const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus pilihan ${label}.`);
         showActionFeedback(false, errMsg);
         return { ok: false, deletedIds: [], message: errMsg };
       }
 
       if (hasAdminSession) {
+        fetchSeqRef.current += 1;
+        markRecentlyDeleted(collection, cleanIds);
         setSyncStatus('saving');
-        const results = await Promise.all(cleanIds.map(id => storageService.adminSoftDeleteRecord(collection, id)));
+        const results: Awaited<ReturnType<typeof storageService.adminSoftDeleteRecord>>[] = [];
+        for (const id of cleanIds) {
+          results.push(await storageService.adminSoftDeleteRecord(collection, id));
+        }
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         const succeededIds = cleanIds.filter((_, idx) => results[idx]?.ok);
+        const failedIds = cleanIds.filter((_, idx) => !results[idx]?.ok);
+        if (failedIds.length > 0) {
+          unmarkRecentlyDeleted(collection, failedIds);
+        }
         if (succeededIds.length > 0) {
           const msg = `${succeededIds.length} ${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
           showActionFeedback(true, msg);
@@ -1154,7 +1217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showActionFeedback(false, authMsg);
       return { ok: false, deletedIds: [], message: authMsg };
     },
-    [showActionFeedback]
+    [markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
   );
 
   // =========================================================================
@@ -1559,17 +1622,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteInventory = (id: string) => {
+    setInventories(prev => prev.filter(i => i.id !== id));
     performUserOrAdminSoftDelete('inventories', id, 'Data Inventaris').then(res => {
-      if (res.ok) setInventories(prev => prev.filter(i => i.id !== id));
+      if (!res.ok) {
+        fetchLatestState(true);
+      }
     });
   };
 
   const deleteMultipleInventories = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    const optimisticSet = new Set(ids);
+    setInventories(prev => prev.filter(i => !optimisticSet.has(i.id)));
     performUserOrAdminBatchSoftDelete('inventories', ids, 'Data Inventaris').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
         setInventories(prev => prev.filter(i => !idSet.has(i.id)));
+      } else {
+        fetchLatestState(true);
       }
     });
   };

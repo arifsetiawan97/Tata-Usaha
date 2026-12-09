@@ -1772,6 +1772,13 @@ export async function readDb() {
   return await readDbModules(ALL_STORAGE_MODULES);
 }
 
+export function withDbWriteLock(fn) {
+  const prevQueue = globalThis.__siopsDbWriteQueue || Promise.resolve();
+  const nextRun = prevQueue.then(() => fn(), () => fn());
+  globalThis.__siopsDbWriteQueue = nextRun.catch(() => {});
+  return nextRun;
+}
+
 export async function writeDb(data, options = {}) {
   if (!data || typeof data !== 'object') return false;
 
@@ -2627,28 +2634,29 @@ export function buildAdminStateResponse(db) {
 }
 
 export async function applyStateUpdate(body, actor = 'ADMIN') {
-  const {
-    tasks,
-    inventories,
-    monthlyReports,
-    annualReports,
-    schoolConfig,
-    archives,
-    tupoksiDefinitions,
-    userTupoksiDefinitions,
-    customCategories,
-    libraryBooks,
-    libraryMembers,
-    libraryMemberStats,
-    userLibraryMemberStats,
-    beritaAcaraHistory,
-    tuAdminRecords,
-    accessRules,
-    siteSettings,
-    clientHydratedFromServer
-  } = body || {};
+  return withDbWriteLock(async () => {
+    const {
+      tasks,
+      inventories,
+      monthlyReports,
+      annualReports,
+      schoolConfig,
+      archives,
+      tupoksiDefinitions,
+      userTupoksiDefinitions,
+      customCategories,
+      libraryBooks,
+      libraryMembers,
+      libraryMemberStats,
+      userLibraryMemberStats,
+      beritaAcaraHistory,
+      tuAdminRecords,
+      accessRules,
+      siteSettings,
+      clientHydratedFromServer
+    } = body || {};
 
-  const current = (await readDb()) || {};
+    const current = (await readDb()) || {};
   const canReplaceOperational = clientHydratedFromServer === true || !current.lastUpdated;
 
   const pickCollection = (incoming, existing) => {
@@ -2778,27 +2786,30 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
     detail: 'Sinkronisasi state Database Admin oleh Admin.'
   });
 
-  const ok = await writeDb(updated);
-  return ok ? { ok: true, updated } : { ok: false };
+    const ok = await writeDb(updated);
+    return ok ? { ok: true, updated } : { ok: false };
+  });
 }
 
 export async function deleteAccessUserFromDb(id, actor = 'ADMIN') {
-  const current = await readDbModules([
-    STORAGE_MODULES.USERS,
-    STORAGE_MODULES.NOTIFIKASI,
-    STORAGE_MODULES.AUDIT_LOGS
-  ]);
-  const result = softDeleteRecord(current, {
-    collection: 'accessUsers',
-    id,
-    actor,
-    reason: 'Penghapusan akun melalui Panel Admin'
+  return withDbWriteLock(async () => {
+    const current = await readDbModules([
+      STORAGE_MODULES.USERS,
+      STORAGE_MODULES.NOTIFIKASI,
+      STORAGE_MODULES.AUDIT_LOGS
+    ]);
+    const result = softDeleteRecord(current, {
+      collection: 'accessUsers',
+      id,
+      actor,
+      reason: 'Penghapusan akun melalui Panel Admin'
+    });
+    if (!result.ok) return result;
+    const ok = await writeDb(current);
+    return ok
+      ? { ok: true, lastUpdated: current.lastUpdated, trashEntry: result.trashEntry }
+      : { ok: false, status: 500, error: 'Gagal menyimpan penghapusan sementara pengguna.' };
   });
-  if (!result.ok) return result;
-  const ok = await writeDb(current);
-  return ok
-    ? { ok: true, lastUpdated: current.lastUpdated, trashEntry: result.trashEntry }
-    : { ok: false, status: 500, error: 'Gagal menyimpan penghapusan sementara pengguna.' };
 }
 
 export async function verifyUserCredentials(user, plainPassword) {

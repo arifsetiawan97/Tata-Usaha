@@ -45,6 +45,7 @@ import {
   softDeleteRecord,
   validateBackgroundConfigInput,
   verifyUserCredentials,
+  withDbWriteLock,
   writeDb
 } from './cloudDb.mjs';
 import { getMailProviderStatus, sendAdminResetCodeEmail } from './mailService.mjs';
@@ -1337,10 +1338,16 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
 
   if (!Array.isArray(db[collection])) db[collection] = [];
   const list = db[collection];
+  const altIsolationKey = actorName ? `user:${String(actorName).trim().toLowerCase()}` : '';
 
   const belongsToCaller = (item) => {
     if (!item || typeof item !== 'object') return false;
-    if (item.ownerUserId) return item.ownerUserId === isolationKey;
+    if (item.ownerUserId) {
+      return (
+        item.ownerUserId === isolationKey ||
+        (Boolean(altIsolationKey) && item.ownerUserId === altIsolationKey)
+      );
+    }
     if (item.ownerUsername) return String(item.ownerUsername).trim().toLowerCase() === String(actorName).toLowerCase();
     return false;
   };
@@ -1372,8 +1379,11 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
       reason: isAdminRoot ? 'Dihapus Admin' : `Dihapus oleh pengguna @${actorName}`
     });
     if (!delRes.ok) return delRes;
-    if (directItem.forkedFromId && !isAdminRoot) {
-      markHiddenForCaller(directItem.forkedFromId);
+    if (!isAdminRoot) {
+      markHiddenForCaller(directItem.id);
+      if (directItem.forkedFromId) {
+        markHiddenForCaller(directItem.forkedFromId);
+      }
     }
     return { ok: true, mode: 'soft-delete', deletedId: cleanId };
   }
@@ -1432,11 +1442,12 @@ export async function handleStaffSelfSave(req, res) {
     DELETE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
     DELETE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS]
   };
-  const db = await readDbModules(
-    selfSaveModulesMap[actionType] || ALL_STORAGE_MODULES
-  );
-  const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/self-save');
-  if (!ctx) return;
+  return withDbWriteLock(async () => {
+    const db = await readDbModules(
+      selfSaveModulesMap[actionType] || ALL_STORAGE_MODULES
+    );
+    const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/self-save');
+    if (!ctx) return;
 
   const now = new Date().toISOString();
 
@@ -1735,7 +1746,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan permanen data pada ${collection} untuk @${actorName} (terisolasi).`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -1777,7 +1791,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan permanen ${savedRecords.length} data ke ${collection} untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan daftar data impor ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -1924,7 +1941,10 @@ export async function handleStaffSelfSave(req, res) {
         detail: `Menghapus/menyembunyikan data (${result.mode}) pada ${collection} untuk @${actorName}.`
       });
     }
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan data ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -1975,7 +1995,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menghapus permanen ${uniqueIds.length} data terpilih dari ${collection} untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan massal ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -1987,6 +2010,7 @@ export async function handleStaffSelfSave(req, res) {
   }
 
   return res.status(400).json({ ok: false, error: `Jenis aksi penyimpanan "${actionType}" tidak dikenali.` });
+  });
 }
 
 // =====================================================================
@@ -1994,6 +2018,7 @@ export async function handleStaffSelfSave(req, res) {
 // =====================================================================
 
 export async function handleAdminRoute(segments, req, res) {
+  const runInner = async () => {
   const pathJoined = segments.join('/');
   let adminRequiredModules = ALL_STORAGE_MODULES;
   if (pathJoined === 'auth/status') {
@@ -3284,7 +3309,13 @@ setSessionCookie(res, issued.token);
     }
   }
 
-  return res.status(404).json({ error: `Endpoint Admin tidak ditemukan: /api/admin/${pathJoined}` });
+    return res.status(404).json({ error: `Endpoint Admin tidak ditemukan: /api/admin/${pathJoined}` });
+  };
+
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return await runInner();
+  }
+  return withDbWriteLock(runInner);
 }
 
 // =====================================================================
