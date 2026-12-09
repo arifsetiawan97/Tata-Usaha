@@ -115,3 +115,60 @@ export function enforceFixedLetterNumber(raw?: string, fallbackMonth?: number): 
   const roman = parsed.bulanRomawi || (fallbackMonth ? toRomanMonthNumber(fallbackMonth) : '');
   return formatFixedLetterNumber(parsed.nomorUrut, roman, getCurrentRunningYear());
 }
+
+export function incrementLetterSequence(startSequence?: string, offset = 0): string {
+  const raw = String(startSequence || '').trim();
+  if (!raw) return '';
+  if (offset <= 0) return raw;
+
+  // Pure numeric sequence (e.g. "20", "112", or zero-padded "008")
+  if (/^\d+$/.test(raw)) {
+    const nextVal = Number(raw) + offset;
+    if (raw.length > 1 && raw.startsWith('0')) {
+      return String(nextVal).padStart(raw.length, '0');
+    }
+    return String(nextVal);
+  }
+
+  // Trailing numeric sequence (e.g. "112A" no -> "A-012")
+  const trailingMatch = raw.match(/^(.*?)(\d+)$/);
+  if (trailingMatch) {
+    const [, prefix, digits] = trailingMatch;
+    const nextVal = Number(digits) + offset;
+    const padded = digits.length > 1 && digits.startsWith('0')
+      ? String(nextVal).padStart(digits.length, '0')
+      : String(nextVal);
+    return `${prefix}${padded}`;
+  }
+
+  return `${raw}-${offset + 1}`;
+}
+
+export function buildSequentialFixedLetterNumber(
+  startSequence: string | undefined,
+  offset: number,
+  month1To12: number,
+  year: number
+): string {
+  const seq = incrementLetterSequence(startSequence, offset);
+  const roman = toRomanMonthNumber(month1To12);
+  return formatFixedLetterNumber(seq, roman, year);
+}
+
+export function suggestNextOutgoingSequence(
+  records: Array<{ moduleType?: string; jenisAgendaSurat?: string; nomorSurat?: string }> = []
+): string {
+  let maxSeq = 0;
+  for (const r of records || []) {
+    if (r?.moduleType !== 'surat_agenda') continue;
+    if (r?.jenisAgendaSurat && r.jenisAgendaSurat !== 'keluar') continue;
+    const parsed = parseFixedLetterNumber(r?.nomorSurat);
+    const numMatch = String(parsed.nomorUrut || '').match(/\d+/);
+    if (numMatch) {
+      const n = Number(numMatch[0]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return String(maxSeq + 1);
+}
+

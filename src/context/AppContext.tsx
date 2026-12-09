@@ -145,6 +145,7 @@ interface AppContextType {
   deleteBeritaAcaraRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
   tuAdminRecords: TuAdminRecord[];
   saveTuAdminRecord: (record: Omit<TuAdminRecord, 'id'> & { id?: string }) => Promise<{ ok: boolean; savedRecord?: TuAdminRecord; message?: string }>;
+  importTuAdminRecords: (records: Omit<TuAdminRecord, 'id'>[]) => Promise<{ ok: boolean; savedRecords: TuAdminRecord[]; message?: string }>;
   deleteTuAdminRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
   deleteMultipleTuAdminRecords: (ids: string[]) => Promise<boolean>;
   schoolConfig: SchoolConfig;
@@ -2207,6 +2208,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { ok: false, message: res.message || 'Gagal menyimpan catatan administrasi TU.' };
   };
 
+  const importTuAdminRecords = async (
+    records: Omit<TuAdminRecord, 'id'>[]
+  ): Promise<{ ok: boolean; savedRecords: TuAdminRecord[]; message?: string }> => {
+    if (!records || records.length === 0) {
+      return { ok: true, savedRecords: [], message: 'Tidak ada data surat untuk disimpan.' };
+    }
+    const nowIso = new Date().toISOString();
+    const withIds: TuAdminRecord[] = records.map((rec, idx) => ({
+      ...rec,
+      role: 'TU',
+      id: `tuadm-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: rec.createdAt || nowIso,
+      updatedAt: nowIso,
+      ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
+    }));
+
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
+      setSyncStatus('saving');
+      const res = await storageService.staffSelfSave({
+        actionType: 'SAVE_RECORDS_BATCH',
+        collection: 'tuAdminRecords',
+        records: withIds
+      });
+      setSyncStatus('synced');
+      if (res.ok && Array.isArray(res.data?.savedRecords)) {
+        const savedBatch = res.data!.savedRecords! as TuAdminRecord[];
+        setTuAdminRecords(prev => [...savedBatch, ...prev]);
+        showActionFeedback(true, `${savedBatch.length} surat/agenda TU berhasil disimpan permanen ke Pembukuan Surat.`);
+        return {
+          ok: true,
+          savedRecords: savedBatch,
+          message: res.data?.message || `${savedBatch.length} catatan administrasi TU tersimpan permanen.`
+        };
+      }
+      const errMsg = formatApiErrorMessage(res.error, 'Gagal menyimpan daftar surat TU secara batch.');
+      showActionFeedback(false, errMsg);
+      return { ok: false, savedRecords: [], message: errMsg };
+    }
+
+    if (storageService.getAdminToken()) {
+      const next = [...withIds, ...tuAdminRecords];
+      const ok = await persistDirectAdminState({ tuAdminRecords: next }, 'Impor Agenda Surat TU');
+      if (ok) {
+        setTuAdminRecords(next);
+        return { ok: true, savedRecords: withIds, message: `${withIds.length} surat/agenda TU tersimpan permanen.` };
+      }
+      return { ok: false, savedRecords: [], message: 'Gagal menyimpan daftar surat TU sebagai Admin.' };
+    }
+
+    return { ok: false, savedRecords: [], message: 'Sesi login tidak aktif.' };
+  };
+
   const deleteTuAdminRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
     setTuAdminRecords(prev => prev.filter(r => r.id !== id));
     const res = await performUserOrAdminSoftDelete('tuAdminRecords', id, 'Administrasi TU');
@@ -3485,6 +3538,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteBeritaAcaraRecord,
         tuAdminRecords,
         saveTuAdminRecord,
+        importTuAdminRecords,
         deleteTuAdminRecord,
         deleteMultipleTuAdminRecords,
         schoolConfig,

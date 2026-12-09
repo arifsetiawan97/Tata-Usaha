@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { RoleType, TaskCategory } from '../../types';
+import { RoleType, TaskCategory, TuAdminRecord } from '../../types';
 import { 
   Lock, 
   Unlock, 
@@ -31,7 +31,8 @@ import {
   CalendarDays,
   SlidersHorizontal,
   Copy,
-  Users
+  Users,
+  Mail
 } from 'lucide-react';
 import { 
   buildMonthCalendarDays, 
@@ -48,6 +49,14 @@ import {
   previewRandomizedTimes,
   TimeRandomMode
 } from '../../utils/timeRandomizer';
+import {
+  FIXED_CLASSIFICATION_CODE,
+  FIXED_SCHOOL_LETTER_NAME,
+  toRomanMonthNumber,
+  incrementLetterSequence,
+  buildSequentialFixedLetterNumber,
+  suggestNextOutgoingSequence
+} from '../../utils/letterNumberHelper';
 
 interface SecretAiGeneratorModalProps {
   isOpen: boolean;
@@ -84,6 +93,35 @@ export interface EditableTaskTemplate {
   jenisSurat?: string; // Surat Tugas, Surat Izin, atau Surat Lainnya
   penerimaSurat?: string; // Penerima surat (atas nama)
   notes?: string;
+  letterBatchMeta?: {
+    jenisAgendaSurat: 'masuk' | 'keluar';
+    startSequence: string;
+    sequenceOffset: number;
+    manualNomorSurat?: string;
+    nomorAgenda?: string;
+    asalAtauTujuan: string;
+    perihal: string;
+    disposisi?: string;
+  };
+}
+
+interface TuLetterRowDraft {
+  nomorSuratManual: string;
+  asalAtauTujuan: string;
+  perihal: string;
+  disposisi: string;
+  executorName: string;
+}
+
+interface TuLetterBatchGroup {
+  id: string;
+  jenisAgendaSurat: 'keluar' | 'masuk';
+  dayOfMonth: number;
+  count: number;
+  startSequence: string;
+  defaultAsalAtauTujuan: string;
+  defaultPerihal: string;
+  rows: TuLetterRowDraft[];
 }
 
 const MONTH_NAMES = [
@@ -461,6 +499,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     tasks, 
     importTasks, 
     deleteMultipleTasks, 
+    tuAdminRecords,
+    importTuAdminRecords,
     saveMonthlyReport, 
     generateMonthlyReportFromTasks,
     setActiveNavTab
@@ -509,12 +549,42 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     { title: '', location: '', executorName: '', jenisSurat: '', penerimaSurat: '' },
   ]);
 
+  const activeRoleOperatorName = schoolConfig.operatorProfiles?.[targetRole]?.nama || 'Petugas Layanan Operasional';
+
+  // Pendataan Sekaligus Surat Masuk & Surat Keluar Khusus Layanan TU (Nomor Tetap Berkelanjutan)
+  const createTuLetterRows = (count: number, executorFallback: string, existingRows: TuLetterRowDraft[] = []): TuLetterRowDraft[] => {
+    const safeCount = Math.max(1, Math.min(30, Math.round(count || 1)));
+    return Array.from({ length: safeCount }, (_, i) => (
+      existingRows[i] || {
+        nomorSuratManual: '',
+        asalAtauTujuan: '',
+        perihal: '',
+        disposisi: '',
+        executorName: executorFallback
+      }
+    ));
+  };
+
+  const [showTuLetterBatch, setShowTuLetterBatch] = useState<boolean>(false);
+  const [isSavingTuBatchDirect, setIsSavingTuBatchDirect] = useState<boolean>(false);
+  const [tuLetterGroups, setTuLetterGroups] = useState<TuLetterBatchGroup[]>(() => [
+    {
+      id: 'tul-grp-1',
+      jenisAgendaSurat: 'keluar',
+      dayOfMonth: 2,
+      count: 2,
+      startSequence: '112',
+      defaultAsalAtauTujuan: '',
+      defaultPerihal: '',
+      rows: createTuLetterRows(2, 'Operator Tata Usaha')
+    }
+  ]);
+
   const workplaceLocationOptions = useMemo(() => getWorkplaceLocationOptions(targetRole), [targetRole]);
   const externalLocationOptions = useMemo(
     () => getExternalLocationOptions(schoolConfig.kabupatenKota),
     [schoolConfig.kabupatenKota]
   );
-  const activeRoleOperatorName = schoolConfig.operatorProfiles?.[targetRole]?.nama || 'Petugas Layanan Operasional';
 
   // Sinkronkan targetRole & template saat modal dibuka atau akun aktif berubah
   useEffect(() => {
@@ -799,6 +869,296 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     showModalNotice(`Berhasil menambahkan ${created.length} tugas/surat sekaligus untuk Tanggal ${batchDate}.`, true);
   };
 
+  // Helper slot waktu bertahap agar beberapa surat di 1 tanggal tidak bertabrakan jamnya
+  const getStaggeredTimeWindow = (offset: number): { start: string; end: string } => {
+    const slots = [
+      { start: '08:10', end: '08:40' },
+      { start: '09:05', end: '09:35' },
+      { start: '10:15', end: '10:45' },
+      { start: '11:20', end: '11:50' },
+      { start: '13:15', end: '13:45' },
+      { start: '14:15', end: '14:45' }
+    ];
+    return slots[offset % slots.length];
+  };
+
+  const getSuggestedNextSeqForGroup = (groupIndex: number, targetJenis: 'keluar' | 'masuk'): string => {
+    for (let i = groupIndex - 1; i >= 0; i--) {
+      const g = tuLetterGroups[i];
+      if (g && g.jenisAgendaSurat === targetJenis && g.startSequence.trim()) {
+        return incrementLetterSequence(g.startSequence, g.count);
+      }
+    }
+    if (targetJenis === 'keluar') {
+      return suggestNextOutgoingSequence(tuAdminRecords);
+    }
+    const existingMasukCount = (tuAdminRecords || []).filter(
+      r => r.moduleType === 'surat_agenda' && (r.jenisAgendaSurat || 'masuk') === 'masuk'
+    ).length;
+    return String(existingMasukCount + 1).padStart(3, '0');
+  };
+
+  const handleOpenTuLetterBatch = () => {
+    const nextOpening = !showTuLetterBatch;
+    if (nextOpening && tuLetterGroups.length === 1 && !tuLetterGroups[0].defaultPerihal && !tuLetterGroups[0].defaultAsalAtauTujuan) {
+      const suggested = suggestNextOutgoingSequence(tuAdminRecords);
+      setTuLetterGroups(prev => prev.map((g, idx) => idx === 0 ? {
+        ...g,
+        startSequence: suggested !== '1' ? suggested : g.startSequence,
+        rows: g.rows.map(r => ({ ...r, executorName: r.executorName || activeRoleOperatorName }))
+      } : g));
+    }
+    setShowTuLetterBatch(nextOpening);
+  };
+
+  const handleAddTuLetterGroup = () => {
+    setTuLetterGroups(prev => {
+      const last = prev[prev.length - 1];
+      const nextJenis: 'keluar' | 'masuk' = last?.jenisAgendaSurat || 'keluar';
+      const maxDays = new Date(selectedYear, selectedMonth, 0).getDate();
+      const nextDay = last ? Math.min(maxDays, last.dayOfMonth + 6) : 2;
+      const nextSeq = last?.startSequence?.trim()
+        ? incrementLetterSequence(last.startSequence, last.count)
+        : (nextJenis === 'keluar' ? suggestNextOutgoingSequence(tuAdminRecords) : '001');
+      return [
+        ...prev,
+        {
+          id: `tul-grp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          jenisAgendaSurat: nextJenis,
+          dayOfMonth: nextDay,
+          count: 2,
+          startSequence: nextSeq,
+          defaultAsalAtauTujuan: '',
+          defaultPerihal: '',
+          rows: createTuLetterRows(2, activeRoleOperatorName)
+        }
+      ];
+    });
+  };
+
+  const handleUpdateTuLetterGroup = (groupId: string, updater: (g: TuLetterBatchGroup) => TuLetterBatchGroup) => {
+    setTuLetterGroups(prev => prev.map(g => (g.id === groupId ? updater(g) : g)));
+  };
+
+  const handleRemoveTuLetterGroup = (groupId: string) => {
+    setTuLetterGroups(prev => (prev.length > 1 ? prev.filter(g => g.id !== groupId) : prev));
+  };
+
+  const handleApplyGroupDefaultsToRows = (groupId: string) => {
+    setTuLetterGroups(prev => prev.map(g => {
+      if (g.id !== groupId) return g;
+      return {
+        ...g,
+        rows: g.rows.map(r => ({
+          ...r,
+          asalAtauTujuan: g.defaultAsalAtauTujuan.trim() || r.asalAtauTujuan,
+          perihal: g.defaultPerihal.trim() || r.perihal
+        }))
+      };
+    }));
+  };
+
+  const validateTuLetterGroups = (): string | null => {
+    const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+    for (let i = 0; i < tuLetterGroups.length; i++) {
+      const g = tuLetterGroups[i];
+      if (g.dayOfMonth < 1 || g.dayOfMonth > daysInMonth) {
+        return `Tanggal pada Kelompok #${i + 1} melebihi jumlah hari di bulan ${MONTH_NAMES[selectedMonth - 1]} (${daysInMonth} hari).`;
+      }
+      if (g.jenisAgendaSurat === 'keluar' && !g.startSequence.trim()) {
+        return `Isi Nomor Urut Awal untuk Surat Keluar pada Kelompok #${i + 1} (contoh: 20 atau 112) agar penomoran berkelanjutan otomatis.`;
+      }
+    }
+    return null;
+  };
+
+  const totalTuBatchLetters = useMemo(
+    () => tuLetterGroups.reduce((acc, g) => acc + g.rows.length, 0),
+    [tuLetterGroups]
+  );
+
+  // Masukkan seluruh kelompok Surat Masuk/Keluar ke antrean template Cepat AI
+  const handleAddTuLettersToQueue = () => {
+    const err = validateTuLetterGroups();
+    if (err) {
+      showModalNotice(err, false);
+      return;
+    }
+
+    const baseTime = Date.now();
+    const createdTemplates: EditableTaskTemplate[] = [];
+    let masukAgendaCounter = (tuAdminRecords || []).filter(
+      r => r.moduleType === 'surat_agenda' && (r.jenisAgendaSurat || 'masuk') === 'masuk'
+    ).length + 1;
+    let keluarAgendaCounter = (tuAdminRecords || []).filter(
+      r => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
+    ).length + 1;
+
+    tuLetterGroups.forEach((group, gIdx) => {
+      const isKeluar = group.jenisAgendaSurat === 'keluar';
+      group.rows.forEach((row, rIdx) => {
+        const slot = getStaggeredTimeWindow(rIdx);
+        const nomorSurat = isKeluar
+          ? buildSequentialFixedLetterNumber(group.startSequence, rIdx, selectedMonth, selectedYear)
+          : (row.nomorSuratManual.trim() || `SM-${String(masukAgendaCounter).padStart(3, '0')}/${toRomanMonthNumber(selectedMonth)}/${selectedYear}`);
+
+        const nomorAgenda = isKeluar
+          ? (incrementLetterSequence(group.startSequence, rIdx) || String(keluarAgendaCounter++).padStart(3, '0'))
+          : (group.startSequence.trim()
+              ? incrementLetterSequence(group.startSequence, rIdx)
+              : String(masukAgendaCounter++).padStart(3, '0'));
+
+        const asalAtauTujuan = row.asalAtauTujuan.trim() || group.defaultAsalAtauTujuan.trim() || (isKeluar ? 'Instansi / Pihak Terkait' : 'Instansi Pengirim');
+        const perihal = row.perihal.trim() || group.defaultPerihal.trim() || (isKeluar ? `Surat Keluar Dinas (${nomorSurat})` : `Surat Masuk Dinas (${nomorSurat})`);
+        const executor = row.executorName.trim() || activeRoleOperatorName;
+
+        createdTemplates.push({
+          id: `tu-surat-${baseTime}-${gIdx}-${rIdx}`,
+          enabled: true,
+          title: `${isKeluar ? 'Surat Keluar' : 'Surat Masuk'} (${nomorSurat}) - ${perihal}`,
+          description: `${isKeluar ? 'Pembuatan & registrasi nomor surat keluar dinas' : 'Penerimaan, pencatatan agenda & disposisi surat masuk'}: No. Surat ${nomorSurat} | ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan} | Perihal: ${perihal}${row.disposisi.trim() ? ` | Disposisi: ${row.disposisi.trim()}` : ''}`,
+          taskType: 'pokok',
+          category: isKeluar ? 'surat_keluar' : 'surat_masuk',
+          location: isKeluar ? 'Ruang Arsip & Layanan TU' : 'Ruang Tata Usaha (Meja Agenda)',
+          volumeUnit: `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${nomorSurat})`,
+          baseTimeStart: slot.start,
+          baseTimeEnd: slot.end,
+          isTimeRandomized: true,
+          jitterMinutes: 8,
+          timeRandomMode: 'around',
+          scheduleMode: 'specific_dates',
+          specificDates: [group.dayOfMonth],
+          executorName: executor,
+          penerimaSurat: isKeluar ? asalAtauTujuan : '',
+          jenisSurat: 'Surat Lainnya',
+          notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`,
+          letterBatchMeta: {
+            jenisAgendaSurat: group.jenisAgendaSurat,
+            startSequence: group.startSequence,
+            sequenceOffset: rIdx,
+            manualNomorSurat: isKeluar ? undefined : nomorSurat,
+            nomorAgenda,
+            asalAtauTujuan,
+            perihal,
+            disposisi: row.disposisi.trim()
+          }
+        });
+      });
+    });
+
+    setTaskTemplates(prev => [...prev, ...createdTemplates]);
+    setShowTuLetterBatch(false);
+    showModalNotice(
+      `Berhasil memasukkan ${createdTemplates.length} surat berkelanjutan ke daftar generate Cepat AI (otomatis masuk Jurnal & Buku Agenda Surat saat Generate).`,
+      true
+    );
+  };
+
+  // Simpan langsung seluruh Surat Masuk/Keluar ke Jurnal Tugas Harian & Pembukuan Surat TU sekarang
+  const handleSaveTuLettersDirectNow = async () => {
+    const err = validateTuLetterGroups();
+    if (err) {
+      showModalNotice(err, false);
+      return;
+    }
+
+    setIsSavingTuBatchDirect(true);
+    try {
+      const mmStr = String(selectedMonth).padStart(2, '0');
+      const taskPayloads: Omit<any, 'id'>[] = [];
+      const agendaPayloads: Omit<TuAdminRecord, 'id'>[] = [];
+      const usedTimeKeysByDate: Record<string, Set<string>> = {};
+      const prevTimeKeyByDate: Record<string, string> = {};
+
+      let masukAgendaCounter = (tuAdminRecords || []).filter(
+        r => r.moduleType === 'surat_agenda' && (r.jenisAgendaSurat || 'masuk') === 'masuk'
+      ).length + 1;
+      let keluarAgendaCounter = (tuAdminRecords || []).filter(
+        r => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
+      ).length + 1;
+
+      tuLetterGroups.forEach((group) => {
+        const isKeluar = group.jenisAgendaSurat === 'keluar';
+        const ddStr = String(group.dayOfMonth).padStart(2, '0');
+        const dateStr = `${selectedYear}-${mmStr}-${ddStr}`;
+        if (!usedTimeKeysByDate[dateStr]) usedTimeKeysByDate[dateStr] = new Set<string>();
+
+        group.rows.forEach((row, rIdx) => {
+          const slot = getStaggeredTimeWindow(rIdx);
+          const randomized = randomizeTaskTimeWindow(slot.start, slot.end, {
+            jitterMinutes: 8,
+            mode: 'around',
+            previousKey: prevTimeKeyByDate[dateStr],
+            usedKeys: usedTimeKeysByDate[dateStr]
+          });
+          prevTimeKeyByDate[dateStr] = randomized.key;
+
+          const nomorSurat = isKeluar
+            ? buildSequentialFixedLetterNumber(group.startSequence, rIdx, selectedMonth, selectedYear)
+            : (row.nomorSuratManual.trim() || `SM-${String(masukAgendaCounter).padStart(3, '0')}/${toRomanMonthNumber(selectedMonth)}/${selectedYear}`);
+
+          const nomorAgenda = isKeluar
+            ? (incrementLetterSequence(group.startSequence, rIdx) || String(keluarAgendaCounter++).padStart(3, '0'))
+            : (group.startSequence.trim()
+                ? incrementLetterSequence(group.startSequence, rIdx)
+                : String(masukAgendaCounter++).padStart(3, '0'));
+
+          const asalAtauTujuan = row.asalAtauTujuan.trim() || group.defaultAsalAtauTujuan.trim() || (isKeluar ? 'Instansi / Pihak Terkait' : 'Instansi Pengirim');
+          const perihal = row.perihal.trim() || group.defaultPerihal.trim() || (isKeluar ? `Surat Keluar Dinas (${nomorSurat})` : `Surat Masuk Dinas (${nomorSurat})`);
+          const executor = row.executorName.trim() || activeRoleOperatorName;
+
+          taskPayloads.push({
+            role: 'TU',
+            date: dateStr,
+            category: isKeluar ? 'surat_keluar' : 'surat_masuk',
+            taskType: 'pokok',
+            title: `${isKeluar ? 'Surat Keluar' : 'Surat Masuk'} (${nomorSurat}) - ${perihal}`,
+            description: `${isKeluar ? 'Pembuatan & registrasi surat keluar dinas' : 'Pencatatan agenda surat masuk'}: No. Surat ${nomorSurat} | ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan} | Perihal: ${perihal}${row.disposisi.trim() ? ` | Disposisi: ${row.disposisi.trim()}` : ''}`,
+            location: isKeluar ? 'Ruang Arsip & Layanan TU' : 'Ruang Tata Usaha (Meja Agenda)',
+            timeStart: randomized.startStr,
+            timeEnd: randomized.endStr,
+            status: 'selesai',
+            volumeUnit: `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${nomorSurat})`,
+            petugas: executor,
+            jenisSurat: 'Surat Lainnya',
+            penerimaSurat: isKeluar ? asalAtauTujuan : '',
+            notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`
+          });
+
+          agendaPayloads.push({
+            role: 'TU',
+            moduleType: 'surat_agenda',
+            tanggal: dateStr,
+            tanggalSurat: dateStr,
+            jenisAgendaSurat: group.jenisAgendaSurat,
+            nomorAgenda,
+            nomorSurat,
+            asalAtauTujuan,
+            perihal,
+            disposisi: row.disposisi.trim(),
+            statusAgenda: 'terarsip',
+            petugas: executor,
+            keterangan: `Dibuat sekaligus via Cepat AI TU (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
+          });
+        });
+      });
+
+      importTasks(taskPayloads);
+      const agendaRes = await importTuAdminRecords(agendaPayloads);
+      if (agendaRes.ok) {
+        setShowTuLetterBatch(false);
+        showModalNotice(
+          `Berhasil menyimpan langsung ${agendaPayloads.length} surat beserta nomor berurutan ke Pembukuan Surat & Jurnal Tugas Harian!`,
+          true
+        );
+      } else {
+        showModalNotice(agendaRes.message || 'Jurnal tugas tersimpan, namun gagal menyimpan ke Pembukuan Surat.', false);
+      }
+    } finally {
+      setIsSavingTuBatchDirect(false);
+    }
+  };
+
   // Delete template
   const handleDeleteTemplate = (id: string) => {
     setTaskTemplates(prev => prev.filter(t => t.id !== id));
@@ -920,6 +1280,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       const petugasName = operatorProfile?.nama || 'Petugas Layanan Operasional';
 
       const generatedTasks: Omit<any, 'id'>[] = [];
+      const generatedTuLetterRecords: Omit<TuAdminRecord, 'id'>[] = [];
       const activeDaySet = new Set(activeWorkdays.map(d => d.dateStr));
       const prevTimeKeyByTemplate: Record<string, string> = {};
       const usedTimeKeysByTemplate: Record<string, Set<string>> = {};
@@ -1037,22 +1398,56 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
               ? tpl.description.trim()
               : `Melaksanakan kegiatan ${tpl.title.toLowerCase()} pada area ${tpl.location} dengan target output ${tpl.volumeUnit}. Kondisi terlaksana aman, tertib, dan terdokumentasi resmi.`;
 
+          let finalTitle = tpl.title;
+          let finalDescription = resolvedDescription;
+          let finalVolumeUnit = tpl.volumeUnit;
+          let finalNotes = tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.';
+
+          if (targetRole === 'TU' && tpl.letterBatchMeta) {
+            const meta = tpl.letterBatchMeta;
+            const isKeluar = meta.jenisAgendaSurat === 'keluar';
+            const dynamicNomorSurat = isKeluar
+              ? buildSequentialFixedLetterNumber(meta.startSequence, meta.sequenceOffset, selectedMonth, selectedYear)
+              : (meta.manualNomorSurat || '-');
+
+            finalTitle = `${isKeluar ? 'Surat Keluar' : 'Surat Masuk'} (${dynamicNomorSurat}) - ${meta.perihal}`;
+            finalDescription = `${isKeluar ? 'Pembuatan & registrasi nomor surat keluar dinas' : 'Pencatatan agenda surat masuk'}: No. Surat ${dynamicNomorSurat} | ${isKeluar ? 'Tujuan' : 'Asal'}: ${meta.asalAtauTujuan} | Perihal: ${meta.perihal}${meta.disposisi ? ` | Disposisi: ${meta.disposisi}` : ''}`;
+            finalVolumeUnit = `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${dynamicNomorSurat})`;
+            finalNotes = `No. Surat: ${dynamicNomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${meta.asalAtauTujuan}`;
+
+            generatedTuLetterRecords.push({
+              role: 'TU',
+              moduleType: 'surat_agenda',
+              tanggal: dayInfo.dateStr,
+              tanggalSurat: dayInfo.dateStr,
+              jenisAgendaSurat: meta.jenisAgendaSurat,
+              nomorAgenda: meta.nomorAgenda || incrementLetterSequence(meta.startSequence, meta.sequenceOffset) || '001',
+              nomorSurat: dynamicNomorSurat,
+              asalAtauTujuan: meta.asalAtauTujuan,
+              perihal: meta.perihal,
+              disposisi: meta.disposisi || '',
+              statusAgenda: 'terarsip',
+              petugas: resolvedExecutor,
+              keterangan: `Dibuat otomatis via Cepat AI TU (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
+            });
+          }
+
           generatedTasks.push({
             role: targetRole,
             date: dayInfo.dateStr,
             category: tpl.category,
             taskType: tpl.taskType,
-            title: tpl.title,
-            description: resolvedDescription,
+            title: finalTitle,
+            description: finalDescription,
             location: tpl.location,
             timeStart,
             timeEnd,
             status: 'selesai',
-            volumeUnit: tpl.volumeUnit,
+            volumeUnit: finalVolumeUnit,
             petugas: resolvedExecutor,
             jenisSurat: resolvedJenisSurat,
             penerimaSurat: resolvedPenerimaSurat,
-            notes: tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.'
+            notes: finalNotes
           });
         });
       });
@@ -1065,6 +1460,9 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
       // 3. Batch import tasks into AppContext (auto-syncs to Lapor Bulanan)
       importTasks(generatedTasks);
+      if (targetRole === 'TU' && generatedTuLetterRecords.length > 0) {
+        await importTuAdminRecords(generatedTuLetterRecords);
+      }
 
       // 4. If sync to monthly report: auto generate & save monthly report
       if (syncToReport) {
@@ -1564,6 +1962,21 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                       <RefreshCw className="w-3 h-3" />
                       <span>Muat Preset Standar</span>
                     </button>
+                    {targetRole === 'TU' && (
+                      <button
+                        type="button"
+                        onClick={handleOpenTuLetterBatch}
+                        className={`px-3 py-1 text-[11px] font-bold rounded-lg flex items-center gap-1.5 shadow-xs transition cursor-pointer border ${
+                          showTuLetterBatch
+                            ? 'bg-sky-700 text-white border-sky-800'
+                            : 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300'
+                        }`}
+                        title="Buat & catat sekaligus beberapa Surat Masuk / Surat Keluar beda tanggal dengan penomoran otomatis berkelanjutan"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Surat Masuk / Keluar Sekaligus</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowSameDateBatch(prev => !prev)}
@@ -1608,6 +2021,318 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                     <option key={loc} value={loc} />
                   ))}
                 </datalist>
+
+                {/* Panel Pendataan Sekaligus Surat Masuk & Surat Keluar Khusus TU */}
+                {targetRole === 'TU' && showTuLetterBatch && (
+                  <div className="mb-4 p-4 bg-sky-50/80 border-2 border-sky-300 rounded-2xl space-y-3.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs sm:text-sm font-extrabold text-sky-950 flex items-center gap-1.5">
+                          <Mail className="w-4 h-4 text-sky-700" />
+                          <span>Pendataan Sekaligus Surat Masuk &amp; Surat Keluar ({MONTH_NAMES[selectedMonth - 1]} {selectedYear})</span>
+                        </h4>
+                        <p className="text-[11px] text-sky-900/80 mt-0.5">
+                          Format nomor surat keluar terkunci otomatis:{' '}
+                          <code className="font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-sky-200 text-slate-900">
+                            {FIXED_CLASSIFICATION_CODE}/   /{FIXED_SCHOOL_LETTER_NAME}/{toRomanMonthNumber(selectedMonth)}/{selectedYear}
+                          </code>
+                          {' '}— isi <strong>Nomor Urut Awal</strong> &amp; <strong>Jumlah Surat</strong> per tanggal, sistem otomatis melanjutkan nomor berurutan.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowTuLetterBatch(false)}
+                        className="text-slate-500 hover:text-slate-800 p-1 rounded cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {tuLetterGroups.map((group, gIdx) => {
+                        const isKeluar = group.jenisAgendaSurat === 'keluar';
+                        const daysInSelectedMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+                        const romanMonth = toRomanMonthNumber(selectedMonth);
+                        const suggestedContinuation = gIdx > 0 ? getSuggestedNextSeqForGroup(gIdx, group.jenisAgendaSurat) : '';
+
+                        return (
+                          <div key={group.id} className="bg-white border border-sky-200 rounded-xl p-3 space-y-2.5 shadow-2xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                              <span className="text-xs font-extrabold text-sky-900 flex items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800">Kelompok #{gIdx + 1}</span>
+                                <span>
+                                  Tgl {group.dayOfMonth} {MONTH_NAMES[selectedMonth - 1]} {selectedYear} · {group.count} {isKeluar ? 'Surat Keluar' : 'Surat Masuk'}
+                                </span>
+                              </span>
+                              {tuLetterGroups.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveTuLetterGroup(group.id)}
+                                  className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus Kelompok</span>
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                              <div>
+                                <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Jenis Surat:</label>
+                                <select
+                                  value={group.jenisAgendaSurat}
+                                  onChange={(e) => {
+                                    const nextJenis = e.target.value as 'keluar' | 'masuk';
+                                    const autoSeq = gIdx > 0
+                                      ? getSuggestedNextSeqForGroup(gIdx, nextJenis)
+                                      : (nextJenis === 'keluar' ? suggestNextOutgoingSequence(tuAdminRecords) : '001');
+                                    handleUpdateTuLetterGroup(group.id, g => ({
+                                      ...g,
+                                      jenisAgendaSurat: nextJenis,
+                                      startSequence: autoSeq
+                                    }));
+                                  }}
+                                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-900"
+                                >
+                                  <option value="keluar">Surat Keluar (No. Tetap Sekolah)</option>
+                                  <option value="masuk">Surat Masuk (Agenda Masuk)</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Tanggal Surat:</label>
+                                <select
+                                  value={group.dayOfMonth}
+                                  onChange={(e) => {
+                                    const d = Number(e.target.value);
+                                    handleUpdateTuLetterGroup(group.id, g => ({ ...g, dayOfMonth: d }));
+                                  }}
+                                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-900"
+                                >
+                                  {Array.from({ length: daysInSelectedMonth }, (_, i) => i + 1).map(d => (
+                                    <option key={d} value={d}>Tanggal {d} {MONTH_NAMES[selectedMonth - 1]}</option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10.5px] font-bold text-slate-700 mb-1">Jumlah Surat:</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  value={group.count}
+                                  onChange={(e) => {
+                                    const nextCount = Math.max(1, Math.min(30, Number(e.target.value) || 1));
+                                    handleUpdateTuLetterGroup(group.id, g => ({
+                                      ...g,
+                                      count: nextCount,
+                                      rows: createTuLetterRows(nextCount, activeRoleOperatorName, g.rows)
+                                    }));
+                                  }}
+                                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-900"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="text-[10.5px] font-bold text-sky-900">
+                                    {isKeluar ? 'Nomor Urut Awal:' : 'No. Agenda Awal:'}
+                                  </label>
+                                  {gIdx > 0 && suggestedContinuation && suggestedContinuation !== group.startSequence && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateTuLetterGroup(group.id, g => ({ ...g, startSequence: suggestedContinuation }))}
+                                      className="text-[10px] font-bold text-sky-700 hover:underline cursor-pointer"
+                                    >
+                                      Lanjutkan ({suggestedContinuation})
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="text"
+                                  value={group.startSequence}
+                                  onChange={(e) => {
+                                    const val = e.target.value.replace(/\//g, '');
+                                    handleUpdateTuLetterGroup(group.id, g => ({ ...g, startSequence: val }));
+                                  }}
+                                  placeholder={isKeluar ? 'Mis. 20 atau 112' : 'Mis. 001'}
+                                  className="w-full px-2.5 py-1.5 bg-white border border-sky-400 rounded-lg font-mono font-bold text-slate-900 focus:ring-2 focus:ring-sky-500"
+                                />
+                              </div>
+                            </div>
+
+                            {isKeluar && (
+                              <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono">
+                                <Lock className="w-3 h-3 text-slate-500 shrink-0" />
+                                <span className="font-bold text-slate-700">{FIXED_CLASSIFICATION_CODE}</span>
+                                <span className="text-slate-400">/</span>
+                                <span className="px-1.5 py-0.5 bg-sky-100 text-sky-900 font-extrabold rounded">
+                                  {group.startSequence.trim()
+                                    ? (group.count > 1
+                                        ? `${group.startSequence.trim()} s.d. ${incrementLetterSequence(group.startSequence, group.count - 1)}`
+                                        : group.startSequence.trim())
+                                    : '   '}
+                                </span>
+                                <span className="text-slate-400">/</span>
+                                <span className="font-bold text-slate-700">{FIXED_SCHOOL_LETTER_NAME}</span>
+                                <span className="text-slate-400">/</span>
+                                <span className="px-1.5 py-0.5 bg-sky-100 text-sky-900 font-extrabold rounded">{romanMonth}</span>
+                                <span className="text-slate-400">/</span>
+                                <span className="font-bold text-slate-700">{selectedYear}</span>
+                              </div>
+                            )}
+
+                            {/* Isi cepat massal tujuan/asal & perihal */}
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-slate-50/80 p-2 rounded-lg border border-slate-200/80 text-xs">
+                              <div className="sm:col-span-4">
+                                <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                  {isKeluar ? 'Tujuan Umum (Opsional isi semua):' : 'Asal Umum (Opsional isi semua):'}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={group.defaultAsalAtauTujuan}
+                                  onChange={(e) => handleUpdateTuLetterGroup(group.id, g => ({ ...g, defaultAsalAtauTujuan: e.target.value }))}
+                                  placeholder={isKeluar ? 'Contoh: Dinas Pendidikan / Wali Murid' : 'Contoh: Dinas Pendidikan Kab. Batang Hari'}
+                                  className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px]"
+                                />
+                              </div>
+                              <div className="sm:col-span-5">
+                                <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                                  Perihal Umum (Opsional isi semua):
+                                </label>
+                                <input
+                                  type="text"
+                                  value={group.defaultPerihal}
+                                  onChange={(e) => handleUpdateTuLetterGroup(group.id, g => ({ ...g, defaultPerihal: e.target.value }))}
+                                  placeholder="Contoh: Surat Keterangan / Undangan Rapat..."
+                                  className="w-full px-2 py-1 bg-white border border-slate-200 rounded text-[11px]"
+                                />
+                              </div>
+                              <div className="sm:col-span-3">
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyGroupDefaultsToRows(group.id)}
+                                  className="w-full px-2.5 py-1.5 bg-white hover:bg-sky-50 text-sky-800 border border-sky-300 rounded text-[11px] font-bold cursor-pointer"
+                                >
+                                  Terapkan ke {group.count} Baris
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Rincian per nomor surat berurutan */}
+                            <div className="space-y-1.5">
+                              {group.rows.map((row, rIdx) => {
+                                const computedNoSurat = isKeluar
+                                  ? buildSequentialFixedLetterNumber(group.startSequence, rIdx, selectedMonth, selectedYear)
+                                  : row.nomorSuratManual;
+                                const computedAgenda = incrementLetterSequence(group.startSequence, rIdx);
+
+                                return (
+                                  <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center bg-slate-50 p-1.5 rounded-lg border border-slate-200 text-xs">
+                                    <div className="sm:col-span-4 flex items-center gap-1.5 min-w-0">
+                                      <span className="px-1.5 py-0.5 bg-sky-600 text-white rounded text-[10px] font-bold shrink-0">
+                                        #{rIdx + 1}
+                                      </span>
+                                      {isKeluar ? (
+                                        <code className="text-[10.5px] font-mono font-bold text-slate-900 truncate" title={computedNoSurat}>
+                                          {computedNoSurat}
+                                        </code>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          value={computedNoSurat}
+                                          onChange={(e) => {
+                                            const val = e.target.value;
+                                            handleUpdateTuLetterGroup(group.id, g => ({
+                                              ...g,
+                                              rows: g.rows.map((it, idx) => idx === rIdx ? { ...it, nomorSuratManual: val } : it)
+                                            }));
+                                          }}
+                                          placeholder={`No. Surat Masuk (Agenda #${computedAgenda || rIdx + 1})`}
+                                          className="w-full px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px]"
+                                        />
+                                      )}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={row.asalAtauTujuan}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        handleUpdateTuLetterGroup(group.id, g => ({
+                                          ...g,
+                                          rows: g.rows.map((it, idx) => idx === rIdx ? { ...it, asalAtauTujuan: val } : it)
+                                        }));
+                                      }}
+                                      placeholder={isKeluar ? 'Tujuan surat...' : 'Asal / pengirim surat...'}
+                                      className="sm:col-span-3 px-2 py-1 bg-white border border-slate-200 rounded text-[11px]"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={row.perihal}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        handleUpdateTuLetterGroup(group.id, g => ({
+                                          ...g,
+                                          rows: g.rows.map((it, idx) => idx === rIdx ? { ...it, perihal: val } : it)
+                                        }));
+                                      }}
+                                      placeholder="Perihal surat..."
+                                      className="sm:col-span-3 px-2 py-1 bg-white border border-slate-200 rounded text-[11px]"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={row.executorName}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        handleUpdateTuLetterGroup(group.id, g => ({
+                                          ...g,
+                                          rows: g.rows.map((it, idx) => idx === rIdx ? { ...it, executorName: val } : it)
+                                        }));
+                                      }}
+                                      placeholder="Pelaksana..."
+                                      className="sm:col-span-2 px-2 py-1 bg-white border border-slate-200 rounded text-[11px]"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleAddTuLetterGroup}
+                        className="px-3 py-1.5 text-xs font-bold text-sky-900 bg-white hover:bg-sky-100 border border-sky-300 rounded-lg flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ Tambah Tanggal / Kelompok Surat Lain</span>
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleAddTuLettersToQueue}
+                          className="px-3.5 py-1.5 text-xs font-bold text-sky-900 bg-sky-100 hover:bg-sky-200 border border-sky-300 rounded-lg cursor-pointer"
+                        >
+                          Masukkan ke Antrean Cepat AI ({totalTuBatchLetters} Surat)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveTuLettersDirectNow}
+                          disabled={isSavingTuBatchDirect}
+                          className="px-4 py-1.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 rounded-lg shadow-xs cursor-pointer"
+                        >
+                          {isSavingTuBatchDirect
+                            ? 'Menyimpan...'
+                            : `Simpan Langsung ${totalTuBatchLetters} Surat Sekarang`}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Panel Buat Cepat Banyak Surat/Tugas di 1 Tanggal (mis. Tgl 28 x 3 Surat) */}
                 {showSameDateBatch && (
