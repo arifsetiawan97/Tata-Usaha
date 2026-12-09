@@ -619,6 +619,7 @@ function buildFallbackSeedData() {
 }
 
 export function createInitialDbData() {
+  let baseData = null;
   const candidatePaths = [
     path.join(process.cwd(), 'data', 'db.json'),
     path.join(process.cwd(), 'data', 'db.backup.json')
@@ -628,12 +629,40 @@ export function createInitialDbData() {
       try {
         const raw = JSON.parse(fs.readFileSync(bundledDbPath, 'utf-8'));
         if (raw && typeof raw === 'object') {
-          return migrateAndNormalizeDb(raw).data;
+          baseData = raw;
+          break;
         }
       } catch {
         // Try next candidate
       }
     }
+  }
+
+  // Also check bundled modular snapshots in data/modules/ (may be newer than data/db.json)
+  const bundledModulesDir = path.join(process.cwd(), 'data', 'modules');
+  const bundledModularCombined = {};
+  let hasAnyBundledModule = false;
+  for (const modKey of ALL_STORAGE_MODULES) {
+    const modPath = path.join(bundledModulesDir, getModuleFileName(modKey));
+    if (fs.existsSync(modPath)) {
+      try {
+        const parsedMod = JSON.parse(fs.readFileSync(modPath, 'utf-8'));
+        if (parsedMod && typeof parsedMod === 'object') {
+          Object.assign(bundledModularCombined, parsedMod);
+          hasAnyBundledModule = true;
+        }
+      } catch {
+        // Ignore corrupt bundled module
+      }
+    }
+  }
+
+  if (hasAnyBundledModule) {
+    const merged = baseData ? { ...baseData, ...bundledModularCombined } : bundledModularCombined;
+    return migrateAndNormalizeDb(merged).data;
+  }
+  if (baseData) {
+    return migrateAndNormalizeDb(baseData).data;
   }
   return buildFallbackSeedData();
 }
@@ -1535,6 +1564,63 @@ function mirrorSlicesToLocalCache(slicesMap) {
 // CORE MODULAR READ & DIRTY-TRACKED WRITE + SAFE LEGACY MIGRATION
 // =====================================================================
 
+function isAccidentalEmptyBootstrap(existingAll) {
+  if (!existingAll || typeof existingAll !== 'object') return false;
+  const usersMod = existingAll[STORAGE_MODULES.USERS];
+  const layananMod = existingAll[STORAGE_MODULES.LAYANAN];
+  const notifMod = existingAll[STORAGE_MODULES.NOTIFIKASI];
+  const auditMod = existingAll[STORAGE_MODULES.AUDIT_LOGS];
+
+  // If any core module is missing, let normal missing-module seeding handle it
+  if (!usersMod || typeof usersMod !== 'object') return false;
+
+  const hasRegisteredUsers = Array.isArray(usersMod.accessUsers) && usersMod.accessUsers.length > 0;
+  const hasDeletedUsers =
+    Array.isArray(usersMod.deletedAccessUserIds) && usersMod.deletedAccessUserIds.length > 0;
+  const adminChanged = usersMod.adminAccount && usersMod.adminAccount.isDefaultCredentials === false;
+  if (hasRegisteredUsers || hasDeletedUsers || adminChanged) return false;
+
+  const hasOperationalData =
+    layananMod &&
+    typeof layananMod === 'object' &&
+    ((Array.isArray(layananMod.tasks) && layananMod.tasks.length > 0) ||
+      (Array.isArray(layananMod.inventories) && layananMod.inventories.length > 0) ||
+      (Array.isArray(layananMod.monthlyReports) && layananMod.monthlyReports.length > 0) ||
+      (Array.isArray(layananMod.annualReports) && layananMod.annualReports.length > 0) ||
+      (Array.isArray(layananMod.archives) && layananMod.archives.length > 0) ||
+      (Array.isArray(layananMod.libraryBooks) && layananMod.libraryBooks.length > 0) ||
+      (Array.isArray(layananMod.libraryMembers) && layananMod.libraryMembers.length > 0));
+  if (hasOperationalData) return false;
+
+  const hasAuditActivity =
+    auditMod &&
+    typeof auditMod === 'object' &&
+    ((Array.isArray(auditMod.auditLogs) && auditMod.auditLogs.length > 0) ||
+      (Array.isArray(auditMod.backups) && auditMod.backups.length > 0));
+  if (hasAuditActivity) return false;
+
+  const hasNotifActivity =
+    notifMod &&
+    typeof notifMod === 'object' &&
+    ((Array.isArray(notifMod.staffSubmissions) && notifMod.staffSubmissions.length > 0) ||
+      (Array.isArray(notifMod.softDeletedItems) && notifMod.softDeletedItems.length > 0));
+  if (hasNotifActivity) return false;
+
+  return true;
+}
+
+function hasMeaningfulData(data) {
+  if (!data || typeof data !== 'object') return false;
+  return (
+    (Array.isArray(data.accessUsers) && data.accessUsers.length > 0) ||
+    (Array.isArray(data.tasks) && data.tasks.length > 0) ||
+    (Array.isArray(data.inventories) && data.inventories.length > 0) ||
+    (Array.isArray(data.archives) && data.archives.length > 0) ||
+    (Array.isArray(data.libraryBooks) && data.libraryBooks.length > 0) ||
+    (Array.isArray(data.libraryMembers) && data.libraryMembers.length > 0)
+  );
+}
+
 async function resolveAndNormalizeLoadedModules({
   requestedKeys,
   rawModules,
@@ -1546,40 +1632,53 @@ async function resolveAndNormalizeLoadedModules({
   const resolvedSlices = {};
   const toPersist = {};
 
-  if (missingKeys.length > 0) {
-    // Check if legacy monolithic state exists (without deleting or mutating it)
-    const legacyRes = readLegacyFn ? await readLegacyFn() : { ok: true, data: null };
-    const legacyData = legacyRes?.ok && legacyRes.data && typeof legacyRes.data === 'object'
-      ? legacyRes.data
-      : null;
+  // Detect if a single-module pre-flight call (e.g. /api/admin/auth/status) previously seeded an empty users slice
+  const usersSliceLooksEmpty =
+    rawModules[STORAGE_MODULES.USERS] &&
+    typeof rawModules[STORAGE_MODULES.USERS] === 'object' &&
+    (!Array.isArray(rawModules[STORAGE_MODULES.USERS].accessUsers) ||
+      rawModules[STORAGE_MODULES.USERS].accessUsers.length === 0) &&
+    (!Array.isArray(rawModules[STORAGE_MODULES.USERS].deletedAccessUserIds) ||
+      rawModules[STORAGE_MODULES.USERS].deletedAccessUserIds.length === 0) &&
+    rawModules[STORAGE_MODULES.USERS].adminAccount?.isDefaultCredentials !== false;
 
-    if (legacyData) {
-      // Non-destructive one-time migration from legacy key to modular keys:
-      // Inspect existing modular keys first so we NEVER overwrite modules that already have newer modular data
-      const allExistingRes = readAllModulesFn ? await readAllModulesFn() : { ok: true, modules: rawModules };
-      const existingAll = allExistingRes?.ok && allExistingRes.modules ? allExistingRes.modules : rawModules;
-      const normalizedLegacyAll = extractAllModuleSlices(migrateAndNormalizeDb(legacyData).data);
+  if (missingKeys.length > 0 || usersSliceLooksEmpty) {
+    const allExistingRes = readAllModulesFn ? await readAllModulesFn() : { ok: true, modules: rawModules };
+    const existingAll = allExistingRes?.ok && allExistingRes.modules ? allExistingRes.modules : rawModules;
+    const anyModuleMissingGlobally = ALL_STORAGE_MODULES.some(
+      k => !existingAll[k] || typeof existingAll[k] !== 'object'
+    );
+    const accidentalEmpty = isAccidentalEmptyBootstrap(existingAll);
 
-      for (const modKey of ALL_STORAGE_MODULES) {
-        const existingMod = existingAll[modKey];
-        if (!existingMod || typeof existingMod !== 'object') {
-          toPersist[modKey] = normalizedLegacyAll[modKey];
-          if (requestedKeys.includes(modKey)) {
-            resolvedSlices[modKey] = normalizedLegacyAll[modKey];
+    if (anyModuleMissingGlobally || accidentalEmpty) {
+      // Check if legacy monolithic state exists (without deleting or mutating it)
+      const legacyRes = readLegacyFn ? await readLegacyFn() : { ok: true, data: null };
+      const legacyData =
+        legacyRes?.ok && legacyRes.data && typeof legacyRes.data === 'object' ? legacyRes.data : null;
+
+      if (legacyData && (!accidentalEmpty || hasMeaningfulData(legacyData))) {
+        const normalizedLegacyAll = extractAllModuleSlices(migrateAndNormalizeDb(legacyData).data);
+        for (const modKey of ALL_STORAGE_MODULES) {
+          const existingMod = existingAll[modKey];
+          if (!existingMod || typeof existingMod !== 'object' || accidentalEmpty) {
+            toPersist[modKey] = normalizedLegacyAll[modKey];
+            if (requestedKeys.includes(modKey)) {
+              resolvedSlices[modKey] = normalizedLegacyAll[modKey];
+            }
           }
         }
-      }
-    } else if (missingKeys.length === ALL_STORAGE_MODULES.length) {
-      // Fresh bootstrap (no legacy key in cloud yet; check bundled local seed or fallback defaults)
-      const allExistingRes = readAllModulesFn ? await readAllModulesFn() : { ok: true, modules: rawModules };
-      const existingAll = allExistingRes?.ok && allExistingRes.modules ? allExistingRes.modules : rawModules;
-      const allEmpty = ALL_STORAGE_MODULES.every(k => !existingAll[k] || typeof existingAll[k] !== 'object');
-      if (allEmpty) {
-        const seededAll = extractAllModuleSlices(createInitialDbData());
-        for (const modKey of ALL_STORAGE_MODULES) {
-          toPersist[modKey] = seededAll[modKey];
-          if (requestedKeys.includes(modKey)) {
-            resolvedSlices[modKey] = seededAll[modKey];
+      } else {
+        const initialSeed = createInitialDbData();
+        if (!accidentalEmpty || hasMeaningfulData(initialSeed)) {
+          const seededAll = extractAllModuleSlices(initialSeed);
+          for (const modKey of ALL_STORAGE_MODULES) {
+            const existingMod = existingAll[modKey];
+            if (!existingMod || typeof existingMod !== 'object' || accidentalEmpty) {
+              toPersist[modKey] = seededAll[modKey];
+              if (requestedKeys.includes(modKey)) {
+                resolvedSlices[modKey] = seededAll[modKey];
+              }
+            }
           }
         }
       }

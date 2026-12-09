@@ -762,11 +762,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   }, [applyServerStatePayload]);
 
-  const fetchLatestState = useCallback(async (): Promise<RegisteredAccessUser[]> => {
-    if (isFetchingRef.current) return accessUsersRef.current;
+  const fetchSeqRef = useRef(0);
+
+  const fetchLatestState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
+    if (isFetchingRef.current && !force) return accessUsersRef.current;
+    const seq = ++fetchSeqRef.current;
     isFetchingRef.current = true;
     try {
       const json = await storageService.fetchServerState();
+      if (seq < fetchSeqRef.current) {
+        return accessUsersRef.current;
+      }
       if (!json) {
         setServerStorageMode('offline');
         setCloudPersistent(false);
@@ -819,25 +825,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('synced');
       return accessUsersRef.current;
     } catch {
-      setServerStorageMode('offline');
-      setCloudPersistent(false);
-      setSyncStatus('offline');
-      setConnectionError('Gagal menghubungi server Database Admin. Klik Coba Lagi untuk menghubungkan ulang.');
+      if (seq >= fetchSeqRef.current) {
+        setServerStorageMode('offline');
+        setCloudPersistent(false);
+        setSyncStatus('offline');
+        setConnectionError('Gagal menghubungi server Database Admin. Klik Coba Lagi untuk menghubungkan ulang.');
+      }
       return accessUsersRef.current;
     } finally {
-      isFetchingRef.current = false;
+      if (seq >= fetchSeqRef.current) {
+        isFetchingRef.current = false;
+      }
       setIsInitialLoading(false);
     }
   }, [applyServerStatePayload, trackedUsername]);
 
-  const refreshAccessState = useCallback(async (_force: boolean = false): Promise<RegisteredAccessUser[]> => {
-    return fetchLatestState();
+  const refreshAccessState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
+    return fetchLatestState(force);
   }, [fetchLatestState]);
 
   const retryConnection = useCallback(async () => {
     setIsInitialLoading(true);
     setConnectionError(null);
-    await fetchLatestState();
+    await fetchLatestState(true);
     await refreshAdminAuthStatus();
   }, [fetchLatestState, refreshAdminAuthStatus]);
 
@@ -2578,7 +2588,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setApprovedSchoolHeader(null);
       }
     }
-    await fetchLatestState();
+    await fetchLatestState(true);
     return {
       ok: true,
       user: registered,
@@ -2628,7 +2638,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveNavTab('dashboard');
     setSessionExpiredNotice(null);
 
-    await fetchLatestState();
+    await fetchLatestState(true);
     return {
       ok: true,
       user: loggedInUser,
