@@ -13,6 +13,7 @@ import {
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 import { computeLibraryMemberRecap, parseBookDateParts } from '../../utils/libraryStatsHelper';
+import { isOfficialStudioLetterRecord } from '../../utils/suratResmiHelper';
 import {
   ArrowRight,
   Award,
@@ -703,24 +704,29 @@ export const RoleDashboardView: React.FC<RoleDashboardViewProps> = ({ role }) =>
             </p>
           </button>
 
-          {role === 'TU' ? (
-            <button
-              type="button"
-              onClick={() => setRoleSubTab('TU', 'berita_acara')}
-              className="text-left bg-white/95 border border-slate-200 hover:border-indigo-300 rounded-2xl p-4 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-500">Persuratan &amp; Berita Acara</span>
-                <ScrollText className="w-4 h-4 text-indigo-600 shrink-0" />
-              </div>
-              <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">
-                {letterTasksCount + beritaAcaraHistory.length}
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                {letterTasksCount} surat harian · {beritaAcaraHistory.length} berita acara
-              </p>
-            </button>
-          ) : (
+          {role === 'TU' ? (() => {
+            const beritaAcaraSavedCount = beritaAcaraHistory.filter(
+              item => !isOfficialStudioLetterRecord(item)
+            ).length;
+            return (
+              <button
+                type="button"
+                onClick={() => setRoleSubTab('TU', 'berita_acara')}
+                className="text-left bg-white/95 border border-slate-200 hover:border-indigo-300 rounded-2xl p-4 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-500">Persuratan &amp; Berita Acara</span>
+                  <ScrollText className="w-4 h-4 text-indigo-600 shrink-0" />
+                </div>
+                <p className="text-2xl font-extrabold text-slate-900 mt-2 tabular-nums">
+                  {letterTasksCount + beritaAcaraSavedCount}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                  {letterTasksCount} surat harian · {beritaAcaraSavedCount} berita acara
+                </p>
+              </button>
+            );
+          })() : (
             <button
               type="button"
               onClick={() => setRoleSubTab(role, 'monthly')}

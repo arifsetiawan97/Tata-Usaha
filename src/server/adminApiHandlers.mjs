@@ -421,6 +421,7 @@ async function handleAdminResetConfirm(req, res, db) {
     undefined,
     db.serverSecurityPepper
   );
+  setSessionCookie(res, issued.token);
 
   return res.status(200).json({
     ok: true,
@@ -546,8 +547,9 @@ export async function handleAuthAction(action, req, res) {
   const authModulesMap = {
     register: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
     login: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    session: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS],
     'status-lookup': [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS],
-    refresh: [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    refresh: [STORAGE_MODULES.USERS, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
     'request-reset': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
     'admin-reset-request': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
     'admin-reset-confirm': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
@@ -555,6 +557,66 @@ export async function handleAuthAction(action, req, res) {
     logout: [],
   };
   const db = await readDbModules(authModulesMap[action] || [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
+
+  if (action === 'session' && (req.method === 'GET' || req.method === 'POST')) {
+    const ctx = await resolveAuthContext(req, db);
+    if (ctx.isStaff && ctx.userRecord) {
+      const issued = signSessionToken(
+        {
+          sub: ctx.userRecord.id,
+          username: ctx.userRecord.username,
+          namaLengkap: ctx.userRecord.namaLengkap,
+          role: ctx.userRecord.role,
+          sessionType: 'staff'
+        },
+        undefined,
+        db.serverSecurityPepper
+      );
+      setSessionCookie(res, issued.token);
+      return res.status(200).json({
+        ok: true,
+        authenticated: true,
+        isAdmin: false,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        requiresPasswordChange: Boolean(ctx.userRecord.mustChangePassword),
+        user: sanitizeAccessUserForClient(ctx.userRecord, { includeTempResetCode: true }),
+        approvedSchoolHeader: resolveApprovedSchoolHeader(db, ctx.userRecord)
+      });
+    }
+    if (ctx.isAdmin) {
+      const adminAcc = db.adminAccount;
+      const issuedAdmin = signSessionToken(
+        {
+          sub: adminAcc?.id || 'admin-root',
+          username: adminAcc?.username || 'admin',
+          namaLengkap: adminAcc?.namaLengkap || 'Administrator Utama',
+          role: 'ADMIN',
+          sessionType: 'admin'
+        },
+        undefined,
+        db.serverSecurityPepper
+      );
+      setSessionCookie(res, issuedAdmin.token);
+      return res.status(200).json({
+        ok: true,
+        authenticated: true,
+        isAdmin: true,
+        token: issuedAdmin.token,
+        expiresAt: issuedAdmin.expiresAt,
+        adminProfile: sanitizeAdminProfile(adminAcc)
+      });
+    }
+    if (ctx.expired) {
+      clearSessionCookie(res);
+    }
+    return res.status(200).json({ ok: true, authenticated: false });
+  }
+
+  if (action === 'logout' && (req.method === 'POST' || req.method === 'GET')) {
+    clearSessionCookie(res);
+    return res.status(200).json({ ok: true, message: 'Sesi berhasil diakhiri.' });
+  }
 
   if (action === 'register' && req.method === 'POST') {
     const namaLengkap = String(body.namaLengkap || '').trim();
@@ -709,14 +771,53 @@ for (const u of existingUsers) {
       return res.status(400).json({ ok: false, message: 'Nama pengguna dan sandi wajib diisi.' });
     }
 
-    // Check if logging in with Admin username/email from the unified portal (when no specific operator card was forced)
+    const rules = { ...DEFAULT_ACCESS_RULES, ...(db.accessRules || {}) };
+    const matchingUsers = (db.accessUsers || []).filter(
+      u => u.username.toLowerCase() === cleanUsername.toLowerCase()
+    );
+
     const adminAcc = db.adminAccount;
-    if (adminAcc && !expectedRole) {
-      const idLower = cleanUsername.toLowerCase();
-      const matchesAdminId =
-        idLower === String(adminAcc.username || 'admin').toLowerCase() ||
-        (adminAcc.email && idLower === String(adminAcc.email).toLowerCase());
-      if (matchesAdminId) {
+    const idLower = cleanUsername.toLowerCase();
+    const matchesAdminId = Boolean(
+      adminAcc &&
+        !expectedRole &&
+        (idLower === String(adminAcc.username || 'admin').toLowerCase() ||
+          (adminAcc.email && idLower === String(adminAcc.email).toLowerCase()))
+    );
+
+    // Determine whether staff account(s) should handle this login BEFORE any Admin portal fallback
+    let verifiedStaffCandidate = null;
+    if (matchingUsers.length > 0) {
+      if (expectedRole) {
+        if (rules.enforceSingleServicePerUser && matchingUsers[0].role !== expectedRole) {
+          return res.status(403).json({
+            ok: false,
+            message: `Akses layanan ditolak! Pengguna "@${matchingUsers[0].username}" hanya terdaftar untuk layanan ${ROLE_LABELS_MAP[matchingUsers[0].role]}.`
+          });
+        }
+        verifiedStaffCandidate = matchingUsers.find(u => u.role === expectedRole) || null;
+        if (!verifiedStaffCandidate) {
+          return res.status(403).json({
+            ok: false,
+            message: `Pengguna "@${cleanUsername}" tidak memiliki akses untuk layanan ${ROLE_LABELS_MAP[expectedRole]}.`
+          });
+        }
+      } else {
+        for (const u of matchingUsers) {
+          if (await verifyUserCredentials(u, cleanPassword)) {
+            verifiedStaffCandidate = u;
+            break;
+          }
+        }
+      }
+    }
+
+    // Authenticate as Admin ONLY when not entering a service card AND no verified staff user matched
+    if (matchesAdminId && (!verifiedStaffCandidate || expectedRole === undefined && idLower === 'admin')) {
+      const staffOwnsCredentials = Boolean(
+        verifiedStaffCandidate && (await verifyUserCredentials(verifiedStaffCandidate, cleanPassword))
+      );
+      if (!staffOwnsCredentials) {
         if (adminAcc.status !== 'ACTIVE') {
           return res.status(403).json({ ok: false, message: 'Akun Admin sedang nonaktif.' });
         }
@@ -724,7 +825,40 @@ for (const u of existingUsers) {
         const adminPassOk = envPass
           ? timingSafeEqualStr(cleanPassword, envPass)
           : await verifySecret(cleanPassword, adminAcc.passwordHash || db.adminCredentialHash);
-        if (!adminPassOk) {
+        if (adminPassOk) {
+          resetLoginRateLimit(`staff:${getClientIpKey(req)}`);
+          maybeRunScheduledBackup(db);
+          appendAuditLog(db, {
+            actor: adminAcc.username,
+            actorRole: 'ADMIN',
+            action: 'ADMIN_LOGIN_SUCCESS',
+            targetDatabase: 'system',
+            status: 'SUCCESS',
+            detail: `Admin @${adminAcc.username} masuk melalui portal akun.`
+          });
+          await writeDb(db);
+          const issuedAdmin = signSessionToken(
+            {
+              sub: adminAcc.id || 'admin-root',
+              username: adminAcc.username || 'admin',
+              namaLengkap: adminAcc.namaLengkap || 'Administrator Utama',
+              role: 'ADMIN',
+              sessionType: 'admin'
+            },
+            undefined,
+            db.serverSecurityPepper
+          );
+          setSessionCookie(res, issuedAdmin.token);
+          return res.status(200).json({
+            ok: true,
+            isAdmin: true,
+            token: issuedAdmin.token,
+            expiresAt: issuedAdmin.expiresAt,
+            adminProfile: sanitizeAdminProfile(adminAcc),
+            message: `Selamat datang kembali, ${adminAcc.namaLengkap || 'Administrator'}!`
+          });
+        }
+        if (matchingUsers.length === 0) {
           appendAuditLog(db, {
             actor: cleanUsername,
             actorRole: 'ADMIN',
@@ -736,43 +870,8 @@ for (const u of existingUsers) {
           await writeDb(db);
           return res.status(401).json({ ok: false, message: 'Username atau sandi Admin tidak sesuai.' });
         }
-        resetLoginRateLimit(`staff:${getClientIpKey(req)}`);
-        maybeRunScheduledBackup(db);
-        appendAuditLog(db, {
-          actor: adminAcc.username,
-          actorRole: 'ADMIN',
-          action: 'ADMIN_LOGIN_SUCCESS',
-          targetDatabase: 'system',
-          status: 'SUCCESS',
-          detail: `Admin @${adminAcc.username} masuk melalui portal akun.`
-        });
-        await writeDb(db);
-        const issuedAdmin = signSessionToken(
-          {
-            sub: adminAcc.id || 'admin-root',
-            username: adminAcc.username || 'admin',
-            namaLengkap: adminAcc.namaLengkap || 'Administrator Utama',
-            role: 'ADMIN',
-            sessionType: 'admin'
-          },
-          undefined,
-          db.serverSecurityPepper
-        );
-        return res.status(200).json({
-          ok: true,
-          isAdmin: true,
-          token: issuedAdmin.token,
-          expiresAt: issuedAdmin.expiresAt,
-          adminProfile: sanitizeAdminProfile(adminAcc),
-          message: `Selamat datang kembali, ${adminAcc.namaLengkap || 'Administrator'}!`
-        });
       }
     }
-
-    const rules = { ...DEFAULT_ACCESS_RULES, ...(db.accessRules || {}) };
-    const matchingUsers = (db.accessUsers || []).filter(
-      u => u.username.toLowerCase() === cleanUsername.toLowerCase()
-    );
 
     if (matchingUsers.length === 0) {
       appendAuditLog(db, {
@@ -790,31 +889,7 @@ for (const u of existingUsers) {
       });
     }
 
-    let targetUser;
-    if (expectedRole) {
-      if (rules.enforceSingleServicePerUser && matchingUsers[0].role !== expectedRole) {
-        return res.status(403).json({
-          ok: false,
-          message: `Akses layanan ditolak! Pengguna "@${matchingUsers[0].username}" hanya terdaftar untuk layanan ${ROLE_LABELS_MAP[matchingUsers[0].role]}.`
-        });
-      }
-      targetUser = matchingUsers.find(u => u.role === expectedRole);
-      if (!targetUser) {
-        return res.status(403).json({
-          ok: false,
-          message: `Pengguna "@${cleanUsername}" tidak memiliki akses untuk layanan ${ROLE_LABELS_MAP[expectedRole]}.`
-        });
-      }
-    } else {
-     let matchedUser = null;
-for (const u of matchingUsers) {
-  if (await verifyUserCredentials(u, cleanPassword)) {
-    matchedUser = u;
-    break;
-  }
-}
-targetUser = matchedUser || matchingUsers[0];
-    }
+    const targetUser = verifiedStaffCandidate || matchingUsers[0];
 
     if (targetUser.status === 'REJECTED') {
       return res.status(403).json({
@@ -886,6 +961,7 @@ targetUser = matchedUser || matchingUsers[0];
       undefined,
       db.serverSecurityPepper
     );
+    setSessionCookie(res, issued.token);
 
     return res.status(200).json({
       ok: true,
@@ -902,27 +978,52 @@ targetUser = matchedUser || matchingUsers[0];
 
   if (action === 'refresh' && req.method === 'POST') {
     const ctx = await resolveAuthContext(req, db);
-    if (!ctx.isStaff || !ctx.userRecord) {
-     clearSessionCookie(res); 
-      return res.status(401).json({ ok: false, message: 'Sesi pengguna berakhir. Silakan masuk ulang.' });
+    if (ctx.isStaff && ctx.userRecord) {
+      const issued = signSessionToken(
+        {
+          sub: ctx.userRecord.id,
+          username: ctx.userRecord.username,
+          namaLengkap: ctx.userRecord.namaLengkap,
+          role: ctx.userRecord.role,
+          sessionType: 'staff'
+        },
+        undefined,
+        db.serverSecurityPepper
+      );
+      setSessionCookie(res, issued.token);
+      return res.status(200).json({
+        ok: true,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        requiresPasswordChange: Boolean(ctx.userRecord.mustChangePassword),
+        user: sanitizeAccessUserForClient(ctx.userRecord, { includeTempResetCode: true }),
+        approvedSchoolHeader: resolveApprovedSchoolHeader(db, ctx.userRecord)
+      });
     }
-    const issued = signSessionToken(
-      {
-        sub: ctx.userRecord.id,
-        username: ctx.userRecord.username,
-        namaLengkap: ctx.userRecord.namaLengkap,
-        role: ctx.userRecord.role,
-        sessionType: 'staff'
-      },
-      undefined,
-      db.serverSecurityPepper
-    );
-    return res.status(200).json({
-      ok: true,
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-      user: sanitizeAccessUserForClient(ctx.userRecord, { includeTempResetCode: true })
-    });
+    if (ctx.isAdmin) {
+      const adminAcc = db.adminAccount;
+      const issuedAdmin = signSessionToken(
+        {
+          sub: adminAcc?.id || 'admin-root',
+          username: adminAcc?.username || 'admin',
+          namaLengkap: adminAcc?.namaLengkap || 'Administrator Utama',
+          role: 'ADMIN',
+          sessionType: 'admin'
+        },
+        undefined,
+        db.serverSecurityPepper
+      );
+      setSessionCookie(res, issuedAdmin.token);
+      return res.status(200).json({
+        ok: true,
+        isAdmin: true,
+        token: issuedAdmin.token,
+        expiresAt: issuedAdmin.expiresAt,
+        adminProfile: sanitizeAdminProfile(adminAcc)
+      });
+    }
+    clearSessionCookie(res);
+    return res.status(401).json({ ok: false, message: 'Sesi pengguna berakhir. Silakan masuk ulang.' });
   }
 
   if (action === 'request-reset' && req.method === 'POST') {
@@ -1690,7 +1791,7 @@ export async function handleStaffSelfSave(req, res) {
       staffLaki,
       staffPerempuan,
       staffTendik: staffLaki + staffPerempuan > 0 ? staffLaki + staffPerempuan : Math.max(0, Number(incoming.staffTendik) || 0),
-      isManualOverride: incoming.isManualOverride !== undefined ? Boolean(incoming.isManualOverride) : true,
+      isManualOverride: incoming.isManualOverride !== undefined ? Boolean(incoming.isManualOverride) : false,
       lastUpdated: now.slice(0, 10),
       userId: isolationKey,
       username: actorName,

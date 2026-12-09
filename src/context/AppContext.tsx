@@ -301,9 +301,64 @@ const ROLE_LABELS_MAP: Record<RoleType, string> = {
 const STORAGE_KEYS = {
   TRACKED_USERNAME: 'siops_tracked_username',
   SUBTABS: 'siops_role_subtabs',
+  ACTIVE_NAV_TAB: 'siops_active_nav_tab',
   PINS: 'siops_role_pins',
   PRINT_SETTINGS: 'siops_operator_print_settings'
 };
+
+const EMPTY_LIBRARY_MEMBER_STATS: LibraryMemberStats = {
+  siswaLaki: 0,
+  siswaPerempuan: 0,
+  guruPendidik: 0,
+  guruLaki: 0,
+  guruPerempuan: 0,
+  staffTendik: 0,
+  staffLaki: 0,
+  staffPerempuan: 0,
+  isManualOverride: false,
+  lastUpdated: ''
+};
+
+function computeDirectoryLibraryStats(members: LibraryMemberItem[]): LibraryMemberStats {
+  const today = new Date().toISOString().split('T')[0];
+  let siswaLaki = 0;
+  let siswaPerempuan = 0;
+  let guruLaki = 0;
+  let guruPerempuan = 0;
+  let staffLaki = 0;
+  let staffPerempuan = 0;
+
+  for (const m of members) {
+    if (!m) continue;
+    const status = String(m.status || 'aktif').trim().toLowerCase();
+    if (status === 'tamat' || status === 'alumni' || status === 'nonaktif') continue;
+    const tipe = String(m.tipeAnggota || 'SISWA').trim().toUpperCase();
+    const isP = String(m.jenisKelamin || 'L').trim().toUpperCase().startsWith('P');
+    if (tipe.includes('GURU') || tipe.includes('PENDIDIK')) {
+      if (isP) guruPerempuan += 1;
+      else guruLaki += 1;
+    } else if (tipe.includes('STAF') || tipe.includes('TENDIK') || tipe.includes('TU')) {
+      if (isP) staffPerempuan += 1;
+      else staffLaki += 1;
+    } else {
+      if (isP) siswaPerempuan += 1;
+      else siswaLaki += 1;
+    }
+  }
+
+  return {
+    siswaLaki,
+    siswaPerempuan,
+    guruLaki,
+    guruPerempuan,
+    guruPendidik: guruLaki + guruPerempuan,
+    staffLaki,
+    staffPerempuan,
+    staffTendik: staffLaki + staffPerempuan,
+    isManualOverride: false,
+    lastUpdated: today
+  };
+}
 
 export const DEFAULT_OPERATOR_PRINT_SETTINGS: OperatorPrintSettings = {
   paperSize: 'A4',
@@ -434,7 +489,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const [activeNavTab, setActiveNavTab] = useState<string>('dashboard');
+  const [activeNavTab, setActiveNavTabState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.ACTIVE_NAV_TAB) || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
+  const setActiveNavTab = useCallback((tab: string) => {
+    setActiveNavTabState(tab);
+    try {
+      if (tab && tab !== 'dashboard') {
+        localStorage.setItem(STORAGE_KEYS.ACTIVE_NAV_TAB, tab);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_NAV_TAB);
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [serverStorageMode, setServerStorageMode] = useState<ServerStorageMode>('local-file');
   const [cloudPersistent, setCloudPersistent] = useState<boolean>(true);
@@ -546,10 +619,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   schoolConfigRef.current = schoolConfig;
   const currentUserRef = useRef<RegisteredAccessUser | null>(currentUser);
   currentUserRef.current = currentUser;
+  const libraryMembersRef = useRef<LibraryMemberItem[]>(libraryMembers);
+  libraryMembersRef.current = libraryMembers;
+  const libraryMemberStatsRef = useRef<LibraryMemberStats>(libraryMemberStats);
+  libraryMemberStatsRef.current = libraryMemberStats;
   const accessUsersRef = useRef<RegisteredAccessUser[]>(accessUsers);
   accessUsersRef.current = accessUsers;
   const adminAuthStatusRef = useRef<AdminAuthStatusState>(adminAuthStatus);
   adminAuthStatusRef.current = adminAuthStatus;
+  const hasBootstrappedRef = useRef(false);
   const hasHydratedFromServerRef = useRef(false);
   const isFetchingRef = useRef(false);
   const fetchSeqRef = useRef(0);
@@ -683,6 +761,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLibraryMemberStats(userStats);
       } else if (serverData.libraryMemberStats && typeof serverData.libraryMemberStats === 'object') {
         setLibraryMemberStats(serverData.libraryMemberStats);
+      } else if (serverData.libraryMemberStats === null) {
+        setLibraryMemberStats(EMPTY_LIBRARY_MEMBER_STATS);
       }
     }
     if (serverData.userServiceBackgrounds && typeof serverData.userServiceBackgrounds === 'object') {
@@ -905,11 +985,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => storageService.setOnAuthExpired(null);
   }, []);
 
-  // Initial Hydration + Admin Auth Status Check
+  // Initial Session Restore + Hydration + Admin Auth Status Check
   useEffect(() => {
-    fetchLatestState();
-    refreshAdminAuthStatus();
-  }, [fetchLatestState, refreshAdminAuthStatus]);
+    if (hasBootstrappedRef.current) return;
+    hasBootstrappedRef.current = true;
+    let active = true;
+    (async () => {
+      try {
+        const sessionRes = await storageService.authRestoreSession();
+        if (!active) return;
+        if (sessionRes.ok && sessionRes.data?.authenticated) {
+          if (!sessionRes.data.isAdmin && sessionRes.data.user) {
+            const restoredUser = sessionRes.data.user;
+            currentUserRef.current = restoredUser;
+            setTrackedUsername(restoredUser.username);
+            setTrackedUserAccount(restoredUser);
+            setApprovedSchoolHeader(sessionRes.data.approvedSchoolHeader || null);
+            setCurrentUser(restoredUser);
+            setCurrentRoleState(restoredUser.role);
+            setSessionExpiredNotice(null);
+          } else if (sessionRes.data.isAdmin) {
+            setIsAdminAuthenticated(true);
+            if (sessionRes.data.adminProfile) {
+              setAdminProfile(sessionRes.data.adminProfile);
+            }
+            setSessionExpiredNotice(null);
+            refreshAdminDashboard();
+          }
+        }
+      } finally {
+        if (active) {
+          await fetchLatestState(true);
+          await refreshAdminAuthStatus();
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [fetchLatestState, refreshAdminAuthStatus, refreshAdminDashboard, setCurrentUser, setTrackedUsername]);
 
   // Sync tracked user notification immediately when trackedUsername changes
   useEffect(() => {
@@ -1558,21 +1672,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteTask = (id: string) => {
+    setTasks(prev => prev.filter(t => t.id !== id));
     performUserOrAdminSoftDelete('tasks', id, 'Jurnal Tugas').then(res => {
-      if (res.ok) {
-        setTasks(prev => prev.filter(t => t.id !== id));
+      if (!res.ok) {
+        fetchLatestState(true);
       }
     });
   };
 
   const deleteMultipleTasks = async (ids: string[]): Promise<boolean> => {
     if (!ids || ids.length === 0) return false;
+    const optimisticSet = new Set(ids);
+    setTasks(prev => prev.filter(t => !optimisticSet.has(t.id)));
     const res = await performUserOrAdminBatchSoftDelete('tasks', ids, 'Jurnal Tugas');
     if (res.ok) {
       const idSet = new Set(res.deletedIds);
       setTasks(prev => prev.filter(t => !idSet.has(t.id)));
       return true;
     }
+    fetchLatestState(true);
     return false;
   };
 
@@ -1670,17 +1788,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteLibraryBook = (id: string) => {
+    setLibraryBooks(prev => prev.filter(b => b.id !== id));
     performUserOrAdminSoftDelete('libraryBooks', id, 'Koleksi Buku').then(res => {
-      if (res.ok) setLibraryBooks(prev => prev.filter(b => b.id !== id));
+      if (!res.ok) {
+        fetchLatestState(true);
+      }
     });
   };
 
   const deleteMultipleLibraryBooks = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    const optimisticSet = new Set(ids);
+    setLibraryBooks(prev => prev.filter(b => !optimisticSet.has(b.id)));
     performUserOrAdminBatchSoftDelete('libraryBooks', ids, 'Koleksi Buku').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
         setLibraryBooks(prev => prev.filter(b => !idSet.has(b.id)));
+      } else {
+        fetchLatestState(true);
       }
     });
   };
@@ -1712,6 +1837,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const syncMemberStatsAfterDeletion = useCallback((remainingMembers: LibraryMemberItem[]) => {
+    const currentStats = libraryMemberStatsRef.current;
+    const shouldResetToEmpty = remainingMembers.length === 0;
+    const isDirectoryMode = currentStats?.isManualOverride !== true;
+    if (!shouldResetToEmpty && !isDirectoryMode) return;
+
+    const nextStats: LibraryMemberStats = shouldResetToEmpty
+      ? { ...EMPTY_LIBRARY_MEMBER_STATS, lastUpdated: new Date().toISOString().split('T')[0] }
+      : computeDirectoryLibraryStats(remainingMembers);
+
+    setLibraryMemberStats(nextStats);
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+    } else if (storageService.getAdminToken()) {
+      persistDirectAdminState({ libraryMemberStats: nextStats }, 'Sinkronisasi Statistik Anggota');
+    }
+  }, [persistDirectAdminState]);
+
   const addLibraryMember = (member: Omit<LibraryMemberItem, 'id'>) => {
     const today = new Date().toISOString().split('T')[0];
     const newMember: LibraryMemberItem = {
@@ -1724,11 +1867,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('libraryMembers', 'CREATE', newMember, 'Anggota Perpustakaan').then(res => {
       if (!res.ok) return;
       const savedMember = (res.savedRecord as LibraryMemberItem) || newMember;
-      setLibraryMembers(prev => upsertIntoStateList(prev, savedMember, res.replacedId, true));
-      const t = String(member.tipeAnggota || 'SISWA').toUpperCase();
-      const isP = member.jenisKelamin === 'P';
-      setLibraryMemberStats(prev => {
-        const next: LibraryMemberStats = {
+      const updatedMembers = upsertIntoStateList(libraryMembersRef.current, savedMember, res.replacedId, true);
+      setLibraryMembers(updatedMembers);
+      const prev = libraryMemberStatsRef.current;
+      const isManual = prev?.isManualOverride === true;
+      let nextStats: LibraryMemberStats;
+      if (!isManual) {
+        nextStats = computeDirectoryLibraryStats(updatedMembers);
+      } else {
+        const t = String(member.tipeAnggota || 'SISWA').toUpperCase();
+        const isP = member.jenisKelamin === 'P';
+        nextStats = {
           siswaLaki: Number(prev.siswaLaki) || 0,
           siswaPerempuan: Number(prev.siswaPerempuan) || 0,
           guruPendidik: Number(prev.guruPendidik) || 0,
@@ -1737,27 +1886,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           staffTendik: Number(prev.staffTendik) || 0,
           staffLaki: Number(prev.staffLaki) || 0,
           staffPerempuan: Number(prev.staffPerempuan) || 0,
+          isManualOverride: true,
           lastUpdated: today
         };
         if (t === 'GURU') {
-          next.guruPendidik += 1;
-          if (isP) next.guruPerempuan = (next.guruPerempuan || 0) + 1;
-          else next.guruLaki = (next.guruLaki || 0) + 1;
+          nextStats.guruPendidik += 1;
+          if (isP) nextStats.guruPerempuan = (nextStats.guruPerempuan || 0) + 1;
+          else nextStats.guruLaki = (nextStats.guruLaki || 0) + 1;
         } else if (t === 'STAFF') {
-          next.staffTendik += 1;
-          if (isP) next.staffPerempuan = (next.staffPerempuan || 0) + 1;
-          else next.staffLaki = (next.staffLaki || 0) + 1;
+          nextStats.staffTendik += 1;
+          if (isP) nextStats.staffPerempuan = (nextStats.staffPerempuan || 0) + 1;
+          else nextStats.staffLaki = (nextStats.staffLaki || 0) + 1;
         } else {
-          if (isP) next.siswaPerempuan += 1;
-          else next.siswaLaki += 1;
+          if (isP) nextStats.siswaPerempuan += 1;
+          else nextStats.siswaLaki += 1;
         }
-        if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-          storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: next });
-        } else if (storageService.getAdminToken()) {
-          persistDirectAdminState({ libraryMemberStats: next }, 'Statistik Anggota');
-        }
-        return next;
-      });
+      }
+      setLibraryMemberStats(nextStats);
+      if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+        storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+      } else if (storageService.getAdminToken()) {
+        persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
+      }
     });
   };
 
@@ -1771,17 +1921,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteLibraryMember = (id: string) => {
+    const remaining = libraryMembersRef.current.filter(m => m.id !== id);
+    setLibraryMembers(remaining);
     performUserOrAdminSoftDelete('libraryMembers', id, 'Anggota Perpustakaan').then(res => {
-      if (res.ok) setLibraryMembers(prev => prev.filter(m => m.id !== id));
+      if (res.ok) {
+        syncMemberStatsAfterDeletion(remaining);
+      } else {
+        fetchLatestState(true);
+      }
     });
   };
 
   const deleteMultipleLibraryMembers = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    const optimisticSet = new Set(ids);
+    const optimisticRemaining = libraryMembersRef.current.filter(m => !optimisticSet.has(m.id));
+    setLibraryMembers(optimisticRemaining);
     performUserOrAdminBatchSoftDelete('libraryMembers', ids, 'Anggota Perpustakaan').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
-        setLibraryMembers(prev => prev.filter(m => !idSet.has(m.id)));
+        const remaining = libraryMembersRef.current.filter(m => !idSet.has(m.id));
+        setLibraryMembers(remaining);
+        syncMemberStatsAfterDeletion(remaining);
+      } else {
+        fetchLatestState(true);
       }
     });
   };
@@ -1800,7 +1963,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'libraryMembers', records: withIds }).then(res => {
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          setLibraryMembers(prev => [...res.data!.savedRecords!, ...prev]);
+          const nextMembers = [...res.data!.savedRecords!, ...libraryMembersRef.current];
+          setLibraryMembers(nextMembers);
+          if (libraryMemberStatsRef.current?.isManualOverride !== true) {
+            const nextStats = computeDirectoryLibraryStats(nextMembers);
+            setLibraryMemberStats(nextStats);
+            storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+          }
           showActionFeedback(true, `${res.data.savedRecords.length} anggota diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor data anggota.'));
@@ -1809,7 +1978,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (storageService.getAdminToken()) {
       const next = [...withIds, ...libraryMembers];
       persistDirectAdminState({ libraryMembers: next }, 'Impor Anggota').then(ok => {
-        if (ok) setLibraryMembers(next);
+        if (ok) {
+          setLibraryMembers(next);
+          if (libraryMemberStatsRef.current?.isManualOverride !== true) {
+            const nextStats = computeDirectoryLibraryStats(next);
+            setLibraryMemberStats(nextStats);
+            persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
+          }
+        }
       });
     }
   };
@@ -1902,8 +2078,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteArchive = (id: string) => {
+    setArchives(prev => prev.filter(a => a.id !== id));
     performUserOrAdminSoftDelete('archives', id, 'Arsip Dokumen').then(res => {
-      if (res.ok) setArchives(prev => prev.filter(a => a.id !== id));
+      if (!res.ok) {
+        fetchLatestState(true);
+      }
     });
   };
 
@@ -1988,11 +2167,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteBeritaAcaraRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
+    setBeritaAcaraHistory(prev => prev.filter(r => r.id !== id));
     const res = await performUserOrAdminSoftDelete('beritaAcaraHistory', id, 'Riwayat Berita Acara');
     if (res.ok) {
-      setBeritaAcaraHistory(prev => prev.filter(r => r.id !== id));
       return { ok: true, message: res.message };
     }
+    fetchLatestState(true);
     return { ok: false, message: res.message || 'Gagal menghapus Riwayat Berita Acara.' };
   };
 
@@ -2028,22 +2208,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteTuAdminRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
+    setTuAdminRecords(prev => prev.filter(r => r.id !== id));
     const res = await performUserOrAdminSoftDelete('tuAdminRecords', id, 'Administrasi TU');
     if (res.ok) {
-      setTuAdminRecords(prev => prev.filter(r => r.id !== id));
       return { ok: true, message: res.message };
     }
+    fetchLatestState(true);
     return { ok: false, message: res.message || 'Gagal menghapus catatan administrasi TU.' };
   };
 
   const deleteMultipleTuAdminRecords = async (ids: string[]): Promise<boolean> => {
     if (!ids || ids.length === 0) return false;
+    const optimisticSet = new Set(ids);
+    setTuAdminRecords(prev => prev.filter(r => !optimisticSet.has(r.id)));
     const res = await performUserOrAdminBatchSoftDelete('tuAdminRecords', ids, 'Administrasi TU');
     if (res.ok) {
       const idSet = new Set(res.deletedIds);
       setTuAdminRecords(prev => prev.filter(r => !idSet.has(r.id)));
       return true;
     }
+    fetchLatestState(true);
     return false;
   };
 
@@ -2346,8 +2530,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteCustomCategory = (id: string) => {
+    setCustomCategories(prev => prev.filter(c => c.id !== id));
     performUserOrAdminSoftDelete('customCategories', id, 'Kategori Tugas').then(res => {
-      if (res.ok) setCustomCategories(prev => prev.filter(c => c.id !== id));
+      if (!res.ok) {
+        fetchLatestState(true);
+      }
     });
   };
 
@@ -2699,6 +2886,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
     const loggedInUser = res.data.user;
+    currentUserRef.current = loggedInUser;
     setTrackedUsername(loggedInUser.username);
     setTrackedUserAccount(loggedInUser);
     setApprovedSchoolHeader((res.data as any).approvedSchoolHeader || null);
@@ -2720,6 +2908,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logoutAccessUser = () => {
     storageService.setStaffToken(null);
+    if (storageService.getAdminToken()) {
+      storageService.adminAuthRefresh();
+    } else {
+      storageService.authLogout();
+    }
+    currentUserRef.current = null;
     setCurrentUser(null);
     setCurrentRole(null);
     setActiveNavTab('dashboard');
@@ -2736,7 +2930,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCustomCategories(initialCustomCategories);
     setLibraryBooks(initialLibraryBooks);
     setLibraryMembers(initialLibraryMembers);
-    setLibraryMemberStats(initialLibraryMemberStats);
+    setLibraryMemberStats(EMPTY_LIBRARY_MEMBER_STATS);
     setUserServiceBackgrounds({});
     fetchLatestState();
   };
@@ -3058,6 +3252,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logoutAdminSession = () => {
     storageService.setAdminToken(null);
+    if (storageService.getStaffToken()) {
+      storageService.authRefresh();
+    } else {
+      storageService.authLogout();
+    }
     setIsAdminAuthenticated(false);
     setAdminProfile(null);
     fetchLatestState();

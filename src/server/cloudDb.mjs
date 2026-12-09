@@ -2527,12 +2527,15 @@ export function buildStaffStateResponse(db, staffSession) {
     effectiveTupoksi = mergedTupoksi;
   }
 
-  // Resolve user's personal LibraryMemberStats if saved, else base
-  const userMemberStats =
+  const scopedLibraryMembers = scopeCollectionForUser(db.libraryMembers, 'libraryMembers');
+
+  // Resolve user's personal LibraryMemberStats if saved; only fall back to legacy global stats when scoped members exist
+  const explicitUserMemberStats =
     (staffSub && db.userLibraryMemberStats?.[staffSub]) ||
     (altStaffKey && db.userLibraryMemberStats?.[altStaffKey]) ||
-    db.libraryMemberStats ||
     null;
+  const userMemberStats =
+    explicitUserMemberStats || (scopedLibraryMembers.length > 0 ? db.libraryMemberStats || null : null);
 
   // Scope userServiceBackgrounds strictly to this caller
   const rawBgMap = db.userServiceBackgrounds && typeof db.userServiceBackgrounds === 'object'
@@ -2559,7 +2562,7 @@ export function buildStaffStateResponse(db, staffSession) {
     tupoksiDefinitions: effectiveTupoksi,
     customCategories: scopeCollectionForUser(db.customCategories, 'customCategories'),
     libraryBooks: scopeCollectionForUser(db.libraryBooks, 'libraryBooks'),
-    libraryMembers: scopeCollectionForUser(db.libraryMembers, 'libraryMembers'),
+    libraryMembers: scopedLibraryMembers,
     libraryMemberStats: userMemberStats,
     userServiceBackgrounds: scopedUserBackgrounds,
     beritaAcaraHistory: scopeCollectionForUser(db.beritaAcaraHistory, 'beritaAcaraHistory'),

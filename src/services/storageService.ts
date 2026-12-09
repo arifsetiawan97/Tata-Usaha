@@ -259,15 +259,15 @@ class StorageService {
 
   private async requestJson<T = any>(
     path: string,
-    options: RequestInit & { tokenType?: 'admin' | 'staff' | 'auto' | 'none'; retries?: number } = {}
+    options: RequestInit & { tokenType?: 'admin' | 'staff' | 'auto' | 'none'; retries?: number; timeoutMs?: number } = {}
   ): Promise<ApiResponse<T>> {
-    const { tokenType = 'auto', retries = 1, ...init } = options;
+    const { tokenType = 'auto', retries = 1, timeoutMs = 12000, ...init } = options;
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
     const primaryUrl = this.getApiUrl(cleanPath);
 
     const runAttempt = async (targetUrl: string): Promise<ApiResponse<T> & { networkFailure?: boolean }> => {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
       try {
         const headers: Record<string, string> = {
           Accept: 'application/json',
@@ -277,6 +277,7 @@ class StorageService {
         const res = await fetch(targetUrl, {
           ...init,
           headers,
+          credentials: targetUrl.startsWith('/') ? 'same-origin' : 'include',
           cache: 'no-store',
           ...(controller ? { signal: controller.signal } : {})
         });
@@ -534,6 +535,44 @@ class StorageService {
       }
     }
     return res;
+  }
+
+  async authRestoreSession(): Promise<
+    ApiResponse<{
+      ok: boolean;
+      authenticated: boolean;
+      isAdmin?: boolean;
+      token?: string;
+      expiresAt?: string;
+      requiresPasswordChange?: boolean;
+      user?: RegisteredAccessUser;
+      approvedSchoolHeader?: ApprovedSchoolHeader | null;
+      adminProfile?: AdminProfile | null;
+    }>
+  > {
+    const res = await this.requestJson<any>('/api/auth/session', {
+      method: 'GET',
+      tokenType: 'auto',
+      retries: 1,
+      timeoutMs: 12000
+    });
+    if (res.ok && res.data?.authenticated && res.data?.token) {
+      if (res.data.isAdmin) {
+        this.setAdminToken(res.data.token);
+      } else {
+        this.setStaffToken(res.data.token);
+      }
+    }
+    return res;
+  }
+
+  async authLogout(): Promise<void> {
+    await this.requestJson('/api/auth/logout', {
+      method: 'POST',
+      tokenType: 'none',
+      retries: 0,
+      timeoutMs: 6000
+    });
   }
 
   async authRefresh(): Promise<boolean> {
@@ -1089,7 +1128,8 @@ class StorageService {
       tokenType: 'auto',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload ?? {}),
-      retries: 0
+      retries: 0,
+      timeoutMs: 25000
     });
   }
 }

@@ -51,16 +51,16 @@
   },
   "adminAccount": {
     "id": "admin-root",
-    "username": "admin",
-    "email": "as2616390@gmail.com",
-    "namaLengkap": "Administrator Utama",
     "role": "ADMIN",
+    "email": "as2616390@gmail.com",
     "status": "ACTIVE",
-    "passwordHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
-    "isDefaultCredentials": true,
+    "username": "admin",
     "createdAt": "2026-11-22T11:40:12.633Z",
     "updatedAt": "2026-11-22T11:40:12.633Z",
-    "recoveryEmail": "as2616390@gmail.com"
+    "namaLengkap": "Administrator Utama",
+    "passwordHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
+    "recoveryEmail": "as2616390@gmail.com",
+    "isDefaultCredentials": true
   },
   "adminCredentialHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
   "serverSecurityPepper": "ccf853d4bdae8bb062dc419bb09426faf84fd06d4e461171892b3e9135d7a627"

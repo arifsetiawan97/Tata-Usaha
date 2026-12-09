@@ -394,22 +394,6 @@ export const RoleSelectView: React.FC = () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const normalizedUser = loginUsername.trim().toLowerCase();
-      if (!selectedCardRole && (normalizedUser === 'admin' || normalizedUser === 'administrator')) {
-        const adminRes = await loginAdminSession(loginUsername.trim(), loginPassword);
-        if (adminRes.ok) {
-          setAuthModalMode(null);
-          setAuthFeedback(null);
-          window.dispatchEvent(new CustomEvent('siops-open-owner-panel'));
-        } else {
-          setAuthFeedback({
-            ok: false,
-            text: formatApiErrorMessage(adminRes.message, 'Username atau sandi Admin tidak sesuai.')
-          });
-        }
-        return;
-      }
-
       const res = await loginAccessUser({
         username: loginUsername,
         password: loginPassword,

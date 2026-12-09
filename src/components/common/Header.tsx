@@ -43,11 +43,11 @@ import {
   UserCheck
 } from 'lucide-react';
 import { initialSchoolConfig } from '../../data/initialData';
-import { BERITA_ACARA_TEMPLATES } from '../../data/beritaAcaraTemplates';
 import { LogoKabupatenDefault } from './KopSurat';
 import { formatApiErrorMessage } from '../../services/storageService';
 import { ServiceBackgroundModal } from './BackgroundCustomizer';
 import { isOfficialStudioLetterRecord } from '../../utils/suratResmiHelper';
+import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const SchoolConfigModal = lazy(() =>
@@ -287,6 +287,7 @@ export const Header: React.FC = () => {
     archives,
     tupoksiDefinitions,
     libraryBooks,
+    libraryMembers,
     libraryMemberStats,
     beritaAcaraHistory,
     tuAdminRecords,
@@ -393,16 +394,19 @@ export const Header: React.FC = () => {
     (tupoksiDefinitions[currentRole]?.tupoksiList?.length || 0) +
     (tupoksiDefinitions[currentRole]?.tugasTambahanList?.length || 0);
   const totalPerpusMembers =
-    (libraryMemberStats?.siswaLaki || 0) +
-    (libraryMemberStats?.siswaPerempuan || 0) +
-    (libraryMemberStats?.guruPendidik || 0) +
-    (libraryMemberStats?.staffTendik || 0);
+    currentRole === 'PERPUS'
+      ? computeLibraryMemberRecap(libraryMembers, libraryMemberStats).grandTotal
+      : 0;
 
   const roleLetterCount = beritaAcaraHistory.filter(item => {
     if (!isOfficialStudioLetterRecord(item)) return false;
     const itemRole = item.formValues?.role;
     return !itemRole || itemRole === currentRole;
   }).length;
+
+  const savedBeritaAcaraCount = beritaAcaraHistory.filter(
+    item => !isOfficialStudioLetterRecord(item)
+  ).length;
 
   const currentTab: RoleSubTab | 'archive' | 'print_center' =
     activeNavTab === 'archive'
@@ -493,7 +497,7 @@ export const Header: React.FC = () => {
             label: 'Berita Acara & Surat',
             shortLabel: 'Berita Acara',
             icon: ScrollText,
-            count: BERITA_ACARA_TEMPLATES.length
+            count: savedBeritaAcaraCount
           }
         ]
       : []),

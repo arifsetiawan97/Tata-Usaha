@@ -21,7 +21,7 @@ async function getGeminiClient() {
   }
 }
 
-async function generateWithTimeout(ai, params, timeoutMs = 12000) {
+async function generateWithTimeout(ai, params, timeoutMs = 7500) {
   return Promise.race([
     ai.models.generateContent(params),
     new Promise((_, reject) =>
@@ -69,7 +69,7 @@ Kembalikan HANYA JSON valid:
 {"summary":"...","achievements":["..."],"obstacles":["..."],"solutions":["..."]}`;
 
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -198,7 +198,7 @@ Kembalikan HANYA JSON valid:
 {"summary":"...","annualMilestones":["..."],"obstacles":["..."],"solutions":["..."],"strategicRecommendations":["..."]}`;
 
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -251,7 +251,7 @@ export async function handleDraftTask(body) {
 Kembalikan HANYA JSON valid:
 {"title":"...","description":"...","location":"...","volumeUnit":"...","timeStart":"07:30","timeEnd":"09:00","status":"selesai","taskType":"pokok","categoryRecommendation":"..."}`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -325,7 +325,7 @@ export async function handleSuggestCategories(body) {
 Kembalikan HANYA array JSON valid:
 [{"name":"...","classification":"pokok","description":"...","reason":"..."}]`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -390,7 +390,7 @@ export async function handleAnalyzeInventory(body) {
 Kembalikan HANYA JSON valid:
 {"conditionSummary":"...","readinessScore":${healthRate},"priorityAction":"...","recommendations":["..."]}`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -443,7 +443,7 @@ export async function handleGenerateTaskDescription(body) {
 Kembalikan HANYA JSON valid:
 {"description":"...","suggestedLocation":"...","suggestedVolume":"...","notes":"..."}`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -491,7 +491,7 @@ export async function handleAuditDocument(body) {
 Kembalikan HANYA JSON valid:
 {"auditRating":"Sangat Baik (A)","complianceSummary":"...","complianceNotes":["..."],"riskAssessment":"Rendah","actionItems":["..."]}`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: { responseMimeType: 'application/json' }
       });
@@ -545,15 +545,15 @@ export async function handleAssistant(body) {
       : role === 'PERPUS'
       ? 'Layanan Perpustakaan'
       : 'Laboratorium IPA';
+  const schoolName = schoolConfig.namaSekolah || 'Satuan Pendidikan';
 
   try {
     const ai = await getGeminiClient();
     if (ai) {
-      const prompt = `Anda adalah Asisten AI SI-OPS untuk ${roleTitle} di ${schoolConfig.namaSekolah || 'Satuan Pendidikan'}. Mode: ${mode}. Permintaan: ${message}`;
+      const prompt = `Anda adalah Asisten AI SI-OPS untuk ${roleTitle} di ${schoolName}. Mode: ${mode}. Permintaan: ${message}`;
       const response = await generateWithTimeout(ai, {
-        model: 'gemini-3.8-flash',
-        contents: prompt,
-        config: { temperature: 0.3 }
+        model: 'gemini-4-hydrogen',
+        contents: prompt
       });
       const reply = response.text?.trim() || '';
       if (reply) {
@@ -564,9 +564,22 @@ export async function handleAssistant(body) {
     console.warn('Gemini assistant fallback:', err);
   }
 
+  const cleanTopic = String(message || 'operasional kedinasan').trim();
+  let fallbackReply = `Halo Bapak/Ibu Operator ${roleTitle}! Terkait "${cleanTopic}", pastikan seluruh rincian kegiatan, lokasi, dan volume terukur tercatat di Jurnal Harian agar otomatis terkompilasi ke Laporan Bulanan dan Tahunan ${schoolName}.`;
+
+  if (mode === 'draft-letter') {
+    fallbackReply = `Draf Surat Resmi (${roleTitle} — ${schoolName})\nNomor: 421.3/   /${new Date().getFullYear()}\nPerihal: ${cleanTopic}\n\nDengan hormat,\nSehubungan dengan kelancaran layanan operasional ${roleTitle} di ${schoolName}, bersama ini disampaikan permohonan/pemberitahuan terkait ${cleanTopic}.\nDemikian surat ini disampaikan untuk menjadi perhatian dan tindak lanjut bersama.`;
+  } else if (mode === 'bast-document') {
+    fallbackReply = `Kerangka Berita Acara Serah Terima (BAST) — ${roleTitle} (${schoolName})\nPada hari ini telah dilakukan serah terima/pemeriksaan terkait: ${cleanTopic}.\n1. Pihak Pertama dan Pihak Kedua telah memeriksa kelengkapan serta kondisi fisik barang/kegiatan.\n2. Dokumen ini dibuat rangkap secukupnya untuk arsip administrasi ${schoolName}.`;
+  } else if (mode === 'incident-report') {
+    fallbackReply = `Format Laporan Kejadian / Penanganan — ${roleTitle} (${schoolName})\n- Objek Kejadian: ${cleanTopic}\n- Langkah Penanganan Awal: Pemeriksaan lokasi, pengamanan area, dan koordinasi bersama pimpinan sekolah.\n- Status Tindak Lanjut: Tercatat untuk evaluasi dan pemeliharaan berkala.`;
+  } else if (mode === 'sop-advice') {
+    fallbackReply = `Panduan SOP ${roleTitle} (${schoolName}) terkait "${cleanTopic}":\n1. Siapkan kelengkapan administrasi dan peralatan kerja sesuai standar layanan.\n2. Laksanakan kegiatan dengan mendokumentasikan bukti foto serta lokasi.\n3. Catat hasil kegiatan di Jurnal Harian agar langsung tersinkronisasi ke Laporan Bulanan.`;
+  }
+
   return {
     success: true,
     isAi: false,
-    reply: `Halo Bapak/Ibu Operator ${roleTitle}! Terkait "${message || 'tugas kedinasan'}", pastikan seluruh rincian kegiatan, lokasi, dan volume terukur tercatat di Jurnal Harian agar otomatis terkompilasi ke Laporan Bulanan dan Tahunan.`
+    reply: fallbackReply
   };
 }

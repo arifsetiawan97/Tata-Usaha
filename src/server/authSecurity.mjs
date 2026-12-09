@@ -150,7 +150,7 @@ export function setSessionCookie(res, token, maxAgeSeconds = TOKEN_TTL_SECONDS) 
     `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Strict',
+    'SameSite=Lax',
     `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`
   ];
   if (isProd) {

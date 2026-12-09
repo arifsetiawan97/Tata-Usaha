@@ -108,11 +108,11 @@ app.post('/api/state', async (req, res) => {
 });
 
 // Public & Staff Auth Routes
-app.post('/api/auth/:action', async (req, res) => {
+app.all('/api/auth/:action', async (req, res) => {
   try {
     await handleAuthAction(req.params.action, req, res);
   } catch (err) {
-    console.error(`POST /api/auth/${req.params.action} error:`, err);
+    console.error(`${req.method} /api/auth/${req.params.action} error:`, err);
     res.status(500).json({ ok: false, message: 'Terjadi kesalahan pada server autentikasi.' });
   }
 });
