@@ -43,6 +43,11 @@ import {
   getWorkplaceLocationOptions,
   getExternalLocationOptions
 } from '../../utils/taskClassification';
+import {
+  randomizeTaskTimeWindow,
+  previewRandomizedTimes,
+  TimeRandomMode
+} from '../../utils/timeRandomizer';
 
 interface SecretAiGeneratorModalProps {
   isOpen: boolean;
@@ -67,6 +72,7 @@ export interface EditableTaskTemplate {
   baseTimeEnd: string;   // HH:MM
   isTimeRandomized: boolean; // acak otomatis
   jitterMinutes: number; // toleransi acak (+/- menit)
+  timeRandomMode?: TimeRandomMode; // 'around' (sekitar jam dasar ± mnt) | 'within' (tetap di dalam rentang jam)
   // Pengaturan Jadwal Hari Kerja Mingguan / Tanggal / Minggu
   scheduleMode: ScheduleMode;
   specificDays?: number[]; // 1: Sen, 2: Sel, 3: Rab, 4: Kam, 5: Jum, 6: Sab
@@ -879,33 +885,6 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     setLockedDates(new Set());
   };
 
-  // Smart Randomizer for time with realistic human fluctuation
-  const randomizeTimes = (baseStart: string, baseEnd: string, jitterMinutes: number) => {
-    try {
-      const [sh, sm] = baseStart.split(':').map(Number);
-      const [eh, em] = baseEnd.split(':').map(Number);
-      
-      const startMinTotal = sh * 60 + sm;
-      const endMinTotal = eh * 60 + em;
-      const originalDuration = Math.max(10, endMinTotal - startMinTotal);
-
-      // Jitter range between -jitterMinutes and +jitterMinutes
-      const jitter = Math.floor(Math.random() * (jitterMinutes * 2 + 1)) - jitterMinutes;
-      const durationJitter = Math.floor(Math.random() * 7) - 3; // -3 to +3 min variation
-
-      let newStartMin = Math.max(360, startMinTotal + jitter); // not earlier than 06:00
-      let newEndMin = newStartMin + Math.max(10, originalDuration + durationJitter);
-
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const startStr = `${pad(Math.floor(newStartMin / 60))}:${pad(newStartMin % 60)}`;
-      const endStr = `${pad(Math.floor(newEndMin / 60))}:${pad(newEndMin % 60)}`;
-
-      return { startStr, endStr };
-    } catch {
-      return { startStr: baseStart, endStr: baseEnd };
-    }
-  };
-
   // EXECUTE GENERATION DENGAN JADWAL HARI & PENGECUALIAN LIBUR RESMI
   const handleExecuteGeneration = async () => {
     const enabledTemplates = taskTemplates.filter(t => t.enabled);
@@ -942,6 +921,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
       const generatedTasks: Omit<any, 'id'>[] = [];
       const activeDaySet = new Set(activeWorkdays.map(d => d.dateStr));
+      const prevTimeKeyByTemplate: Record<string, string> = {};
+      const usedTimeKeysByTemplate: Record<string, Set<string>> = {};
 
       // Evaluasi seluruh hari dalam bulan untuk mendukung tanggal tertentu (mis. 25, 26) & minggu ke-1 dst.
       monthCalendarDays.forEach((dayInfo) => {
@@ -1035,9 +1016,18 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           let timeEnd = tpl.baseTimeEnd;
 
           if (tpl.isTimeRandomized) {
-            const randomized = randomizeTimes(tpl.baseTimeStart, tpl.baseTimeEnd, tpl.jitterMinutes || 8);
+            if (!usedTimeKeysByTemplate[tpl.id]) {
+              usedTimeKeysByTemplate[tpl.id] = new Set<string>();
+            }
+            const randomized = randomizeTaskTimeWindow(tpl.baseTimeStart, tpl.baseTimeEnd, {
+              jitterMinutes: tpl.jitterMinutes || 8,
+              mode: tpl.timeRandomMode || 'around',
+              previousKey: prevTimeKeyByTemplate[tpl.id],
+              usedKeys: usedTimeKeysByTemplate[tpl.id]
+            });
             timeStart = randomized.startStr;
             timeEnd = randomized.endStr;
+            prevTimeKeyByTemplate[tpl.id] = randomized.key;
           }
 
           const resolvedDescription =
@@ -1920,11 +1910,11 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                               </div>
 
                               {/* Pengaturan Jam & Pengacakan Otomatis */}
-                              <div className="bg-blue-50/60 p-2 rounded-xl border border-blue-200/60">
-                                <div className="flex items-center justify-between mb-1">
+                              <div className="bg-blue-50/60 p-2 rounded-xl border border-blue-200/60 space-y-1.5">
+                                <div className="flex items-center justify-between gap-1">
                                   <span className="text-[10px] font-bold text-blue-900 flex items-center gap-1">
                                     <Clock className="w-3 h-3 text-blue-600" />
-                                    <span>Jam Dasar Pelaksanaan</span>
+                                    <span>Jam Pelaksanaan</span>
                                   </span>
                                   <label className="flex items-center gap-1 text-[9.5px] font-bold text-indigo-700 cursor-pointer">
                                     <input
@@ -1937,7 +1927,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                                   </label>
                                 </div>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <input
                                     type="time"
                                     value={tpl.baseTimeStart}
@@ -1952,11 +1942,50 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                                     className="w-20 px-1.5 py-0.5 bg-white border border-blue-300 rounded font-mono text-[11px] font-bold"
                                   />
                                   {tpl.isTimeRandomized && (
-                                    <span className="text-[9.5px] text-indigo-600 font-semibold italic ml-auto">
-                                      ± {tpl.jitterMinutes || 8} mnt
-                                    </span>
+                                    <select
+                                      value={tpl.jitterMinutes || 8}
+                                      onChange={(e) => updateTemplateField(tpl.id, 'jitterMinutes', Number(e.target.value))}
+                                      className="ml-auto px-1.5 py-0.5 bg-white border border-indigo-200 rounded text-[9.5px] font-bold text-indigo-700 cursor-pointer"
+                                      title="Batas variasi menit acak per hari"
+                                    >
+                                      <option value={5}>± 5 mnt</option>
+                                      <option value={8}>± 8 mnt</option>
+                                      <option value={10}>± 10 mnt</option>
+                                      <option value={15}>± 15 mnt</option>
+                                      <option value={20}>± 20 mnt</option>
+                                    </select>
                                   )}
                                 </div>
+
+                                {tpl.isTimeRandomized && (
+                                  <div className="pt-1 border-t border-blue-200/50 space-y-1">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-[9.5px] font-semibold text-slate-600">Pola Acak:</span>
+                                      <select
+                                        value={tpl.timeRandomMode || 'around'}
+                                        onChange={(e) => updateTemplateField(tpl.id, 'timeRandomMode', e.target.value as TimeRandomMode)}
+                                        className="px-1.5 py-0.5 bg-white border border-blue-200 rounded text-[9.5px] font-semibold text-slate-700 cursor-pointer"
+                                        title="Pilih apakah jam boleh bergeser di sekitar jam dasar (± menit) atau selalu tetap di dalam rentang jam mulai-selesai"
+                                      >
+                                        <option value="around">Sekitar Jam (± menit)</option>
+                                        <option value="within">Di Dalam Rentang Jam</option>
+                                      </select>
+                                    </div>
+                                    <p className="text-[9.5px] text-indigo-700 font-mono leading-tight truncate" title="Simulasi jam berbeda-beda setiap hari dalam sebulan">
+                                      Contoh:{' '}
+                                      {previewRandomizedTimes(
+                                        tpl.baseTimeStart,
+                                        tpl.baseTimeEnd,
+                                        tpl.id,
+                                        tpl.jitterMinutes || 8,
+                                        tpl.timeRandomMode || 'around',
+                                        3
+                                      )
+                                        .map((s) => `${s.startStr}–${s.endStr}`)
+                                        .join(' · ')}
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             </div>
 

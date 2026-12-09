@@ -10,6 +10,11 @@ import {
   formatIndonesianDate,
   getExternalLocationOptions
 } from '../../utils/taskClassification';
+import {
+  randomizeTaskTimeWindow,
+  previewRandomizedTimes,
+  TimeRandomMode
+} from '../../utils/timeRandomizer';
 import { initialSchoolConfig } from '../../data/initialData';
 import {
   X,
@@ -123,6 +128,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   const [selectedWeeks, setSelectedWeeks] = useState<number[]>([1]);
   const [selectedWeekDays, setSelectedWeekDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
+  const [randomizeMultiDateTime, setRandomizeMultiDateTime] = useState<boolean>(true);
+  const [multiDateJitter, setMultiDateJitter] = useState<number>(10);
+  const [multiDateRandomMode, setMultiDateRandomMode] = useState<TimeRandomMode>('around');
 
   const computedTargetDates = useMemo(() => {
     if (editingTask || dateMode === 'single') {
@@ -161,6 +169,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       setSelectedDates([Number(todayStr.split('-')[2]) || 25]);
       setSelectedWeeks([1]);
       setSelectedWeekDays([1, 2, 3, 4, 5]);
+      setRandomizeMultiDateTime(true);
+      setMultiDateJitter(10);
+      setMultiDateRandomMode('around');
 
       if (editingTask) {
         const existingLetter = editingTask.jenisSurat?.trim() || '';
@@ -543,12 +554,37 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         date: computedTargetDates[0]
       });
     } else {
+      const usedKeys = new Set<string>();
+      let previousKey: string | undefined;
+      const shouldRandomize =
+        randomizeMultiDateTime &&
+        Boolean(payload.timeStart) &&
+        Boolean(payload.timeEnd);
+
       importTasks(
-        computedTargetDates.map((d) => ({
-          role,
-          ...payload,
-          date: d
-        }))
+        computedTargetDates.map((d) => {
+          if (!shouldRandomize) {
+            return {
+              role,
+              ...payload,
+              date: d
+            };
+          }
+          const randomized = randomizeTaskTimeWindow(payload.timeStart, payload.timeEnd, {
+            jitterMinutes: multiDateJitter,
+            mode: multiDateRandomMode,
+            previousKey,
+            usedKeys
+          });
+          previousKey = randomized.key;
+          return {
+            role,
+            ...payload,
+            timeStart: randomized.startStr,
+            timeEnd: randomized.endStr,
+            date: d
+          };
+        })
       );
     }
     onClose();
@@ -1342,37 +1378,92 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 </div>
 
                 {/* Waktu & Status */}
-                <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai</label>
-                    <input
-                      type="time"
-                      value={formData.timeStart}
-                      onChange={(e) => setFormData(prev => ({ ...prev, timeStart: e.target.value }))}
-                      className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-                    />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai</label>
+                      <input
+                        type="time"
+                        value={formData.timeStart}
+                        onChange={(e) => setFormData(prev => ({ ...prev, timeStart: e.target.value }))}
+                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai</label>
+                      <input
+                        type="time"
+                        value={formData.timeEnd}
+                        onChange={(e) => setFormData(prev => ({ ...prev, timeEnd: e.target.value }))}
+                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Status Pekerjaan</label>
+                      <select
+                        value={formData.status}
+                        onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
+                        className="w-full px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900"
+                      >
+                        <option value="selesai">Selesai 100%</option>
+                        <option value="dalam_proses">Dalam Proses</option>
+                        <option value="perlu_tindak_lanjut">Tindak Lanjut</option>
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai</label>
-                    <input
-                      type="time"
-                      value={formData.timeEnd}
-                      onChange={(e) => setFormData(prev => ({ ...prev, timeEnd: e.target.value }))}
-                      className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Status Pekerjaan</label>
-                    <select
-                      value={formData.status}
-                      onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
-                      className="w-full px-1.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900"
-                    >
-                      <option value="selesai">Selesai 100%</option>
-                      <option value="dalam_proses">Dalam Proses</option>
-                      <option value="perlu_tindak_lanjut">Tindak Lanjut</option>
-                    </select>
-                  </div>
+
+                  {!editingTask && computedTargetDates.length > 1 && (
+                    <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 font-bold text-indigo-950 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={randomizeMultiDateTime}
+                            onChange={(e) => setRandomizeMultiDateTime(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded text-indigo-600"
+                          />
+                          <span>Acak Jam Otomatis per Tanggal (Terlihat Normal)</span>
+                        </label>
+                        {randomizeMultiDateTime && (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={multiDateRandomMode}
+                              onChange={(e) => setMultiDateRandomMode(e.target.value as TimeRandomMode)}
+                              className="px-2 py-0.5 bg-white border border-indigo-200 rounded text-[11px] font-semibold text-slate-700"
+                            >
+                              <option value="around">Sekitar Jam (± mnt)</option>
+                              <option value="within">Di Dalam Rentang Jam</option>
+                            </select>
+                            <select
+                              value={multiDateJitter}
+                              onChange={(e) => setMultiDateJitter(Number(e.target.value))}
+                              className="px-2 py-0.5 bg-white border border-indigo-200 rounded text-[11px] font-bold text-indigo-700"
+                            >
+                              <option value={5}>± 5 mnt</option>
+                              <option value={8}>± 8 mnt</option>
+                              <option value={10}>± 10 mnt</option>
+                              <option value={15}>± 15 mnt</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                      {randomizeMultiDateTime && formData.timeStart && formData.timeEnd && (
+                        <p className="text-[10.5px] text-indigo-800 font-mono">
+                          Contoh variasi:{' '}
+                          {previewRandomizedTimes(
+                            formData.timeStart,
+                            formData.timeEnd,
+                            `${role}-${formData.title}`,
+                            multiDateJitter,
+                            multiDateRandomMode,
+                            3
+                          )
+                            .map((s) => `${s.startStr}–${s.endStr}`)
+                            .join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* FOTO BUKTI DOKUMENTASI & PENGAMBILAN DENGAN HP */}
