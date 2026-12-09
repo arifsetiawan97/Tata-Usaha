@@ -1,6 +1,17 @@
 {
   "auditLogs": [
     {
+      "id": "aud-1796775574524-fo5tu",
+      "timestamp": "2026-12-09T00:19:34.524Z",
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetDatabase": "system",
+      "targetId": "-",
+      "status": "SUCCESS",
+      "detail": "Admin @admin berhasil terautentikasi membuka Database Satu Pintu."
+    },
+    {
       "id": "aud-1796774810323-rwxxj",
       "timestamp": "2026-12-09T00:06:50.323Z",
       "actor": "arif",

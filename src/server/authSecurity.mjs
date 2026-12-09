@@ -39,6 +39,15 @@ export function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export function hashSecretSync(plain) {
+  if (typeof plain !== 'string' || !plain) {
+    throw new Error('Secret tidak boleh kosong.');
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64);
+  return `scrypt$${salt}$${derived.toString('hex')}`;
+}
+
 export async function hashSecret(plain) {
   if (typeof plain !== 'string' || !plain) {
     throw new Error('Secret tidak boleh kosong.');

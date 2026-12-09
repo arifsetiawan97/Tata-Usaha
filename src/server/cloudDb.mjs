@@ -4,7 +4,7 @@ import path from 'path';
 import {
   applySecurityHeaders,
   computePasswordFingerprint,
-  hashSecret,
+  hashSecretSync,
   sanitizeAccessUserForClient,
   verifySecret
 } from './authSecurity.mjs';
@@ -195,7 +195,7 @@ function normalizeRegisteredUser(raw, securityPepper) {
   let passwordFingerprint =
     typeof raw.passwordFingerprint === 'string' ? raw.passwordFingerprint : '';
   if (!passwordHash && rawPlainPassword) {
-    passwordHash = hashSecret(rawPlainPassword);
+    passwordHash = hashSecretSync(rawPlainPassword);
     passwordFingerprint = computePasswordFingerprint(rawPlainPassword, securityPepper);
   } else if (!passwordFingerprint && rawPlainPassword) {
     passwordFingerprint = computePasswordFingerprint(rawPlainPassword, securityPepper);
@@ -524,7 +524,7 @@ export function resolveConfiguredAdminRecoveryEmail(adminAccount) {
 
 export function createDefaultAdminAccount() {
   const now = new Date().toISOString();
-  const seededHash = hashSecret('admin123');
+  const seededHash = hashSecretSync('admin123');
   return {
     id: 'admin-root',
     username: 'admin',

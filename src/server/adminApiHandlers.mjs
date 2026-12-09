@@ -15,6 +15,38 @@ import {
   verifySecret,
   verifySessionToken
 } from './authSecurity.mjs';
+import {
+  ALL_STORAGE_MODULES,
+  DEFAULT_ACCESS_RULES,
+  DEFAULT_ADMIN_RECOVERY_EMAIL,
+  DEFAULT_WELCOME_HEADLINE,
+  DEFAULT_WELCOME_SUBHEADLINE,
+  STORAGE_MODULES,
+  VALID_COLLECTIONS,
+  appendAuditLog,
+  buildAdminStateResponse,
+  buildPublicStateResponse,
+  buildStaffStateResponse,
+  createBackupSnapshot,
+  deleteAccessUserFromDb,
+  getStorageInfo,
+  maskEmailAddress,
+  maybeRunScheduledBackup,
+  normalizeUserSchoolIdentity,
+  purgeSoftDeletedRecord,
+  readDb,
+  readDbModules,
+  resolveApprovedSchoolHeader,
+  resolveConfiguredAdminRecoveryEmail,
+  restoreSoftDeletedRecord,
+  rollbackMigration,
+  runDataMigration,
+  sanitizeAdminProfile,
+  softDeleteRecord,
+  validateBackgroundConfigInput,
+  verifyUserCredentials,
+  writeDb
+} from './cloudDb.mjs';
 import { getMailProviderStatus, sendAdminResetCodeEmail } from './mailService.mjs';
 import {
   DEFAULT_DATABASE_QUOTA_BYTES,
@@ -148,7 +180,7 @@ async function handleAdminResetRequest(req, res, db) {
 
     db.adminAccountReset = {
       emailFingerprint: computePasswordFingerprint(cleanEmail, db.serverSecurityPepper),
-      codeHash: await await await await await await await await await await await await await await await await await await await await await await hashSecret(code),
+      codeHash: await hashSecret(code),
       createdAt: nowIso,
       lastSentAt: nowIso,
       expiresAt,
@@ -336,7 +368,7 @@ async function handleAdminResetConfirm(req, res, db) {
   }
 
   const nowIso = new Date().toISOString();
-  const nextHash = await await await await await await await await await await await await await await await await await await await await await await hashSecret(newPassword);
+  const nextHash = await hashSecret(newPassword);
   const existingAdmin = db.adminAccount || {
     id: 'admin-root',
     role: 'ADMIN',
@@ -621,7 +653,7 @@ for (const u of existingUsers) {
       username,
       role,
       ...(schoolIdentity ? { schoolIdentity } : {}),
-      passwordHash: await await await await await await await await await await await await await await await await await await await await await await hashSecret(password),
+      passwordHash: await hashSecret(password),
       passwordFingerprint: fp,
       status: initialStatus,
       createdAt: now,
@@ -797,7 +829,7 @@ targetUser = matchedUser || matchingUsers[0];
       });
     }
 
-   if (!(await verifyUserCredentials(targetUser, cleanPassword)))
+    if (!(await verifyUserCredentials(targetUser, cleanPassword))) {
       appendAuditLog(db, {
         actor: targetUser.username,
         actorRole: targetUser.role,
@@ -818,7 +850,7 @@ targetUser = matchedUser || matchingUsers[0];
 
     const now = new Date().toISOString();
     // Upgrade legacy plaintext user to scrypt hash if still needed
-    const upgradedHash = targetUser.passwordHash || await await await await await await await await await await await await await await await await await await await await await await hashSecret(cleanPassword);
+    const upgradedHash = targetUser.passwordHash || await hashSecret(cleanPassword);
     const upgradedFp =
       targetUser.passwordFingerprint || computePasswordFingerprint(cleanPassword, db.serverSecurityPepper);
 
@@ -974,7 +1006,7 @@ targetUser = matchedUser || matchingUsers[0];
     if (newPassword.length < 4 || newPassword.length > 64) {
       return res.status(400).json({ ok: false, message: 'Sandi baru minimal 4 karakter.' });
     }
-   if (await verifyUserCredentials(ctx.userRecord, newPassword))
+    if (await verifyUserCredentials(ctx.userRecord, newPassword)) {
       return res.status(400).json({
         ok: false,
         message: 'Sandi baru tidak boleh sama dengan sandi saat ini / sandi sementara.'
@@ -1011,7 +1043,7 @@ for (const u of db.accessUsers || []) {
     const now = new Date().toISOString();
     const updatedUser = {
       ...ctx.userRecord,
-      passwordHash: await await await await await await await await await await await await await await await await await await await await await await hashSecret(newPassword),
+      passwordHash: await hashSecret(newPassword),
       passwordFingerprint: fp,
       mustChangePassword: false,
       resetRequestStatus: ctx.userRecord.resetRequestStatus === 'RESET_ISSUED' ? 'COMPLETED' : ctx.userRecord.resetRequestStatus,
@@ -1045,6 +1077,8 @@ for (const u of db.accessUsers || []) {
       user: sanitizeAccessUserForClient(updatedUser),
       message: `Sandi baru untuk "@${updatedUser.username}" berhasil disimpan dan tercatat di Admin.`
     });
+  }
+
   if (action === 'logout' && req.method === 'POST') {
     clearSessionCookie(res);
     return res.status(200).json({ ok: true, message: 'Berhasil keluar dari sesi.' });
@@ -2217,7 +2251,7 @@ setSessionCookie(res, issued.token);
 
     const now = new Date().toISOString();
     const updatedHash = passwordChanged
-      ? await await await await await await await await await await await await await await await await await await await await await await hashSecret(newPassword)
+      ? await hashSecret(newPassword)
       : adminAcc?.passwordHash || db.adminCredentialHash;
 
     db.adminAccount = {
@@ -2281,7 +2315,7 @@ setSessionCookie(res, issued.token);
     if (newPassword.length < 6) {
       return res.status(400).json({ ok: false, error: 'Sandi Admin baru minimal 6 karakter.' });
     }
-    const nextHash = await await await await await await await await await await await await await await await await await await await await await await hashSecret(newPassword);
+    const nextHash = await hashSecret(newPassword);
     db.adminCredentialHash = nextHash;
     if (db.adminAccount) {
       db.adminAccount = {
@@ -3107,7 +3141,7 @@ setSessionCookie(res, issued.token);
       username: cleanUsername,
       role,
       ...(schoolIdentity ? { schoolIdentity } : {}),
-      passwordHash: await await await await await await await await await await await await await await await await await await await await await await hashSecret(cleanPass),
+      passwordHash: await hashSecret(cleanPass),
       passwordFingerprint: fp,
       status: ['APPROVED', 'PENDING', 'REJECTED'].includes(status) ? status : 'APPROVED',
       createdAt: now,
@@ -3158,7 +3192,7 @@ setSessionCookie(res, issued.token);
         ) {
           return res.status(409).json({ ok: false, error: 'Sandi konflik dengan pengguna lain.' });
         }
-        updatedUser.passwordHash = await await await await await await await await await await await await await await await await await await await await await await hashSecret(assignedPass);
+        updatedUser.passwordHash = await hashSecret(assignedPass);
         updatedUser.passwordFingerprint = fp;
         delete updatedUser.password;
       }
@@ -3215,7 +3249,7 @@ setSessionCookie(res, issued.token);
       const isReset = subAction === 'reset-password';
       const updatedUser = {
         ...target,
-        passwordHash: await await await await await await await await await await await await await await await await await await await await await await hashSecret(newPass),
+        passwordHash: await hashSecret(newPass),
         passwordFingerprint: fp,
         mustChangePassword: isReset,
         resetRequestStatus: isReset ? 'RESET_ISSUED' : target.resetRequestStatus,
@@ -3432,25 +3466,4 @@ export async function handleProtectedDeleteAccessUser(id, req, res) {
     });
   }
   return res.status(result.status || 500).json({ error: result.error || 'Gagal menghapus pengguna.' });
-}
-export async function requireStaffForAdminOrReject(req, res, db, attemptedTarget = 'gemini') {
-  const ctx = await resolveAuthContext(req, db);
-  if (ctx.isAdmin || ctx.isStaff) {
-    return ctx;
-  }
-  appendAuditLog(db, {
-    actor: ctx.session?.username || getClientIpKey(req),
-    actorRole: 'PUBLIC',
-    action: 'UNAUTHORIZED_STAFF_ATTEMPT',
-    targetDatabase: attemptedTarget,
-    status: 'DENIED',
-    detail: `Percobaan akses endpoint Staff/AI ditolak (${req.method})`,
-  });
-  await writeDb(db);
-
-  res.status(ctx.authenticated ? 403 : 401).json({
-    error: 'Otorisasi Staff atau Admin diperlukan. Silakan masuk terlebih dahulu.',
-    code: ctx.authenticated ? 'STAFF_FORBIDDEN' : 'STAFF_AUTH_REQUIRED',
-  });
-  return null;
 }
