@@ -1,6 +1,28 @@
 {
   "auditLogs": [
     {
+      "id": "aud-1796774810323-rwxxj",
+      "timestamp": "2026-12-09T00:06:50.323Z",
+      "actor": "arif",
+      "actorRole": "PUBLIC",
+      "action": "ADMIN_LOGIN_FAILED",
+      "targetDatabase": "system",
+      "targetId": "-",
+      "status": "DENIED",
+      "detail": "Username Admin tidak cocok saat login (@arif)."
+    },
+    {
+      "id": "aud-1796774794573-vzfqt",
+      "timestamp": "2026-12-09T00:06:34.573Z",
+      "actor": "admin",
+      "actorRole": "PUBLIC",
+      "action": "ADMIN_LOGIN_FAILED",
+      "targetDatabase": "system",
+      "targetId": "-",
+      "status": "DENIED",
+      "detail": "Sandi Admin salah saat mencoba membuka Panel Database Admin."
+    },
+    {
       "id": "aud-1796712647467-zpnef",
       "timestamp": "2026-12-08T06:50:47.467Z",
       "actor": "admin",

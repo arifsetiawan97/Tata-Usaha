@@ -3,11 +3,13 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  STORAGE_MODULES,
   applyCorsHeaders,
   applyStateUpdate,
   buildAdminStateResponse,
   getStorageInfo,
-  readDb
+  readDb,
+  readDbModules
 } from './src/server/cloudDb.mjs';
 import {
   handleAdminRoute,
@@ -20,7 +22,7 @@ import {
   handleStaffSubmission,
   parseJsonBody,
   requireAdminOrReject,
-  requireStaffOrAdminOrReject
+  requireStaffForAdminOrReject
 } from './src/server/adminApiHandlers.mjs';
 import { sanitizeAndInspectPayload } from './src/server/dbValidator.mjs';
 import {
@@ -227,6 +229,28 @@ app.all('/api/index', async (req, res) => {
       if (req.method !== 'DELETE') return res.status(405).json({ error: 'Method not allowed' });
       return await handleProtectedDeleteAccessUser(segments[1] || '', req, res);
     }
+    if (head === 'gemini') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+      const action = segments[1] || '';
+      const db = await readDbModules([STORAGE_MODULES.USERS]);
+      const authCtx = await requireStaffForAdminOrReject(req, res, db, `gemini/${action}`);
+      if (!authCtx) return;
+      const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+      if (!bodyCheck.valid) return res.status(400).json({ error: bodyCheck.error });
+      const body = bodyCheck.value || {};
+      if (action === 'analyze-monthly') return res.status(200).json(await handleAnalyzeMonthly(body));
+      if (action === 'analyze-annual') return res.status(200).json(await handleAnalyzeAnnual(body));
+      if (action === 'draft-task') return res.status(200).json(await handleDraftTask(body));
+      if (action === 'suggest-categories') return res.status(200).json(await handleSuggestCategories(body));
+      if (action === 'analyze-inventory') return res.status(200).json(await handleAnalyzeInventory(body));
+      if (action === 'generate-task-description') {
+        const result = await handleGenerateTaskDescription(body);
+        return res.status(result.status).json(result.payload);
+      }
+      if (action === 'audit-document') return res.status(200).json(await handleAuditDocument(body));
+      if (action === 'assistant') return res.status(200).json(await handleAssistant(body));
+      return res.status(404).json({ error: `Endpoint AI tidak ditemukan: ${action}` });
+    }
     return res.status(404).json({ error: `Endpoint API tidak ditemukan: /api/${segments.join('/')}` });
   } catch (err) {
     console.error('ALL /api/index error:', err);
@@ -235,47 +259,99 @@ app.all('/api/index', async (req, res) => {
 });
 
 // ========================================================
-// GEMINI AI ROUTES
+// GEMINI AI ROUTES (PROTECTED: STAFF OR ADMIN ONLY)
 // ========================================================
-// Lindungi seluruh endpoint AI agar hanya bisa diakses oleh Staff/Admin yang sudah login
 app.use('/api/gemini', async (req, res, next) => {
-  const db = await readDb();
-  const authCtx = await requireStaffOrAdminOrReject(req, res, db, 'gemini');
-  if (!authCtx) return;
-  next();
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  try {
+    const db = await readDbModules([STORAGE_MODULES.USERS]);
+    const authCtx = await requireStaffForAdminOrReject(req, res, db, `gemini${req.path || ''}`);
+    if (!authCtx) return;
+    const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+    if (!bodyCheck.valid) {
+      return res.status(400).json({ error: bodyCheck.error });
+    }
+    req.body = bodyCheck.value || {};
+    next();
+  } catch (err) {
+    console.error('AUTH /api/gemini middleware error:', err);
+    return res.status(500).json({ error: 'Terjadi kesalahan autentikasi layanan AI.' });
+  }
 });
 
 app.post('/api/gemini/analyze-monthly', async (req, res) => {
-  res.json(await handleAnalyzeMonthly(req.body));
+  try {
+    res.json(await handleAnalyzeMonthly(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/analyze-monthly error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/analyze-annual', async (req, res) => {
-  res.json(await handleAnalyzeAnnual(req.body));
+  try {
+    res.json(await handleAnalyzeAnnual(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/analyze-annual error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/draft-task', async (req, res) => {
-  res.json(await handleDraftTask(req.body));
+  try {
+    res.json(await handleDraftTask(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/draft-task error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/suggest-categories', async (req, res) => {
-  res.json(await handleSuggestCategories(req.body));
+  try {
+    res.json(await handleSuggestCategories(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/suggest-categories error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/analyze-inventory', async (req, res) => {
-  res.json(await handleAnalyzeInventory(req.body));
+  try {
+    res.json(await handleAnalyzeInventory(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/analyze-inventory error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/generate-task-description', async (req, res) => {
-  const result = await handleGenerateTaskDescription(req.body);
-  res.status(result.status).json(result.payload);
+  try {
+    const result = await handleGenerateTaskDescription(req.body);
+    res.status(result.status).json(result.payload);
+  } catch (err) {
+    console.error('POST /api/gemini/generate-task-description error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/audit-document', async (req, res) => {
-  res.json(await handleAuditDocument(req.body));
+  try {
+    res.json(await handleAuditDocument(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/audit-document error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 app.post('/api/gemini/assistant', async (req, res) => {
-  res.json(await handleAssistant(req.body));
+  try {
+    res.json(await handleAssistant(req.body));
+  } catch (err) {
+    console.error('POST /api/gemini/assistant error:', err);
+    res.status(500).json({ error: 'Terjadi kesalahan pemrosesan AI' });
+  }
 });
 
 async function startServer() {

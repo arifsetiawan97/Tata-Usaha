@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { TaskLog, RoleType, TaskCategory } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
@@ -428,19 +429,15 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     }
     setIsGeneratingAiDescription(true);
     try {
-      const res = await fetch('/api/gemini/generate-task-description', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: formData.title.trim(),
-          category: formData.category,
-          role,
-          location: formData.location,
-          volumeUnit: formData.volumeUnit
-        })
+      const res = await storageService.callGemini('generate-task-description', {
+        title: formData.title.trim(),
+        category: formData.category,
+        role,
+        location: formData.location,
+        volumeUnit: formData.volumeUnit
       });
-      const json = await res.json();
-      if (json.success && json.data) {
+      const json = res.data;
+      if (res.ok && json?.success && json.data) {
         const d = json.data;
         setFormData(prev => ({
           ...prev,
@@ -450,6 +447,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           notes: prev.notes || d.notes || prev.notes
         }));
         setAppliedPresetNotice('✨ Uraian rincian pekerjaan berhasil diisi otomatis oleh AI!');
+      } else if (!res.ok) {
+        setCategoryNotice(res.error || 'Sesi berakhir. Silakan masuk ulang untuk menggunakan fitur AI.');
+        setTimeout(() => setCategoryNotice(null), 3500);
       }
     } catch (err) {
       console.error('Failed to generate task description via AI:', err);

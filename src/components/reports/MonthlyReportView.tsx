@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { RoleType, MonthlyReport, OperationalKPI, TuAdminModuleType } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
 import { 
@@ -605,21 +606,17 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
   const handleSmartAnalysis = async () => {
     setIsAnalyzing(true);
     try {
-      const res = await fetch('/api/gemini/analyze-monthly', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: effectiveRole,
-          month: selectedMonth,
-          year: selectedYear,
-          tasks: monthTasks,
-          schoolConfig: activeSchoolConfig,
-          inventories: inventories.filter(i => i.role === effectiveRole)
-        })
+      const res = await storageService.callGemini('analyze-monthly', {
+        role: effectiveRole,
+        month: selectedMonth,
+        year: selectedYear,
+        tasks: monthTasks,
+        schoolConfig: activeSchoolConfig,
+        inventories: inventories.filter(i => i.role === effectiveRole)
       });
 
-      if (res.ok) {
-        const json = await res.json();
+      if (res.ok && res.data) {
+        const json = res.data;
         if (json.success && json.data) {
           const { summary, achievements, obstacles, solutions } = json.data;
           const currentRep = monthlyReports.find(
@@ -641,7 +638,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
             : '✨ Analisis cerdas otomatis tersinkron & tersimpan permanen ke laporan bulanan!');
         }
       } else {
-        showNotification('Gagal menghubungi layanan analisis cerdas.');
+        showNotification(res.error || 'Gagal menghubungi layanan analisis cerdas.');
       }
     } catch (err) {
       console.error(err);

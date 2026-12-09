@@ -1082,6 +1082,16 @@ class StorageService {
       return { ok: false, error: 'Gagal mengunduh cadangan dari server.' };
     }
   }
+
+  async callGemini<T = any>(action: string, payload: unknown): Promise<ApiResponse<T>> {
+    return this.requestJson<T>(`/api/gemini/${encodeURIComponent(action)}`, {
+      method: 'POST',
+      tokenType: 'auto',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+      retries: 0
+    });
+  }
 }
 
 export const storageService = new StorageService();

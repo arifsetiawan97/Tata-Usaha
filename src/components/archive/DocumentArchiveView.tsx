@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { ArchiveDocument, RoleType } from '../../types';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { 
@@ -86,23 +87,21 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
   const handleRunDocAudit = async (doc: ArchiveDocument) => {
     setIsAuditingDoc(true);
     try {
-      const res = await fetch('/api/gemini/audit-document', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documentTitle: doc.title,
-          role: doc.role,
-          checklist: doc.checklist,
-          period: doc.period,
-          approvalStatus: doc.approvalStatus
-        })
+      const res = await storageService.callGemini('audit-document', {
+        documentTitle: doc.title,
+        role: doc.role,
+        checklist: doc.checklist,
+        period: doc.period,
+        approvalStatus: doc.approvalStatus
       });
-      const data = await res.json();
-      if (data && data.data) {
+      const data = res.data;
+      if (res.ok && data && data.data) {
         setAuditDocModal({
           doc,
           result: { ...data.data, isAi: data.isAi }
         });
+      } else if (!res.ok) {
+        showNotification(res.error || 'Gagal melakukan audit AI dokumen');
       }
     } catch (err) {
       console.error('Error running document audit:', err);

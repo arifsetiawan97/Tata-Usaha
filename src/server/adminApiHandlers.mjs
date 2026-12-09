@@ -38,6 +38,13 @@ const ROLE_LABELS_MAP = {
 
 export function parseJsonBody(raw) {
   if (!raw) return {};
+  if (Buffer.isBuffer(raw)) {
+    try {
+      return JSON.parse(raw.toString('utf8'));
+    } catch {
+      return {};
+    }
+  }
   if (typeof raw === 'string') {
     try {
       return JSON.parse(raw);
@@ -437,7 +444,7 @@ export async function requireAdminOrReject(req, res, db, attemptedTarget = 'admi
   return null;
 }
 
-export async function requireStaffOrAdminOrReject(req, res, db, attemptedTarget = 'staff-endpoint') {
+export async function requireStaffForAdminOrReject(req, res, db, attemptedTarget = 'staff-endpoint') {
   const ctx = await resolveAuthContext(req, db);
   if (ctx.isAdmin || ctx.isStaff) {
     return ctx;
@@ -447,6 +454,10 @@ export async function requireStaffOrAdminOrReject(req, res, db, attemptedTarget 
     code: 'AUTH_REQUIRED'
   });
   return null;
+}
+
+export async function requireStaffOrAdminOrReject(req, res, db, attemptedTarget = 'staff-endpoint') {
+  return await requireStaffForAdminOrReject(req, res, db, attemptedTarget);
 }
 
 // =====================================================================

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { RoleType, AnnualReport } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
@@ -467,21 +468,17 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
   const handleSmartAnalysis = async () => {
     setIsAnalyzing(true);
     try {
-      const res = await fetch('/api/gemini/analyze-annual', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: effectiveRole,
-          year: selectedYear,
-          monthsSummary: monthsData,
-          tasks: tasks.filter(t => t.role === effectiveRole),
-          schoolConfig: activeSchoolConfig,
-          inventories: inventories.filter(i => i.role === effectiveRole)
-        })
+      const res = await storageService.callGemini('analyze-annual', {
+        role: effectiveRole,
+        year: selectedYear,
+        monthsSummary: monthsData,
+        tasks: tasks.filter(t => t.role === effectiveRole),
+        schoolConfig: activeSchoolConfig,
+        inventories: inventories.filter(i => i.role === effectiveRole)
       });
 
-      if (res.ok) {
-        const json = await res.json();
+      if (res.ok && res.data) {
+        const json = res.data;
         if (json.success && json.data) {
           const { summary, annualMilestones, strategicRecommendations } = json.data;
           const currentRep = annualReports.find(
@@ -502,7 +499,7 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
             : '✨ Analisis cerdas otomatis tahunan berhasil disinkronkan ke seluruh dokumen!');
         }
       } else {
-        showNotification('Gagal menghubungi layanan analisis cerdas tahunan.');
+        showNotification(res.error || 'Gagal menghubungi layanan analisis cerdas tahunan.');
       }
     } catch (err) {
       console.error(err);

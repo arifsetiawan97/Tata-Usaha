@@ -1,9 +1,11 @@
 import {
+  STORAGE_MODULES,
   applyCorsHeaders,
   applyStateUpdate,
   buildAdminStateResponse,
   getStorageInfo,
-  readDb
+  readDb,
+  readDbModules
 } from '../src/server/cloudDb.mjs';
 import {
   handleAdminRoute,
@@ -16,7 +18,7 @@ import {
   handleStaffSubmission,
   parseJsonBody,
   requireAdminOrReject,
-  requireStaffOrAdminOrReject
+  requireStaffForAdminOrReject
 } from '../src/server/adminApiHandlers.mjs';
 import { sanitizeAndInspectPayload } from '../src/server/dbValidator.mjs';
 import {
@@ -152,12 +154,17 @@ export default async function handler(req: any, res: any) {
       if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
       }
-      const db = await readDb();
-      const authCtx = await requireStaffOrAdminOrReject(req, res, db, 'gemini');
+      const action = segments[1] || '';
+      const db = await readDbModules([STORAGE_MODULES.USERS]);
+      const authCtx = await requireStaffForAdminOrReject(req, res, db, `gemini/${action}`);
       if (!authCtx) return;
 
-      const action = segments[1] || '';
-      const body = parseJsonBody(req.body);
+      const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+      if (!bodyCheck.valid) {
+        return res.status(400).json({ error: bodyCheck.error });
+      }
+      const body = bodyCheck.value || {};
+
       if (action === 'analyze-monthly') return res.status(200).json(await handleAnalyzeMonthly(body));
       if (action === 'analyze-annual') return res.status(200).json(await handleAnalyzeAnnual(body));
       if (action === 'draft-task') return res.status(200).json(await handleDraftTask(body));

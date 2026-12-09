@@ -1,4 +1,6 @@
-import { applyCorsHeaders } from '../../src/server/cloudDb.mjs';
+import { STORAGE_MODULES, applyCorsHeaders, readDbModules } from '../../src/server/cloudDb.mjs';
+import { parseJsonBody, requireStaffForAdminOrReject } from '../../src/server/adminApiHandlers.mjs';
+import { sanitizeAndInspectPayload } from '../../src/server/dbValidator.mjs';
 import {
   handleAnalyzeAnnual,
   handleAnalyzeInventory,
@@ -9,18 +11,6 @@ import {
   handleGenerateTaskDescription,
   handleSuggestCategories
 } from '../../src/server/geminiHandlers.mjs';
-
-function parseBody(raw: any): any {
-  if (!raw) return {};
-  if (typeof raw === 'string') {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return {};
-    }
-  }
-  return raw;
-}
 
 export default async function handler(req: any, res: any) {
   applyCorsHeaders(req, res);
@@ -36,9 +26,17 @@ export default async function handler(req: any, res: any) {
   const fallbackAction =
     typeof req.url === 'string' ? req.url.split('?')[0].split('/').pop() || '' : '';
   const action = (queryAction || fallbackAction || '').trim();
-  const body = parseBody(req.body);
 
   try {
+    const db = await readDbModules([STORAGE_MODULES.USERS]);
+    const authCtx = await requireStaffForAdminOrReject(req, res, db, `gemini/${action}`);
+    if (!authCtx) return;
+
+    const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
+    if (!bodyCheck.valid) {
+      return res.status(400).json({ error: bodyCheck.error });
+    }
+    const body = bodyCheck.value || {};
     if (action === 'analyze-monthly') {
       return res.status(200).json(await handleAnalyzeMonthly(body));
     }

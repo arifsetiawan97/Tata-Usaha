@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { InventoryItem, RoleType } from '../../types';
 import { exportInventoryToCsv, parseInventoryCsv } from '../../data/taskPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
@@ -77,17 +78,13 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
   const handleRunAiAudit = async () => {
     setIsAnalyzingAi(true);
     try {
-      const res = await fetch('/api/gemini/analyze-inventory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: effectiveRole,
-          inventories: inventories.filter(i => i.role === effectiveRole),
-          schoolConfig
-        })
+      const res = await storageService.callGemini('analyze-inventory', {
+        role: effectiveRole,
+        inventories: inventories.filter(i => i.role === effectiveRole),
+        schoolConfig
       });
-      const data = await res.json();
-      if (data && data.data) {
+      const data = res.data;
+      if (res.ok && data && data.data) {
         setAiAuditResult({ ...data.data, isAi: data.isAi });
         setShowAiAuditModal(true);
       }

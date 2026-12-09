@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { storageService } from '../../services/storageService';
 import { RoleType } from '../../types';
 import { 
   Bot, 
@@ -90,34 +91,26 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     setCopied(false);
 
     try {
-      const res = await fetch('/api/gemini/assistant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: textToSend.trim(),
-          mode: activeMode,
-          role: effectiveRole,
-          schoolConfig,
-          additionalData: {
-            taskCount: tasks.filter(t => t.role === effectiveRole).length,
-            inventoryCount: inventories.filter(i => i.role === effectiveRole).length
-          }
-        })
+      const res = await storageService.callGemini('assistant', {
+        message: textToSend.trim(),
+        mode: activeMode,
+        role: effectiveRole,
+        schoolConfig,
+        additionalData: {
+          taskCount: tasks.filter(t => t.role === effectiveRole).length,
+          inventoryCount: inventories.filter(i => i.role === effectiveRole).length
+        }
       });
 
-      const data = await res.json().catch(() => null);
+      const data = res.data;
       if (res.ok && data && typeof data.reply === 'string') {
         setResponseOutput(data.reply);
         setIsAiGenerated(!!data.isAi);
       } else {
         const msg =
-          typeof data?.error === 'string'
-            ? data.error
-            : typeof data?.error?.message === 'string'
-            ? data.error.message
-            : typeof data?.message === 'string'
-            ? data.message
-            : 'Asisten AI belum dapat merespons saat ini. Silakan coba lagi.';
+          res.error ||
+          res.message ||
+          'Asisten AI belum dapat merespons saat ini. Silakan coba lagi.';
         setResponseOutput(msg);
       }
     } catch (err) {
