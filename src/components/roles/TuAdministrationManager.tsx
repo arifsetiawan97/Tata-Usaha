@@ -19,6 +19,7 @@ import {
   enforceFixedLetterNumber,
   formatFixedLetterNumber,
   getCurrentRunningYear,
+  parseFixedLetterNumber,
   toRomanMonthNumber
 } from '../../utils/letterNumberHelper';
 import {
@@ -233,7 +234,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
         nomorAgenda: seqNum,
         nomorSurat:
           initJenis === 'keluar'
-            ? formatFixedLetterNumber('', toRomanMonthNumber(selectedMonth || defaultMonth || 1), getCurrentRunningYear())
+            ? formatFixedLetterNumber('', toRomanMonthNumber(selectedMonth || defaultMonth || 1), selectedYear || getCurrentRunningYear())
             : '',
         tanggalSurat: defaultDate,
         asalAtauTujuan: '',
@@ -303,6 +304,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     setRecordToJournal(Boolean(rec.linkedTaskId));
     setFormState({
       ...rec,
+      ...(rec.moduleType === 'surat_agenda' ? { tanggalSurat: rec.tanggalSurat || rec.tanggal } : {}),
       ...(rec.moduleType === 'admin_guru' ? { isKolektifSekolah: isKolektifGuruRecord(rec) } : {})
     });
     setIsFormOpen(true);
@@ -312,12 +314,16 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     e.preventDefault();
     if (isSaving) return;
 
+    const cleanTanggal = (formState.tanggal || todayStr).trim();
     const payloadBase: Omit<TuAdminRecord, 'id'> & { id?: string } = {
       ...(editingRecord || {}),
       ...formState,
       role: 'TU',
       moduleType: activeModule,
-      tanggal: (formState.tanggal || todayStr).trim(),
+      tanggal: cleanTanggal,
+      ...(activeModule === 'surat_agenda'
+        ? { tanggalSurat: (formState.tanggalSurat || cleanTanggal).trim() }
+        : {}),
       petugas: (formState.petugas || operatorName).trim(),
       keterangan: (formState.keterangan || '').trim()
     };
@@ -1132,7 +1138,32 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                     type="date"
                     required
                     value={formState.tanggal || ''}
-                    onChange={e => setFormState(p => ({ ...p, tanggal: e.target.value }))}
+                    onChange={e => {
+                      const nextDate = e.target.value;
+                      setFormState(p => {
+                        if (activeModule !== 'surat_agenda') {
+                          return { ...p, tanggal: nextDate };
+                        }
+                        const dateParts = nextDate.split('-').map(Number);
+                        const nextYear = dateParts[0] || selectedYear || getCurrentRunningYear();
+                        const nextMonth = dateParts[1] || selectedMonth || defaultMonth || 1;
+                        let nextNomorSurat = p.nomorSurat;
+                        if (p.jenisAgendaSurat === 'keluar') {
+                          const parsed = parseFixedLetterNumber(p.nomorSurat);
+                          nextNomorSurat = formatFixedLetterNumber(
+                            parsed.nomorUrut,
+                            toRomanMonthNumber(nextMonth),
+                            nextYear
+                          );
+                        }
+                        return {
+                          ...p,
+                          tanggal: nextDate,
+                          tanggalSurat: nextDate,
+                          nomorSurat: nextNomorSurat
+                        };
+                      });
+                    }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono text-slate-900"
                   />
                 </div>
@@ -1160,14 +1191,20 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                         value={formState.jenisAgendaSurat || 'masuk'}
                         onChange={e => {
                           const nextJenis = e.target.value as 'masuk' | 'keluar';
-                          setFormState(p => ({
-                            ...p,
-                            jenisAgendaSurat: nextJenis,
-                            nomorSurat:
-                              nextJenis === 'keluar'
-                                ? enforceFixedLetterNumber(p.nomorSurat, selectedMonth || defaultMonth || 1)
-                                : p.nomorSurat
-                          }));
+                          setFormState(p => {
+                            const refDate = (p.tanggalSurat || p.tanggal || todayStr).split('-').map(Number);
+                            const refYear = refDate[0] || selectedYear || getCurrentRunningYear();
+                            const refMonth = refDate[1] || selectedMonth || defaultMonth || 1;
+                            const parsed = parseFixedLetterNumber(p.nomorSurat);
+                            return {
+                              ...p,
+                              jenisAgendaSurat: nextJenis,
+                              nomorSurat:
+                                nextJenis === 'keluar'
+                                  ? formatFixedLetterNumber(parsed.nomorUrut, toRomanMonthNumber(refMonth), refYear)
+                                  : p.nomorSurat
+                            };
+                          });
                         }}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold text-slate-900"
                       >
@@ -1186,10 +1223,25 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">Tanggal Surat</label>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block font-bold text-slate-700">Tanggal Surat</label>
+                        {formState.tanggal &&
+                          formState.tanggalSurat &&
+                          formState.tanggalSurat !== formState.tanggal && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormState(p => ({ ...p, tanggalSurat: p.tanggal || todayStr }))
+                              }
+                              className="text-[10.5px] font-bold text-sky-700 hover:text-sky-900 underline cursor-pointer"
+                            >
+                              Samakan dg Tgl Agenda
+                            </button>
+                          )}
+                      </div>
                       <input
                         type="date"
-                        value={formState.tanggalSurat || ''}
+                        value={formState.tanggalSurat || formState.tanggal || ''}
                         onChange={e => setFormState(p => ({ ...p, tanggalSurat: e.target.value }))}
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
                       />
