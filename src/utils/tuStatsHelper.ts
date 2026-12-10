@@ -189,6 +189,12 @@ export function buildAutoTaskPayloadForTuRecord(
 
   if (record.moduleType === 'admin_guru') {
     const jenisBerkas = record.jenisBerkasGuru || 'Berkas Sertifikasi';
+    const isKolektif =
+      Boolean(record.isKolektifSekolah) ||
+      /kolektif|semua guru|seluruh ptk|satu sekolah/i.test(record.namaGuru || '');
+    const ptkMeta = isKolektif
+      ? `Lingkup: Kolektif Satu Sekolah (${record.nipGuru || 'Semua Guru & PTK'})`
+      : `NIP/NUPTK: ${record.nipGuru || '-'}`;
     return {
       role: 'TU',
       date: tanggal,
@@ -197,9 +203,9 @@ export function buildAutoTaskPayloadForTuRecord(
       category: 'kepegawaian',
       taskType: 'pokok',
       title: `Administrasi Guru (${jenisBerkas}): ${record.namaGuru || '-'}`,
-      description: `NIP/NUPTK: ${record.nipGuru || '-'} | Periode: ${record.periodeBerkas || '-'} | Kelengkapan: ${formatGuruStatusLabel(record.statusBerkasGuru)}${record.nomorDokumenGuru ? ` | No. Dok: ${record.nomorDokumenGuru}` : ''}`,
+      description: `${ptkMeta} | Periode: ${record.periodeBerkas || '-'} | Kelengkapan: ${formatGuruStatusLabel(record.statusBerkasGuru)}${record.nomorDokumenGuru ? ` | No. Dok: ${record.nomorDokumenGuru}` : ''}`,
       location: 'Ruang Tata Usaha',
-      volumeUnit: '1 Berkas PTK',
+      volumeUnit: isKolektif ? '1 Berkas Kolektif PTK' : '1 Berkas PTK',
       status: record.statusBerkasGuru === 'lengkap' ? 'selesai' : 'dalam_proses',
       petugas,
       notes: record.keterangan || 'Tercatat otomatis dari Pencatatan Administrasi Guru'

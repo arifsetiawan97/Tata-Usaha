@@ -804,6 +804,7 @@ export interface TuAdminRecord {
   statusAgenda?: 'terarsip' | 'didisposisi' | 'proses';
 
   // 2. Pencatatan Administrasi Guru (admin_guru)
+  isKolektifSekolah?: boolean;
   namaGuru?: string;
   nipGuru?: string;
   jenisBerkasGuru?: string;

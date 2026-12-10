@@ -44,14 +44,26 @@ interface TuAdministrationManagerProps {
 
 const GURU_ADMIN_TYPES = [
   'Berkas Sertifikasi / TPG',
+  'Surat Perintah Tugas (SPT) Kolektif Guru & PTK',
+  'Surat Keputusan (SK) Kolektif Sekolah / Panitia',
+  'SK Pembagian Tugas Mengajar',
+  'Surat Keterangan Kolektif Guru & PTK',
   'Usulan NRG / NUPTK / PPG',
   'Kenaikan Gaji Berkala (KGB)',
   'Usulan Kenaikan Pangkat / Golongan',
-  'SK Pembagian Tugas Mengajar',
   'Verifikasi Data Dapodik & GTK',
   'Berkas Cuti / Izin / Penugasan',
-  'Administrasi Penilaian Kinerja (PKG / SKP)'
+  'Administrasi Penilaian Kinerja (PKG / SKP)',
+  'Daftar Hadir / Rekap Presensi Guru & PTK',
+  'Usulan Tunjangan / Bantuan / Penghargaan PTK'
 ];
+
+const DEFAULT_KOLEKTIF_GURU_LABEL = 'Kolektif Satu Sekolah (Semua Guru & PTK)';
+const DEFAULT_KOLEKTIF_NIP_LABEL = 'Semua PTK / Kolektif';
+
+const isKolektifGuruRecord = (rec?: Partial<TuAdminRecord> | null): boolean =>
+  Boolean(rec?.isKolektifSekolah) ||
+  /kolektif|semua guru|seluruh ptk|satu sekolah/i.test(rec?.namaGuru || '');
 
 const PPDB_JALUR_OPTIONS: NonNullable<TuAdminRecord['jalurPendaftaran']>[] = [
   'Zonasi / Domisili',
@@ -141,6 +153,9 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
         return (r.jenisAgendaSurat || 'masuk') === subFilter;
       }
       if (activeModule === 'admin_guru') {
+        if (subFilter === 'kolektif') {
+          return isKolektifGuruRecord(r);
+        }
         return (r.statusBerkasGuru || 'lengkap') === subFilter;
       }
       if (activeModule === 'mutasi_siswa') {
@@ -232,6 +247,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
       setFormState({
         moduleType: 'admin_guru',
         tanggal: defaultDate,
+        isKolektifSekolah: false,
         namaGuru: '',
         nipGuru: '',
         jenisBerkasGuru: 'Berkas Sertifikasi / TPG',
@@ -285,7 +301,10 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
   const openEditModal = (rec: TuAdminRecord) => {
     setEditingRecord(rec);
     setRecordToJournal(Boolean(rec.linkedTaskId));
-    setFormState({ ...rec });
+    setFormState({
+      ...rec,
+      ...(rec.moduleType === 'admin_guru' ? { isKolektifSekolah: isKolektifGuruRecord(rec) } : {})
+    });
     setIsFormOpen(true);
   };
 
@@ -636,9 +655,10 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
             )}
 
             {activeModule === 'admin_guru' && (
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs">
                 {[
                   { id: 'all', label: 'Semua' },
+                  { id: 'kolektif', label: 'Kolektif Sekolah' },
                   { id: 'lengkap', label: 'Lengkap' },
                   { id: 'proses_verifikasi', label: 'Proses' },
                   { id: 'kurang_berkas', label: 'Kurang Berkas' }
@@ -898,9 +918,18 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                     {activeModule === 'admin_guru' && (
                       <>
                         <td className="py-2.5 px-3">
-                          <span className="font-bold text-slate-900 block">{rec.namaGuru || '-'}</span>
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                            NIP/NUPTK: {rec.nipGuru || '-'}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-slate-900">{rec.namaGuru || '-'}</span>
+                            {isKolektifGuruRecord(rec) && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                                Kolektif Sekolah
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-500 block mt-0.5">
+                            {isKolektifGuruRecord(rec)
+                              ? `Lingkup: ${rec.nipGuru || DEFAULT_KOLEKTIF_NIP_LABEL}`
+                              : `NIP/NUPTK: ${rec.nipGuru || '-'}`}
                           </span>
                         </td>
                         <td className="py-2.5 px-3">
@@ -1263,29 +1292,113 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
               {/* ADMINISTRASI GURU FIELDS */}
               {activeModule === 'admin_guru' && (
                 <>
+                  <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800">
+                        Sasaran / Lingkup Berkas Guru &amp; PTK
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Pilih Kolektif jika surat/SK berlaku untuk satu sekolah
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormState(p => ({
+                            ...p,
+                            isKolektifSekolah: false,
+                            namaGuru:
+                              p.namaGuru === DEFAULT_KOLEKTIF_GURU_LABEL ? '' : p.namaGuru || '',
+                            nipGuru:
+                              p.nipGuru === DEFAULT_KOLEKTIF_NIP_LABEL ? '' : p.nipGuru || ''
+                          }))
+                        }
+                        className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                          !isKolektifGuruRecord(formState)
+                            ? 'bg-slate-900 text-white border-slate-900 font-bold shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 font-semibold'
+                        }`}
+                      >
+                        <span className="block text-xs">Perorangan (1 Guru / PTK)</span>
+                        <span
+                          className={`block text-[10.5px] font-normal ${
+                            !isKolektifGuruRecord(formState) ? 'text-slate-300' : 'text-slate-500'
+                          }`}
+                        >
+                          Sertifikasi, KGB, cuti, atau berkas pribadi 1 PTK
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormState(p => ({
+                            ...p,
+                            isKolektifSekolah: true,
+                            namaGuru: p.namaGuru?.trim()
+                              ? p.namaGuru
+                              : DEFAULT_KOLEKTIF_GURU_LABEL,
+                            nipGuru: p.nipGuru?.trim()
+                              ? p.nipGuru
+                              : DEFAULT_KOLEKTIF_NIP_LABEL
+                          }))
+                        }
+                        className={`px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                          isKolektifGuruRecord(formState)
+                            ? 'bg-indigo-700 text-white border-indigo-700 font-bold shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-indigo-50 font-semibold'
+                        }`}
+                      >
+                        <span className="block text-xs">
+                          Kolektif Satu Sekolah (Semua Guru &amp; PTK)
+                        </span>
+                        <span
+                          className={`block text-[10.5px] font-normal ${
+                            isKolektifGuruRecord(formState) ? 'text-indigo-100' : 'text-slate-500'
+                          }`}
+                        >
+                          SK pembagian tugas, SPT kolektif, atau berkas satu sekolah
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">
-                        Nama Guru / PTK *
+                        {isKolektifGuruRecord(formState)
+                          ? 'Nama Guru / PTK (Kolektif Satu Sekolah) *'
+                          : 'Nama Guru / PTK *'}
                       </label>
                       <input
                         type="text"
                         required
                         value={formState.namaGuru || ''}
                         onChange={e => setFormState(p => ({ ...p, namaGuru: e.target.value }))}
-                        placeholder="Sri Hartini, S.Pd.I."
+                        placeholder={
+                          isKolektifGuruRecord(formState)
+                            ? DEFAULT_KOLEKTIF_GURU_LABEL
+                            : 'Sri Hartini, S.Pd.I.'
+                        }
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900"
                       />
                     </div>
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">
-                        NIP / PPPK / NUPTK
+                        {isKolektifGuruRecord(formState)
+                          ? 'Keterangan Lingkup / Jumlah PTK (Opsional)'
+                          : 'NIP / PPPK / NUPTK'}
                       </label>
                       <input
                         type="text"
                         value={formState.nipGuru || ''}
                         onChange={e => setFormState(p => ({ ...p, nipGuru: e.target.value }))}
-                        placeholder="198607202023212026"
+                        placeholder={
+                          isKolektifGuruRecord(formState)
+                            ? 'Semua PTK / 14 Guru & Tendik'
+                            : '198607202023212026'
+                        }
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-slate-900"
                       />
                     </div>
@@ -1303,8 +1416,20 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                             : '__custom__'
                         }
                         onChange={e => {
-                          if (e.target.value !== '__custom__') {
-                            setFormState(p => ({ ...p, jenisBerkasGuru: e.target.value }));
+                          const val = e.target.value;
+                          if (val !== '__custom__') {
+                            const autoCollective = /kolektif/i.test(val);
+                            setFormState(p => ({
+                              ...p,
+                              jenisBerkasGuru: val,
+                              ...(autoCollective && !p.namaGuru?.trim()
+                                ? {
+                                    isKolektifSekolah: true,
+                                    namaGuru: DEFAULT_KOLEKTIF_GURU_LABEL,
+                                    nipGuru: p.nipGuru?.trim() || DEFAULT_KOLEKTIF_NIP_LABEL
+                                  }
+                                : {})
+                            }));
                           } else {
                             setFormState(p => ({ ...p, jenisBerkasGuru: '' }));
                           }
@@ -1325,11 +1450,12 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       </label>
                       <input
                         type="text"
+                        required
                         value={formState.jenisBerkasGuru || ''}
                         onChange={e =>
                           setFormState(p => ({ ...p, jenisBerkasGuru: e.target.value }))
                         }
-                        placeholder="Berkas Sertifikasi / TPG"
+                        placeholder="Berkas Sertifikasi / SPT Kolektif / SK Sekolah..."
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900"
                       />
                     </div>
@@ -1351,9 +1477,31 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        Nomor Berkas / SK
-                      </label>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block font-bold text-slate-700">
+                          Nomor Berkas / SK
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dateParts = (formState.tanggal || todayStr).split('-').map(Number);
+                            const docMonth = dateParts[1] || selectedMonth || defaultMonth || 1;
+                            const docYear = dateParts[0] || selectedYear || getCurrentRunningYear();
+                            setFormState(p => ({
+                              ...p,
+                              nomorDokumenGuru: formatFixedLetterNumber(
+                                '',
+                                toRomanMonthNumber(docMonth),
+                                docYear
+                              )
+                            }));
+                          }}
+                          className="text-[10.5px] font-bold text-sky-700 hover:text-sky-900 underline cursor-pointer"
+                          title="Isi template nomor surat sekolah resmi 421.3/..."
+                        >
+                          Format 421.3/...
+                        </button>
+                      </div>
                       <input
                         type="text"
                         value={formState.nomorDokumenGuru || ''}
