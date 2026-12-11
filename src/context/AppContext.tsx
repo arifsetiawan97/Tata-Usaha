@@ -2181,9 +2181,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const saveTuAdminRecord = async (
     record: Omit<TuAdminRecord, 'id'> & { id?: string }
   ): Promise<{ ok: boolean; savedRecord?: TuAdminRecord; message?: string }> => {
+    const resolvedSourceRole: RoleType = record.sourceRole || currentUser?.role || currentRole || 'TU';
+    const resolvedSourceLabel =
+      record.sourceLabel ||
+      (resolvedSourceRole === 'PERPUS'
+        ? 'Layanan Perpustakaan (Tugas Tambahan)'
+        : 'Tata Usaha (TU)');
     const payload: TuAdminRecord = {
       ...record,
       role: 'TU',
+      sourceRole: resolvedSourceRole,
+      sourceLabel: resolvedSourceLabel,
       id: record.id || `tuadm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       createdAt: record.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -2215,14 +2223,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: true, savedRecords: [], message: 'Tidak ada data surat untuk disimpan.' };
     }
     const nowIso = new Date().toISOString();
-    const withIds: TuAdminRecord[] = records.map((rec, idx) => ({
-      ...rec,
-      role: 'TU',
-      id: `tuadm-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: rec.createdAt || nowIso,
-      updatedAt: nowIso,
-      ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
-    }));
+    const defaultSourceRole: RoleType = currentUser?.role || currentRole || 'TU';
+    const withIds: TuAdminRecord[] = records.map((rec, idx) => {
+      const sRole: RoleType = rec.sourceRole || defaultSourceRole;
+      return {
+        ...rec,
+        role: 'TU',
+        sourceRole: sRole,
+        sourceLabel:
+          rec.sourceLabel ||
+          (sRole === 'PERPUS' ? 'Layanan Perpustakaan (Tugas Tambahan)' : 'Tata Usaha (TU)'),
+        id: `tuadm-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: rec.createdAt || nowIso,
+        updatedAt: nowIso,
+        ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
+      };
+    });
 
     if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
       setSyncStatus('saving');

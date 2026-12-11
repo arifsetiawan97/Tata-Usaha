@@ -321,10 +321,11 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
             currentSubTab === 'admin_guru' ||
             currentSubTab === 'mutasi_siswa' ||
             currentSubTab === 'ppdb') &&
-            role === 'TU' && (
+            (role === 'TU' || role === 'PERPUS') && (
               <TuAdministrationManager
                 activeModule={currentSubTab}
-                onChangeModule={mod => setRoleSubTab('TU', mod)}
+                activeRole={role}
+                onChangeModule={mod => setRoleSubTab(role, mod)}
               />
             )}
 

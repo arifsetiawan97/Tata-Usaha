@@ -146,7 +146,9 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     updateTask,
     beritaAcaraHistory,
     saveBeritaAcaraRecord,
-    deleteBeritaAcaraRecord
+    deleteBeritaAcaraRecord,
+    tuAdminRecords,
+    saveTuAdminRecord
   } = useApp();
 
   const userScope = currentUser?.id || currentUser?.username || 'default';
@@ -170,6 +172,9 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
 
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editor' | 'history' | 'template'>('editor');
   const [autoRecordToJournal, setAutoRecordToJournal] = useState<boolean>(true);
+  const [autoSyncToTuLedger, setAutoSyncToTuLedger] = useState<boolean>(
+    role === 'PERPUS' || role === 'TU'
+  );
   const [manualPaperLock, setManualPaperLock] = useState<boolean>(false);
 
   const [customDocxTemplates, setCustomDocxTemplates] = useState<
@@ -790,10 +795,56 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       setEditingLetterId(recordId);
       setHasUnsavedJournalSync(false);
 
+      let syncedToTu = false;
+      if (autoSyncToTuLedger && (role === 'PERPUS' || role === 'TU')) {
+        const existingAgenda = (tuAdminRecords || []).find(
+          r => r.moduleType === 'surat_agenda' && r.sourceSuratResmiId === recordId
+        );
+        const agendaDate = formState.tanggalPenetapan || formState.tanggalMulai || todayStr;
+        const agendaCount = (tuAdminRecords || []).filter(
+          r => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
+        ).length;
+        const tuSyncRes = await saveTuAdminRecord({
+          ...(existingAgenda ? { id: existingAgenda.id } : {}),
+          role: 'TU',
+          sourceRole: role,
+          sourceLabel:
+            role === 'PERPUS'
+              ? 'Layanan Perpustakaan (Buat Surat Resmi)'
+              : 'Tata Usaha (Buat Surat Resmi)',
+          sourceSuratResmiId: recordId,
+          moduleType: 'surat_agenda',
+          tanggal: agendaDate,
+          tanggalSurat: agendaDate,
+          jenisAgendaSurat: 'keluar',
+          nomorAgenda: existingAgenda?.nomorAgenda || String(agendaCount + 1).padStart(3, '0'),
+          nomorSurat: displayNo || '-',
+          asalAtauTujuan:
+            shortRecipient || formState.tempatTugas?.trim() || 'Pihak / Instansi Terkait',
+          perihal:
+            formState.judulTugas?.trim() ||
+            formState.keterangan?.trim() ||
+            activeTemplate.label,
+          disposisi: '',
+          statusAgenda: 'terarsip',
+          petugas:
+            formState.pembuatSurat?.trim() ||
+            defaultPembuat ||
+            (role === 'PERPUS' ? 'Petugas Layanan Perpustakaan' : 'Operator Tata Usaha'),
+          keterangan: `Otomatis direkap dari Buat Surat Resmi (${role === 'PERPUS' ? 'Perpustakaan' : 'TU'})`,
+          ...(resolvedLinkedTaskId ? { linkedTaskId: resolvedLinkedTaskId } : {})
+        });
+        syncedToTu = Boolean(tuSyncRes.ok);
+      }
+
       if (saveRes.ok) {
         showToast(
-          shouldSyncJournal
+          shouldSyncJournal && syncedToTu
+            ? `${activeTemplate.label} (${activePaperSize}) disimpan, masuk Jurnal Harian & otomatis terekap ke Layanan TU.`
+            : shouldSyncJournal
             ? `${activeTemplate.label} (${activePaperSize}) disimpan dan otomatis tercatat ke Jurnal Tugas Harian & Laporan Bulanan.`
+            : syncedToTu
+            ? `${activeTemplate.label} (${activePaperSize}) disimpan & otomatis terekap ke Pembukuan Layanan TU.`
             : `${activeTemplate.label} (${activePaperSize}) disimpan ke Riwayat Surat.`
         );
       } else {
@@ -1165,6 +1216,22 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
               />
               <span>Otomatis catat ke Jurnal Tugas Harian &amp; Laporan Bulanan</span>
             </label>
+
+            {(role === 'PERPUS' || role === 'TU') && (
+              <label className="inline-flex items-center gap-2 font-semibold text-purple-900 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoSyncToTuLedger}
+                  onChange={e => setAutoSyncToTuLedger(e.target.checked)}
+                  className="w-4 h-4 rounded text-purple-600 border-slate-300 focus:ring-purple-500 cursor-pointer"
+                />
+                <span>
+                  {role === 'PERPUS'
+                    ? 'Otomatis rekap ke Pembukuan Surat Keluar TU'
+                    : 'Otomatis rekap ke Pembukuan Surat Keluar'}
+                </span>
+              </label>
+            )}
 
             {/* A4 vs F4 Full Paper Selector */}
             <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg">

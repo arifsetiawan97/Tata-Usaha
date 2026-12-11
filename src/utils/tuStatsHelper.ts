@@ -1,4 +1,4 @@
-import { TaskLog, TuAdminModuleType, TuAdminRecord } from '../types';
+import { RoleType, TaskLog, TuAdminModuleType, TuAdminRecord } from '../types';
 import { parseTaskDateParts } from './taskClassification';
 
 export interface MonthlyTuAdminRecap {
@@ -162,28 +162,45 @@ export function formatPpdbStatusLabel(status?: TuAdminRecord['statusPpdb']): str
 
 export function buildAutoTaskPayloadForTuRecord(
   record: TuAdminRecord,
-  operatorName: string
+  operatorName: string,
+  targetRole: RoleType = 'TU',
+  scheduleOverride?: { timeStart?: string; timeEnd?: string }
 ): Omit<TaskLog, 'id'> {
-  const petugas = record.petugas?.trim() || operatorName || 'Operator Tata Usaha';
+  const isPerpusTarget = targetRole === 'PERPUS';
+  const petugas =
+    operatorName?.trim() ||
+    record.petugas?.trim() ||
+    (isPerpusTarget ? 'Petugas Layanan Perpustakaan' : 'Operator Tata Usaha');
   const tanggal = record.tanggal || new Date().toISOString().slice(0, 10);
+  const locationLabel = isPerpusTarget
+    ? 'Meja Layanan Perpustakaan & Tata Usaha'
+    : 'Ruang Tata Usaha';
+  const taskType: 'pokok' | 'tambahan' = isPerpusTarget ? 'tambahan' : 'pokok';
+  const sourceLinkMeta = record.id ? { sourceTuAdminId: record.id } : {};
 
   if (record.moduleType === 'surat_agenda') {
     const isMasuk = (record.jenisAgendaSurat || 'masuk') === 'masuk';
     const jenisLabel = isMasuk ? 'Surat Masuk' : 'Surat Keluar';
     return {
-      role: 'TU',
+      role: targetRole,
       date: tanggal,
-      timeStart: '08:00',
-      timeEnd: '09:00',
-      category: 'persuratan',
-      taskType: 'pokok',
-      title: `Pembukuan ${jenisLabel}: ${record.perihal || record.nomorSurat || 'Agenda Persuratan'}`,
+      timeStart: scheduleOverride?.timeStart || '08:00',
+      timeEnd: scheduleOverride?.timeEnd || '09:00',
+      category: isPerpusTarget ? (isMasuk ? 'surat_masuk' : 'surat_keluar') : 'persuratan',
+      taskType,
+      title: `${isPerpusTarget ? 'Rekap / Pembuatan ' : 'Pembukuan '}${jenisLabel}: ${record.perihal || record.nomorSurat || 'Agenda Persuratan'}`,
       description: `No. Agenda ${record.nomorAgenda || '-'} | No. Surat ${record.nomorSurat || '-'} | ${isMasuk ? 'Asal' : 'Tujuan'}: ${record.asalAtauTujuan || '-'}${record.disposisi ? ` | Disposisi: ${record.disposisi}` : ''}`,
-      location: 'Ruang Tata Usaha',
+      location: locationLabel,
       volumeUnit: '1 Surat Teragenda',
       status: record.statusAgenda === 'proses' ? 'dalam_proses' : 'selesai',
       petugas,
-      notes: record.keterangan || `Tercatat otomatis dari Pembukuan ${jenisLabel}`
+      ...(isMasuk ? {} : { jenisSurat: 'Surat Dinas', penerimaSurat: record.asalAtauTujuan || '' }),
+      notes:
+        record.keterangan ||
+        (isPerpusTarget
+          ? `Sinkronisasi rekap ${jenisLabel} TU ke Jurnal Tugas Tambahan Perpustakaan`
+          : `Tercatat otomatis dari Pembukuan ${jenisLabel}`),
+      ...sourceLinkMeta
     };
   }
 
@@ -196,19 +213,24 @@ export function buildAutoTaskPayloadForTuRecord(
       ? `Lingkup: Kolektif Satu Sekolah (${record.nipGuru || 'Semua Guru & PTK'})`
       : `NIP/NUPTK: ${record.nipGuru || '-'}`;
     return {
-      role: 'TU',
+      role: targetRole,
       date: tanggal,
-      timeStart: '09:00',
-      timeEnd: '10:30',
-      category: 'kepegawaian',
-      taskType: 'pokok',
+      timeStart: scheduleOverride?.timeStart || '09:00',
+      timeEnd: scheduleOverride?.timeEnd || '10:30',
+      category: isPerpusTarget ? 'layanan_umum' : 'kepegawaian',
+      taskType,
       title: `Administrasi Guru (${jenisBerkas}): ${record.namaGuru || '-'}`,
       description: `${ptkMeta} | Periode: ${record.periodeBerkas || '-'} | Kelengkapan: ${formatGuruStatusLabel(record.statusBerkasGuru)}${record.nomorDokumenGuru ? ` | No. Dok: ${record.nomorDokumenGuru}` : ''}`,
-      location: 'Ruang Tata Usaha',
+      location: locationLabel,
       volumeUnit: isKolektif ? '1 Berkas Kolektif PTK' : '1 Berkas PTK',
       status: record.statusBerkasGuru === 'lengkap' ? 'selesai' : 'dalam_proses',
       petugas,
-      notes: record.keterangan || 'Tercatat otomatis dari Pencatatan Administrasi Guru'
+      notes:
+        record.keterangan ||
+        (isPerpusTarget
+          ? 'Sinkronisasi data Administrasi Guru TU ke Jurnal Tugas Tambahan Perpustakaan'
+          : 'Tercatat otomatis dari Pencatatan Administrasi Guru'),
+      ...sourceLinkMeta
     };
   }
 
@@ -216,37 +238,48 @@ export function buildAutoTaskPayloadForTuRecord(
     const isMasuk = (record.jenisMutasi || 'masuk') === 'masuk';
     const mutasiLabel = isMasuk ? 'Siswa Masuk' : 'Siswa Keluar';
     return {
-      role: 'TU',
+      role: targetRole,
       date: tanggal,
-      timeStart: '10:00',
-      timeEnd: '11:00',
-      category: 'kesiswaan',
-      taskType: 'pokok',
+      timeStart: scheduleOverride?.timeStart || '10:00',
+      timeEnd: scheduleOverride?.timeEnd || '11:00',
+      category: isPerpusTarget ? 'layanan_umum' : 'kesiswaan',
+      taskType,
       title: `Mutasi ${mutasiLabel}: ${record.namaSiswa || '-'} (${record.kelas || '-'})`,
       description: `NIS/NISN: ${record.nisNisn || '-'} | L/P: ${record.jenisKelamin || '-'} | ${isMasuk ? 'Asal Sekolah' : 'Sekolah Tujuan'}: ${record.sekolahAsalTujuan || '-'} | No. Surat: ${record.nomorSuratMutasi || '-'}`,
-      location: 'Ruang Tata Usaha',
+      location: locationLabel,
       volumeUnit: '1 Berkas Mutasi',
       status: 'selesai',
       petugas,
-      notes: record.alasanMutasi || record.keterangan || `Tercatat otomatis dari Mutasi ${mutasiLabel}`
+      notes:
+        record.alasanMutasi ||
+        record.keterangan ||
+        (isPerpusTarget
+          ? `Sinkronisasi Mutasi ${mutasiLabel} TU ke Jurnal Tugas Tambahan Perpustakaan`
+          : `Tercatat otomatis dari Mutasi ${mutasiLabel}`),
+      ...sourceLinkMeta
     };
   }
 
   // ppdb
   return {
-    role: 'TU',
+    role: targetRole,
     date: tanggal,
-    timeStart: '08:00',
-    timeEnd: '12:00',
-    category: 'ppdb_kesiswaan',
-    taskType: 'pokok',
+    timeStart: scheduleOverride?.timeStart || '08:00',
+    timeEnd: scheduleOverride?.timeEnd || '12:00',
+    category: isPerpusTarget ? 'layanan_umum' : 'ppdb_kesiswaan',
+    taskType,
     title: `Pencatatan PPDB: ${record.namaCalonSiswa || '-'} (${record.jalurPendaftaran || 'Reguler'})`,
     description: `No. Daftar: ${record.nomorPendaftaran || '-'} | NISN/NIK: ${record.nisnNik || '-'} | Asal Sekolah: ${record.asalSekolahPpdb || '-'} | Status: ${formatPpdbStatusLabel(record.statusPpdb)}`,
-    location: 'Sekretariat PPDB / Tata Usaha',
+    location: isPerpusTarget ? 'Sekretariat PPDB / Meja Layanan Perpustakaan' : 'Sekretariat PPDB / Tata Usaha',
     volumeUnit: '1 Berkas PPDB',
     status: record.statusPpdb === 'proses_seleksi' ? 'dalam_proses' : 'selesai',
     petugas,
-    notes: record.keterangan || `Tahun Ajaran ${record.tahunAjaran || '-'}`
+    notes:
+      record.keterangan ||
+      (isPerpusTarget
+        ? `Sinkronisasi PPDB TU (T.A. ${record.tahunAjaran || '-'}) ke Jurnal Tugas Tambahan Perpustakaan`
+        : `Tahun Ajaran ${record.tahunAjaran || '-'}`),
+    ...sourceLinkMeta
   };
 }
 

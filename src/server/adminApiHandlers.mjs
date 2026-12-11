@@ -1372,12 +1372,25 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
     const hasOwner = Boolean(existing.ownerUserId || existing.ownerUsername);
     const sameOwner = belongsToCaller(existing);
 
-    if (sameOwner || (isAdminRoot && !hasOwner)) {
+    const isCollaborativeTuRecord =
+      collection === 'tuAdminRecords' &&
+      actorRole === 'TU';
+
+    if (sameOwner || isCollaborativeTuRecord || (isAdminRoot && !hasOwner)) {
       savedRecord = {
         ...existing,
         ...candidate,
         id: existing.id,
-        ...(isAdminRoot && !hasOwner ? {} : { ownerUserId: isolationKey, ownerUsername: actorName }),
+        ...(isCollaborativeTuRecord && existing.ownerUserId
+          ? {
+              ownerUserId: existing.ownerUserId,
+              ownerUsername: existing.ownerUsername,
+              sourceRole: existing.sourceRole || candidate.sourceRole,
+              sourceLabel: existing.sourceLabel || candidate.sourceLabel
+            }
+          : isAdminRoot && !hasOwner
+          ? {}
+          : { ownerUserId: isolationKey, ownerUsername: actorName }),
         updatedAt: now
       };
       list[targetIdx] = savedRecord;

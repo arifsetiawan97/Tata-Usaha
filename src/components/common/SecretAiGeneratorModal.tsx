@@ -1233,9 +1233,14 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`
           });
 
-          if (targetRole === 'TU') {
+          if (targetRole === 'TU' || targetRole === 'PERPUS') {
             agendaPayloads.push({
               role: 'TU',
+              sourceRole: targetRole,
+              sourceLabel:
+                targetRole === 'PERPUS'
+                  ? 'Layanan Perpustakaan (Cepat AI)'
+                  : 'Tata Usaha (Cepat AI)',
               moduleType: 'surat_agenda',
               tanggal: dateStr,
               tanggalSurat: dateStr,
@@ -1247,19 +1252,21 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
               disposisi: row.disposisi.trim(),
               statusAgenda: 'terarsip',
               petugas: executor,
-              keterangan: `Dibuat sekaligus via Cepat AI TU (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
+              keterangan: `Dibuat sekaligus via Cepat AI ${targetRole === 'PERPUS' ? 'Perpustakaan' : 'TU'} (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
             });
           }
         });
       });
 
       importTasks(taskPayloads);
-      if (targetRole === 'TU' && agendaPayloads.length > 0) {
+      if ((targetRole === 'TU' || targetRole === 'PERPUS') && agendaPayloads.length > 0) {
         const agendaRes = await importTuAdminRecords(agendaPayloads);
         if (agendaRes.ok) {
           setShowTuLetterBatch(false);
           showModalNotice(
-            `Berhasil menyimpan langsung ${agendaPayloads.length} surat beserta nomor berurutan ke Pembukuan Surat & Jurnal Tugas Harian!`,
+            targetRole === 'PERPUS'
+              ? `Berhasil menyimpan ${agendaPayloads.length} surat ke Jurnal Tugas Perpustakaan & otomatis terekap ke Pembukuan Layanan TU!`
+              : `Berhasil menyimpan langsung ${agendaPayloads.length} surat beserta nomor berurutan ke Pembukuan Surat & Jurnal Tugas Harian!`,
             true
           );
         } else {
@@ -1535,9 +1542,14 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             finalVolumeUnit = `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${dynamicNomorSurat})`;
             finalNotes = `No. Surat: ${dynamicNomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${meta.asalAtauTujuan}`;
 
-            if (targetRole === 'TU') {
+            if (targetRole === 'TU' || targetRole === 'PERPUS') {
               generatedTuLetterRecords.push({
                 role: 'TU',
+                sourceRole: targetRole,
+                sourceLabel:
+                  targetRole === 'PERPUS'
+                    ? 'Layanan Perpustakaan (Cepat AI)'
+                    : 'Tata Usaha (Cepat AI)',
                 moduleType: 'surat_agenda',
                 tanggal: dayInfo.dateStr,
                 tanggalSurat: dayInfo.dateStr,
@@ -1549,7 +1561,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                 disposisi: meta.disposisi || '',
                 statusAgenda: 'terarsip',
                 petugas: resolvedExecutor,
-                keterangan: `Dibuat otomatis via Cepat AI TU (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
+                keterangan: `Dibuat otomatis via Cepat AI ${targetRole === 'PERPUS' ? 'Perpustakaan' : 'TU'} (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
               });
             }
           }
@@ -1582,7 +1594,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
       // 3. Batch import tasks into AppContext (auto-syncs to Lapor Bulanan)
       importTasks(generatedTasks);
-      if (targetRole === 'TU' && generatedTuLetterRecords.length > 0) {
+      if ((targetRole === 'TU' || targetRole === 'PERPUS') && generatedTuLetterRecords.length > 0) {
         await importTuAdminRecords(generatedTuLetterRecords);
       }
 

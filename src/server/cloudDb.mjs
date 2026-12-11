@@ -2448,6 +2448,14 @@ export function buildStaffStateResponse(db, staffSession) {
   const staffUsername = typeof staffSession?.username === 'string' ? staffSession.username.trim().toLowerCase() : '';
   const altStaffKey = staffUsername ? `user:${staffUsername}` : '';
   const primaryStaffKey = staffSub || altStaffKey;
+  const matchedAccessUser = (db.accessUsers || []).find(
+    u =>
+      u &&
+      ((staffSub && u.id === staffSub) ||
+        (staffUsername && String(u.username || '').trim().toLowerCase() === staffUsername))
+  );
+  const staffRole = String(staffSession?.role || matchedAccessUser?.role || '').trim();
+  const canCollaborateTuAdmin = staffRole === 'TU' || staffRole === 'PERPUS';
 
   const isOwnedByCaller = (item) => {
     if (!item || typeof item !== 'object') return false;
@@ -2493,6 +2501,15 @@ export function buildStaffStateResponse(db, staffSession) {
       }
       // Shared/base seed record: hide if caller forked it or explicitly hid/deleted it
       return !callerForkedBaseIds.has(item.id) && !hiddenIds.has(item.id);
+    });
+  };
+
+  const scopeCollaborativeTuAdmin = (list) => {
+    if (!Array.isArray(list)) return [];
+    const hiddenIds = getHiddenIdsForCollection('tuAdminRecords');
+    return list.filter(item => {
+      if (!item || typeof item !== 'object' || item.deleted === true) return false;
+      return !hiddenIds.has(item.id);
     });
   };
 
@@ -2566,7 +2583,9 @@ export function buildStaffStateResponse(db, staffSession) {
     libraryMemberStats: userMemberStats,
     userServiceBackgrounds: scopedUserBackgrounds,
     beritaAcaraHistory: scopeCollectionForUser(db.beritaAcaraHistory, 'beritaAcaraHistory'),
-    tuAdminRecords: scopeCollectionForUser(db.tuAdminRecords, 'tuAdminRecords'),
+    tuAdminRecords: canCollaborateTuAdmin
+      ? scopeCollaborativeTuAdmin(db.tuAdminRecords)
+      : scopeCollectionForUser(db.tuAdminRecords, 'tuAdminRecords'),
     customDatabases: (db.databaseRegistry || []).filter(d => !d.isBuiltin),
     customDatabaseRecords: db.customDatabaseRecords || {},
     staffSubmissions: (db.staffSubmissions || []).filter(

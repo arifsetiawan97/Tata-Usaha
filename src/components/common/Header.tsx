@@ -504,6 +504,13 @@ export const Header: React.FC = () => {
     ...(currentRole === 'PERPUS'
       ? [
           {
+            id: 'surat_agenda' as RoleSubTab,
+            label: 'Kirim/Terima Data TU',
+            shortLabel: 'Data TU',
+            icon: ArrowLeftRight,
+            count: tuAdminRecords.length
+          },
+          {
             id: 'buku' as RoleSubTab,
             label: 'Inventaris Buku',
             shortLabel: 'Buku',

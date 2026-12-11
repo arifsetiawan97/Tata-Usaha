@@ -215,6 +215,7 @@ export interface TaskLog {
   jenisSurat?: string;
   penerimaSurat?: string;
   notes?: string;
+  sourceTuAdminId?: string;
   ownerUserId?: string;
   ownerUsername?: string;
   forkedFromId?: string;
@@ -788,6 +789,9 @@ export interface TuAdminRecord {
   keterangan?: string;
   petugas?: string;
   linkedTaskId?: string;
+  sourceRole?: RoleType;
+  sourceLabel?: string;
+  sourceSuratResmiId?: string;
   createdAt?: string;
   updatedAt?: string;
   ownerUserId?: string;

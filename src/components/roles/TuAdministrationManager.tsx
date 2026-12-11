@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { TuAdminModuleType, TuAdminRecord } from '../../types';
+import { RoleType, TaskLog, TuAdminModuleType, TuAdminRecord } from '../../types';
 import {
   buildAutoTaskPayloadForTuRecord,
   computeMonthlyTuAdminRecap,
@@ -14,6 +14,7 @@ import {
   formatIndonesianDate,
   getLocalTodayStr
 } from '../../utils/taskClassification';
+import { randomizeTaskTimeWindow } from '../../utils/timeRandomizer';
 import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
 import {
   enforceFixedLetterNumber,
@@ -24,6 +25,7 @@ import {
 } from '../../utils/letterNumberHelper';
 import {
   BookMarked,
+  CalendarPlus,
   CheckCircle2,
   Edit3,
   FileText,
@@ -40,6 +42,7 @@ import {
 
 interface TuAdministrationManagerProps {
   activeModule: TuAdminModuleType;
+  activeRole?: 'TU' | 'PERPUS';
   onChangeModule?: (next: TuAdminModuleType) => void;
 }
 
@@ -76,6 +79,7 @@ const PPDB_JALUR_OPTIONS: NonNullable<TuAdminRecord['jalurPendaftaran']>[] = [
 
 export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = ({
   activeModule,
+  activeRole = 'TU',
   onChangeModule
 }) => {
   const {
@@ -83,13 +87,17 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     saveTuAdminRecord,
     deleteTuAdminRecord,
     deleteMultipleTuAdminRecords,
+    tasks,
     addTask,
+    importTasks,
     updateTask,
     currentUser,
     effectiveSchoolConfig,
     setRoleSubTab,
     setActiveNavTab
   } = useApp();
+
+  const isPerpusMode = activeRole === 'PERPUS';
 
   const todayStr = getLocalTodayStr();
   const [defaultYear, defaultMonth] = todayStr.split('-').map(Number);
@@ -99,14 +107,15 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
   const [showAllMonths, setShowAllMonths] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [subFilter, setSubFilter] = useState<string>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'TU' | 'PERPUS' | 'unsynced'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const operatorName =
     currentUser?.namaLengkap?.trim() ||
-    effectiveSchoolConfig.operatorProfiles?.TU?.nama?.trim() ||
-    'Operator Tata Usaha';
+    effectiveSchoolConfig.operatorProfiles?.[activeRole]?.nama?.trim() ||
+    (isPerpusMode ? 'Petugas Layanan Perpustakaan' : 'Operator Tata Usaha');
 
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
   const [editingRecord, setEditingRecord] = useState<TuAdminRecord | null>(null);
@@ -142,6 +151,24 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     [tuAdminRecords]
   );
 
+  const syncedToMyJournalIds = useMemo(() => {
+    const idSet = new Set<string>();
+    const roleTaskIds = new Set<string>();
+    for (const t of tasks || []) {
+      if (t.role !== activeRole) continue;
+      roleTaskIds.add(t.id);
+      if (t.sourceTuAdminId) {
+        idSet.add(t.sourceTuAdminId);
+      }
+    }
+    for (const r of tuAdminRecords || []) {
+      if (r.linkedTaskId && roleTaskIds.has(r.linkedTaskId)) {
+        idSet.add(r.id);
+      }
+    }
+    return idSet;
+  }, [tasks, tuAdminRecords, activeRole]);
+
   const filteredRecords = useMemo(() => {
     const byModule = (tuAdminRecords || []).filter(r => r.moduleType === activeModule);
     const byPeriod = showAllMonths
@@ -149,6 +176,10 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
       : byModule.filter(r => isTuRecordInPeriod(r, selectedYear, selectedMonth));
 
     const bySub = byPeriod.filter(r => {
+      if (sourceFilter === 'TU' && r.sourceRole === 'PERPUS') return false;
+      if (sourceFilter === 'PERPUS' && r.sourceRole !== 'PERPUS') return false;
+      if (sourceFilter === 'unsynced' && syncedToMyJournalIds.has(r.id)) return false;
+
       if (subFilter === 'all') return true;
       if (activeModule === 'surat_agenda') {
         return (r.jenisAgendaSurat || 'masuk') === subFilter;
@@ -195,14 +226,15 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
             r.asalSekolahPpdb,
             r.jalurPendaftaran,
             r.namaOrangTua,
-            r.keterangan
+            r.keterangan,
+            r.sourceLabel
           ]
             .filter(Boolean)
             .some(v => String(v).toLowerCase().includes(q))
         );
 
     return sortTuRecordsByDateAsc(bySearch);
-  }, [tuAdminRecords, activeModule, selectedYear, selectedMonth, showAllMonths, subFilter, searchQuery]);
+  }, [tuAdminRecords, activeModule, selectedYear, selectedMonth, showAllMonths, subFilter, sourceFilter, syncedToMyJournalIds, searchQuery]);
 
   const handleSwitchModule = (mod: TuAdminModuleType) => {
     setSelectedIds([]);
@@ -211,7 +243,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     if (onChangeModule) {
       onChangeModule(mod);
     } else {
-      setRoleSubTab('TU', mod);
+      setRoleSubTab(activeRole, mod);
     }
   };
 
@@ -315,10 +347,18 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     if (isSaving) return;
 
     const cleanTanggal = (formState.tanggal || todayStr).trim();
+    const resolvedSourceRole: RoleType = editingRecord?.sourceRole || activeRole;
+    const resolvedSourceLabel =
+      editingRecord?.sourceLabel ||
+      (resolvedSourceRole === 'PERPUS'
+        ? 'Layanan Perpustakaan (Tugas Tambahan)'
+        : 'Tata Usaha (TU)');
     const payloadBase: Omit<TuAdminRecord, 'id'> & { id?: string } = {
       ...(editingRecord || {}),
       ...formState,
       role: 'TU',
+      sourceRole: resolvedSourceRole,
+      sourceLabel: resolvedSourceLabel,
       moduleType: activeModule,
       tanggal: cleanTanggal,
       ...(activeModule === 'surat_agenda'
@@ -353,39 +393,105 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     setIsSaving(true);
     try {
       let linkedTaskId = editingRecord?.linkedTaskId;
-      if (recordToJournal) {
-        const tempFull: TuAdminRecord = {
-          ...payloadBase,
-          id: editingRecord?.id || 'tmp'
-        };
-        const taskPayload = buildAutoTaskPayloadForTuRecord(tempFull, operatorName);
-        if (linkedTaskId) {
-          updateTask(linkedTaskId, taskPayload);
-        } else {
-          linkedTaskId = addTask(taskPayload);
-        }
-      }
-
-      const res = await saveTuAdminRecord({
+      const savedTuRes = await saveTuAdminRecord({
         ...payloadBase,
         ...(linkedTaskId ? { linkedTaskId } : {})
       });
 
-      if (res.ok) {
-        setIsFormOpen(false);
-        setEditingRecord(null);
-        showLocalNotice(
-          true,
-          recordToJournal
-            ? 'Data tersimpan permanen serta otomatis tercatat ke Jurnal Tugas Harian & Laporan Bulanan!'
-            : 'Data tersimpan permanen dan otomatis tercatat ke Laporan Bulanan!'
-        );
-      } else {
-        showLocalNotice(false, res.message || 'Gagal menyimpan data administrasi TU.');
+      if (!savedTuRes.ok) {
+        showLocalNotice(false, savedTuRes.message || 'Gagal menyimpan data administrasi TU.');
+        return;
       }
+
+      const persistedRecord = savedTuRes.savedRecord || {
+        ...payloadBase,
+        id: editingRecord?.id || `tuadm-${Date.now()}`
+      };
+
+      if (recordToJournal) {
+        const taskPayload = buildAutoTaskPayloadForTuRecord(
+          persistedRecord as TuAdminRecord,
+          operatorName,
+          activeRole
+        );
+        if (linkedTaskId && tasks.some(t => t.id === linkedTaskId && t.role === activeRole)) {
+          updateTask(linkedTaskId, taskPayload);
+        } else if (!syncedToMyJournalIds.has(persistedRecord.id)) {
+          const createdTaskId = addTask(taskPayload);
+          if (!isPerpusMode && createdTaskId) {
+            await saveTuAdminRecord({
+              ...persistedRecord,
+              linkedTaskId: createdTaskId
+            });
+          }
+        }
+      }
+
+      setIsFormOpen(false);
+      setEditingRecord(null);
+      showLocalNotice(
+        true,
+        isPerpusMode
+          ? recordToJournal
+            ? 'Tersimpan ke Pembukuan Layanan TU serta otomatis masuk Jurnal Tugas Tambahan Perpustakaan!'
+            : 'Tersimpan & langsung terekap ke Pembukuan Layanan Tata Usaha!'
+          : recordToJournal
+          ? 'Data tersimpan permanen serta otomatis tercatat ke Jurnal Tugas Harian & Laporan Bulanan!'
+          : 'Data tersimpan permanen dan otomatis tercatat ke Laporan Bulanan!'
+      );
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSyncRecordsToMyJournal = (recordsToSync: TuAdminRecord[]) => {
+    const candidates = recordsToSync.filter(r => !syncedToMyJournalIds.has(r.id));
+    if (candidates.length === 0) {
+      showLocalNotice(
+        true,
+        `Semua catatan terpilih sudah tercatat di Jurnal Tugas Harian ${isPerpusMode ? 'Perpustakaan' : 'TU'}.`
+      );
+      return;
+    }
+
+    const baseSlots = [
+      { start: '08:15', end: '08:50' },
+      { start: '09:10', end: '09:45' },
+      { start: '10:15', end: '10:55' },
+      { start: '11:20', end: '11:55' },
+      { start: '13:15', end: '13:50' },
+      { start: '14:10', end: '14:45' }
+    ];
+    const perDateCounters: Record<string, number> = {};
+    const usedKeysByDate: Record<string, Set<string>> = {};
+
+    const payloads: Omit<TaskLog, 'id'>[] = candidates.map(rec => {
+      const dateKey = rec.tanggal || todayStr;
+      const idxOnDate = perDateCounters[dateKey] || 0;
+      perDateCounters[dateKey] = idxOnDate + 1;
+      if (!usedKeysByDate[dateKey]) usedKeysByDate[dateKey] = new Set<string>();
+
+      const slot = baseSlots[idxOnDate % baseSlots.length];
+      const randomized = randomizeTaskTimeWindow(slot.start, slot.end, {
+        jitterMinutes: 8,
+        mode: 'around',
+        usedKeys: usedKeysByDate[dateKey]
+      });
+
+      return buildAutoTaskPayloadForTuRecord(rec, operatorName, activeRole, {
+        timeStart: randomized.startStr,
+        timeEnd: randomized.endStr
+      });
+    });
+
+    importTasks(payloads);
+    setSelectedIds(prev => prev.filter(id => !candidates.some(c => c.id === id)));
+    showLocalNotice(
+      true,
+      `Berhasil menjadikan ${payloads.length} data rekap ke Jurnal Tugas Harian ${
+        isPerpusMode ? 'Perpustakaan (Tugas Tambahan)' : 'TU'
+      }!`
+    );
   };
 
   const allSelected =
@@ -469,8 +575,39 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     ? `Tahun ${selectedYear}`
     : `${FULL_INDO_MONTH_NAMES[(selectedMonth || 1) - 1]} ${selectedYear}`;
 
+  const unsyncedFilteredCount = useMemo(
+    () => filteredRecords.filter(r => !syncedToMyJournalIds.has(r.id)).length,
+    [filteredRecords, syncedToMyJournalIds]
+  );
+
   return (
     <div className="space-y-4">
+      {isPerpusMode && (
+        <div className="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 text-white rounded-2xl p-4 shadow-xs border border-purple-700/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <ArrowLeftRight className="w-4 h-4 text-purple-300 shrink-0" />
+              <h2 className="text-sm font-extrabold tracking-tight">
+                Kirim / Terima Data Layanan TU ↔ Perpustakaan (Tugas Tambahan Surat &amp; Administrasi)
+              </h2>
+            </div>
+            <p className="text-[11.5px] text-purple-100/90 leading-relaxed max-w-3xl">
+              Rekap <strong>Surat Keluar/Masuk, Administrasi Guru, Mutasi Siswa, dan PPDB</strong> dari Tata Usaha otomatis tampil di sini dan dapat langsung Anda klik <strong>+ Jurnal</strong> untuk dijadikan Jurnal Tugas Harian (Tugas Tambahan). Setiap catatan yang Anda buat di sini juga langsung terekap ke Pembukuan TU.
+            </p>
+          </div>
+          {unsyncedFilteredCount > 0 && (
+            <button
+              type="button"
+              onClick={() => handleSyncRecordsToMyJournal(filteredRecords)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <CalendarPlus className="w-4 h-4 shrink-0" />
+              <span>Masukkan Semua Belum di Jurnal ({unsyncedFilteredCount})</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 1. Module Switcher & Direct Monthly Report Shortcut */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -508,13 +645,17 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
               type="button"
               onClick={() => {
                 setActiveNavTab('dashboard');
-                setRoleSubTab('TU', 'monthly');
+                setRoleSubTab(activeRole, isPerpusMode ? 'tasks' : 'monthly');
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-              title="Tinjau dan cetak Laporan Bulanan yang sudah otomatis memuat catatan ini"
+              title={
+                isPerpusMode
+                  ? 'Buka Jurnal Tugas Harian Layanan Perpustakaan'
+                  : 'Tinjau dan cetak Laporan Bulanan yang sudah otomatis memuat catatan ini'
+              }
             >
               <FileText className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-              <span>Buka Lapor Bulanan</span>
+              <span>{isPerpusMode ? 'Buka Jurnal Saya' : 'Buka Lapor Bulanan'}</span>
             </button>
 
             <button
@@ -525,11 +666,19 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
               <Plus className="w-4 h-4 shrink-0" />
               <span>
                 {activeModule === 'surat_agenda'
-                  ? 'Catat Surat Masuk / Keluar'
+                  ? isPerpusMode
+                    ? 'Catat Surat & Kirim ke TU'
+                    : 'Catat Surat Masuk / Keluar'
                   : activeModule === 'admin_guru'
-                  ? 'Catat Administrasi Guru'
+                  ? isPerpusMode
+                    ? 'Catat Adm. Guru & Kirim ke TU'
+                    : 'Catat Administrasi Guru'
                   : activeModule === 'mutasi_siswa'
-                  ? 'Catat Mutasi Siswa'
+                  ? isPerpusMode
+                    ? 'Catat Mutasi & Kirim ke TU'
+                    : 'Catat Mutasi Siswa'
+                  : isPerpusMode
+                  ? 'Catat PPDB & Kirim ke TU'
                   : 'Catat Peserta PPDB'}
               </span>
             </button>
@@ -575,7 +724,9 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
           </div>
 
           <span className="text-[11px] font-semibold text-emerald-700">
-            Otomatis sinkron ke Laporan Bulanan siap cetak
+            {isPerpusMode
+              ? 'Terhubung real-time dengan Pembukuan Tata Usaha'
+              : 'Otomatis sinkron ke Laporan Bulanan siap cetak & Layanan Perpustakaan'}
           </span>
         </div>
       </div>
@@ -731,9 +882,22 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                 ))}
               </div>
             )}
+            <select
+              value={sourceFilter}
+              onChange={e =>
+                setSourceFilter(e.target.value as 'all' | 'TU' | 'PERPUS' | 'unsynced')
+              }
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+              title="Filter asal pencatatan atau status masuk jurnal"
+            >
+              <option value="all">Semua Sumber Data</option>
+              <option value="TU">Dari Layanan TU</option>
+              <option value="PERPUS">Dari Perpustakaan</option>
+              <option value="unsynced">Belum Masuk Jurnal Saya</option>
+            </select>
           </div>
 
-          <div className="flex items-center gap-2 flex-1 sm:flex-initial">
+          <div className="flex items-center gap-2 flex-wrap flex-1 sm:flex-initial">
             <div className="relative flex-1 sm:w-64">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -746,14 +910,30 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
             </div>
 
             {selectedIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setConfirmBulkDeleteOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer whitespace-nowrap"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus ({selectedIds.length})</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSyncRecordsToMyJournal(
+                      filteredRecords.filter(r => selectedIds.includes(r.id))
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>
+                    Jadikan Jurnal Saya ({selectedIds.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmBulkDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus ({selectedIds.length})</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -860,7 +1040,16 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                       {idx + 1}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                      {formatIndonesianDate(rec.tanggal)}
+                      <span className="block">{formatIndonesianDate(rec.tanggal)}</span>
+                      {rec.sourceRole === 'PERPUS' ? (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 font-sans text-[10px] font-bold">
+                          Dari Perpus
+                        </span>
+                      ) : isPerpusMode ? (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-sans text-[10px] font-bold">
+                          Dari TU
+                        </span>
+                      ) : null}
                     </td>
 
                     {activeModule === 'surat_agenda' && (
@@ -1070,6 +1259,25 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
 
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {syncedToMyJournalIds.has(rec.id) ? (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold"
+                            title={`Sudah tercatat di Jurnal Tugas Harian ${isPerpusMode ? 'Perpustakaan' : 'TU'}`}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Di Jurnal</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSyncRecordsToMyJournal([rec])}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10.5px] font-bold cursor-pointer"
+                            title={`Jadikan catatan ini ke Jurnal Tugas Harian ${isPerpusMode ? 'Perpustakaan (Tugas Tambahan)' : 'TU'}`}
+                          >
+                            <CalendarPlus className="w-3 h-3" />
+                            <span>+ Jurnal</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditModal(rec)}
@@ -1908,10 +2116,14 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                 />
                 <span>
                   <strong className="block text-slate-900">
-                    Catat juga ke Jurnal Tugas Harian TU
+                    {isPerpusMode
+                      ? 'Catat juga ke Jurnal Tugas Harian Perpustakaan (Tugas Tambahan)'
+                      : 'Catat juga ke Jurnal Tugas Harian TU'}
                   </strong>
                   <span className="text-[11px] text-slate-600">
-                    Selain otomatis masuk ke lampiran Pembukuan TU pada Laporan Bulanan, kegiatan ini akan tercatat pula di Jurnal Tugas Harian.
+                    {isPerpusMode
+                      ? 'Selain otomatis terkirim & terekap ke Pembukuan Layanan TU serta Laporan Bulanan TU, kegiatan ini langsung masuk ke Jurnal Tugas Tambahan Perpustakaan Anda.'
+                      : 'Selain otomatis masuk ke lampiran Pembukuan TU pada Laporan Bulanan, kegiatan ini akan tercatat pula di Jurnal Tugas Harian.'}
                   </span>
                 </span>
               </label>

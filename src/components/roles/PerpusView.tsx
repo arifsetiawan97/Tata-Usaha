@@ -21,14 +21,16 @@ import {
   Tag,
   ZoomIn,
   X,
-  Briefcase
+  Briefcase,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export const PerpusView: React.FC = () => {
   const {
     tasks,
     deleteTask,
-    deleteMultipleTasks
+    deleteMultipleTasks,
+    setRoleSubTab
   } = useApp();
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
@@ -134,6 +136,16 @@ export const PerpusView: React.FC = () => {
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Tugas Harian</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRoleSubTab('PERPUS', 'surat_agenda')}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+            title="Terima rekap surat keluar, administrasi guru, mutasi & PPDB dari TU ke Jurnal atau kirim catatan surat Anda ke TU"
+          >
+            <ArrowLeftRight className="w-4 h-4" />
+            <span>Kirim/Terima Data TU</span>
           </button>
 
           <button
