@@ -27,6 +27,30 @@ export function toRomanMonthNumber(month1To12: number): string {
   return ROMAN_MONTH_OPTIONS[idx]?.value || 'I';
 }
 
+export function getRunningMonthYearFromDate(dateStr?: string): {
+  romanMonth: string;
+  year: number;
+  monthNumber: number;
+} {
+  if (dateStr && /^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+    const [y, m] = dateStr.slice(0, 10).split('-').map(Number);
+    if (Number.isInteger(y) && y >= 2000 && Number.isInteger(m) && m >= 1 && m <= 12) {
+      return {
+        romanMonth: toRomanMonthNumber(m),
+        year: y,
+        monthNumber: m
+      };
+    }
+  }
+  const now = new Date();
+  const m = now.getMonth() + 1;
+  return {
+    romanMonth: toRomanMonthNumber(m),
+    year: now.getFullYear(),
+    monthNumber: m
+  };
+}
+
 export function normalizeRomanMonth(raw?: string): string {
   const trimmed = String(raw || '').trim().toUpperCase();
   if (!trimmed) return '';
@@ -59,8 +83,8 @@ export function getFixedLetterTemplatePlaceholder(tahun?: number): string {
   return formatFixedLetterNumber('', '', tahun ?? getCurrentRunningYear());
 }
 
-export function parseFixedLetterNumber(raw?: string): ParsedFixedLetterNumber {
-  const runningYear = getCurrentRunningYear();
+export function parseFixedLetterNumber(raw?: string, fallbackYear?: number): ParsedFixedLetterNumber {
+  const runningYear = fallbackYear && fallbackYear >= 2000 ? fallbackYear : getCurrentRunningYear();
   const text = String(raw || '').trim();
   if (!text) {
     return { nomorUrut: '', bulanRomawi: '', tahun: runningYear };
@@ -72,10 +96,11 @@ export function parseFixedLetterNumber(raw?: string): ParsedFixedLetterNumber {
     parts[0] === FIXED_CLASSIFICATION_CODE &&
     /smpn\s+satu\s+atap\s+teluk/i.test(parts[2])
   ) {
+    const parsedYear = Number(parts[4]);
     return {
       nomorUrut: parts[1] || '',
       bulanRomawi: normalizeRomanMonth(parts[3]),
-      tahun: runningYear
+      tahun: Number.isInteger(parsedYear) && parsedYear >= 2000 ? parsedYear : runningYear
     };
   }
 

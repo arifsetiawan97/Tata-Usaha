@@ -908,7 +908,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
             const estimateTaskWeight = (t: TaskLog): number => {
               const isExt = isExternalOrOtherTask(t.category);
               let w = 1.0;
-              if (t.jenisSurat || t.penerimaSurat) w += 0.45;
+              if (t.jenisSurat || t.nomorSurat || t.tanggalSurat || t.penerimaSurat) w += 0.48;
               if (t.petugas) w += 0.35;
               if (!isExt && t.description) {
                 w += Math.min(2.2, Math.ceil(t.description.length / 68) * 0.42);
@@ -1543,10 +1543,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                       </td>
                                       <td className="py-1 px-2 border border-slate-300 print:border-black">
                                         <span className="font-semibold text-slate-900 block leading-tight">{task.title}</span>
-                                        {(task.jenisSurat || task.penerimaSurat) && (
+                                        {(task.jenisSurat || task.nomorSurat || task.tanggalSurat || task.penerimaSurat) && (
                                           <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-snug">
                                             {[
                                               task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                              task.nomorSurat ? `No. Surat: ${task.nomorSurat}` : '',
+                                              task.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(task.tanggalSurat)}` : '',
                                               task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
                                             ]
                                               .filter(Boolean)
@@ -1849,10 +1851,12 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                     </td>
                     <td className="py-1 px-2 border border-slate-300 print:border-black">
                       <span className="font-semibold text-slate-900 block leading-tight">{t.title}</span>
-                      {(t.jenisSurat || t.penerimaSurat) && (
+                      {(t.jenisSurat || t.nomorSurat || t.tanggalSurat || t.penerimaSurat) && (
                         <span className="text-[8.5px] font-semibold text-indigo-900 print:text-black block mt-0.5 leading-tight">
                           {[
                             t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                            t.nomorSurat ? `No. Surat: ${t.nomorSurat}` : '',
+                            t.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(t.tanggalSurat)}` : '',
                             t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''
                           ]
                             .filter(Boolean)

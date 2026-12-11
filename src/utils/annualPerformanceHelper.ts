@@ -143,7 +143,7 @@ export function calculateAnnualPerformanceSummary(
     if (realPokok.length > 0) {
       pokokText = realPokok
         .map((t) => {
-          const letterTag = [t.jenisSurat, t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
+          const letterTag = [t.jenisSurat, t.nomorSurat ? `No: ${t.nomorSurat}` : '', t.tanggalSurat ? `Tgl: ${formatIndonesianDate(t.tanggalSurat)}` : '', t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
           if (isExternalOrOtherTask(t.category)) {
             return `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${letterTag ? ` [${letterTag}]` : ''}${t.petugas ? ` (${t.petugas})` : ''}`;
           }
@@ -165,7 +165,7 @@ export function calculateAnnualPerformanceSummary(
     if (realTambahan.length > 0) {
       tambahanText = realTambahan
         .map((t) => {
-          const letterTag = [t.jenisSurat, t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
+          const letterTag = [t.jenisSurat, t.nomorSurat ? `No: ${t.nomorSurat}` : '', t.tanggalSurat ? `Tgl: ${formatIndonesianDate(t.tanggalSurat)}` : '', t.penerimaSurat ? `a.n. ${t.penerimaSurat}` : ''].filter(Boolean).join(' ');
           if (isExternalOrOtherTask(t.category)) {
             return `${formatIndonesianDate(t.date)} lokasi ${t.location || '-'}, kegiatan ${t.title}${letterTag ? ` [${letterTag}]` : ''}${t.petugas ? ` (${t.petugas})` : ''}`;
           }

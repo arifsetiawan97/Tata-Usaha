@@ -654,7 +654,9 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     if (!forceJournalSync) return linkedTaskId;
 
     const cleanDate = (formState.tanggalMulai || todayStr).slice(0, 10);
+    const letterDate = (formState.tanggalPenetapan || formState.tanggalMulai || todayStr).slice(0, 10);
     const displayNo = resolveDisplayNomorSurat(formState);
+    const savedLetterNo = displayNo && !displayNo.includes('/   /') ? displayNo : '';
     const resolvedRecipients = isMultiRecipientTugas
       ? joinRecipientsPlain(formState.penerimaList, formState.penerimaSurat)
       : formState.penerimaSurat.trim();
@@ -675,6 +677,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           volumeUnit: '',
           petugas: formState.pembuatSurat.trim(),
           jenisSurat: activeTemplate.label,
+          nomorSurat: savedLetterNo,
+          tanggalSurat: letterDate,
           penerimaSurat: resolvedRecipients,
           notes: displayNo ? `Nomor Surat: ${displayNo}` : ''
         }
@@ -693,6 +697,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           volumeUnit: (formState.banyaknya || '').trim(),
           petugas: formState.pembuatSurat.trim(),
           jenisSurat: activeTemplate.label,
+          nomorSurat: savedLetterNo,
+          tanggalSurat: letterDate,
           penerimaSurat: resolvedRecipients.split('\n')[0],
           notes: [
             displayNo ? `No: ${displayNo}` : '',
@@ -721,6 +727,8 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
           volumeUnit: '',
           petugas: formState.pembuatSurat.trim(),
           jenisSurat: activeTemplate.label,
+          nomorSurat: savedLetterNo,
+          tanggalSurat: letterDate,
           penerimaSurat: resolvedRecipients.split('\n')[0],
           notes: [
             displayNo ? `No: ${displayNo}` : '',

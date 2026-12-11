@@ -194,7 +194,17 @@ export function buildAutoTaskPayloadForTuRecord(
       volumeUnit: '1 Surat Teragenda',
       status: record.statusAgenda === 'proses' ? 'dalam_proses' : 'selesai',
       petugas,
-      ...(isMasuk ? {} : { jenisSurat: 'Surat Dinas', penerimaSurat: record.asalAtauTujuan || '' }),
+      ...(isMasuk
+        ? {
+            nomorSurat: record.nomorSurat || '',
+            tanggalSurat: record.tanggalSurat || tanggal
+          }
+        : {
+            jenisSurat: 'Surat Dinas',
+            nomorSurat: record.nomorSurat || '',
+            tanggalSurat: record.tanggalSurat || tanggal,
+            penerimaSurat: record.asalAtauTujuan || ''
+          }),
       notes:
         record.keterangan ||
         (isPerpusTarget

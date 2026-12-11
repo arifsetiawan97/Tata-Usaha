@@ -1708,12 +1708,16 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
                 subtext: isExternal
                   ? [
                       t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                      t.nomorSurat ? `No. Surat: ${t.nomorSurat}` : '',
+                      t.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(t.tanggalSurat)}` : '',
                       t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : '',
                       t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : '',
                       t.notes ? `Ket: ${t.notes}` : ''
                     ].filter(Boolean).join(' · ') || undefined
                   : [
                       t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '',
+                      t.nomorSurat ? `No. Surat: ${t.nomorSurat}` : '',
+                      t.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(t.tanggalSurat)}` : '',
                       t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : '',
                       t.petugas ? `Pelaksana / Pembuat Surat: ${t.petugas}` : '',
                       t.description,

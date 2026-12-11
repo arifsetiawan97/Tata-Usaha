@@ -247,7 +247,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
       if (filterClassification !== 'all' && cls !== filterClassification) return false;
       if (filterTaskStatus !== 'all' && (t.status || '').toLowerCase() !== filterTaskStatus) return false;
       if (q) {
-        const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
+        const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.nomorSurat || ''} ${t.tanggalSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -408,7 +408,7 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
         }
         if (filterTaskStatus !== 'all' && (t.status || '').toLowerCase() !== filterTaskStatus) return false;
         if (q) {
-          const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
+          const hay = `${t.title} ${t.description || ''} ${t.location || ''} ${t.petugas || ''} ${t.jenisSurat || ''} ${t.nomorSurat || ''} ${t.tanggalSurat || ''} ${t.penerimaSurat || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1422,10 +1422,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                                   <p className="font-semibold text-slate-900 print:text-black">
                                     {task.title}
                                   </p>
-                                  {(task.jenisSurat || task.penerimaSurat) && (
+                                  {(task.jenisSurat || task.nomorSurat || task.tanggalSurat || task.penerimaSurat) && (
                                     <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
                                       {[
                                         task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                        task.nomorSurat ? `No. Surat: ${task.nomorSurat}` : '',
+                                        task.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(task.tanggalSurat)}` : '',
                                         task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
                                       ].filter(Boolean).join(' · ')}
                                     </p>
@@ -1723,10 +1725,12 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                               </td>
                               <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                                 <p className="font-semibold">{task.title}</p>
-                                {(task.jenisSurat || task.penerimaSurat) && (
+                                {(task.jenisSurat || task.nomorSurat || task.tanggalSurat || task.penerimaSurat) && (
                                   <p className="text-[10.5px] font-semibold text-indigo-900 print:text-black mt-0.5">
                                     {[
                                       task.jenisSurat ? `Jenis Surat: ${task.jenisSurat}` : '',
+                                      task.nomorSurat ? `No. Surat: ${task.nomorSurat}` : '',
+                                      task.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(task.tanggalSurat)}` : '',
                                       task.penerimaSurat ? `Penerima Surat: ${task.penerimaSurat}` : ''
                                     ].filter(Boolean).join(' · ')}
                                   </p>

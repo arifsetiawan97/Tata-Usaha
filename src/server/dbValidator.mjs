@@ -247,6 +247,8 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           volumeUnit: allowEmptySchedule ? asTrimmedString(record.volumeUnit, 200) : (asTrimmedString(record.volumeUnit, 200) || '1 kegiatan'),
           petugas: asTrimmedString(record.petugas, 200) || 'Petugas Layanan',
           jenisSurat: jenisSuratVal,
+          nomorSurat: asTrimmedString(record.nomorSurat, 160),
+          tanggalSurat: asTrimmedString(record.tanggalSurat, 30),
           penerimaSurat: asTrimmedString(record.penerimaSurat, 200)
         }
       };
@@ -675,7 +677,8 @@ export function findDuplicateRecordIndex(existingList, candidate, collection) {
           item.date === candidate.date &&
           String(item.title || '').toLowerCase() === String(candidate.title || '').toLowerCase() &&
           String(item.penerimaSurat || '').toLowerCase() === String(candidate.penerimaSurat || '').toLowerCase() &&
-          String(item.jenisSurat || '').toLowerCase() === String(candidate.jenisSurat || '').toLowerCase()
+          String(item.jenisSurat || '').toLowerCase() === String(candidate.jenisSurat || '').toLowerCase() &&
+          String(item.nomorSurat || '').toLowerCase() === String(candidate.nomorSurat || '').toLowerCase()
         );
       case 'beritaAcaraHistory':
         return (

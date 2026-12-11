@@ -443,19 +443,34 @@ export const LETTER_TYPE_OPTIONS = [
   'Surat Lainnya'
 ] as const;
 
-export function formatTaskLetterSummary(task: Pick<TaskLog, 'jenisSurat' | 'penerimaSurat'>): string {
+export function formatTaskLetterMetaParts(
+  task: Pick<TaskLog, 'jenisSurat' | 'nomorSurat' | 'tanggalSurat' | 'penerimaSurat'>
+): string[] {
+  const parts: string[] = [];
   const jenis = task.jenisSurat?.trim();
+  const nomor = task.nomorSurat?.trim();
+  const tgl = task.tanggalSurat?.trim();
   const penerima = task.penerimaSurat?.trim();
-  if (jenis && penerima) {
-    return `${jenis} • Penerima Surat: ${penerima}`;
-  }
-  if (jenis) {
-    return jenis;
-  }
-  if (penerima) {
-    return `Penerima Surat: ${penerima}`;
-  }
-  return '';
+  if (jenis) parts.push(`Jenis Surat: ${jenis}`);
+  if (nomor) parts.push(`No. Surat: ${nomor}`);
+  if (tgl) parts.push(`Tgl Surat: ${formatIndonesianDate(tgl)}`);
+  if (penerima) parts.push(`Penerima Surat: ${penerima}`);
+  return parts;
+}
+
+export function formatTaskLetterSummary(
+  task: Pick<TaskLog, 'jenisSurat' | 'nomorSurat' | 'tanggalSurat' | 'penerimaSurat'>
+): string {
+  const parts: string[] = [];
+  const jenis = task.jenisSurat?.trim();
+  const nomor = task.nomorSurat?.trim();
+  const tgl = task.tanggalSurat?.trim();
+  const penerima = task.penerimaSurat?.trim();
+  if (jenis) parts.push(jenis);
+  if (nomor) parts.push(`No: ${nomor}`);
+  if (tgl) parts.push(`Tgl: ${formatIndonesianDate(tgl)}`);
+  if (penerima) parts.push(`Penerima Surat: ${penerima}`);
+  return parts.join(' • ');
 }
 
 /**

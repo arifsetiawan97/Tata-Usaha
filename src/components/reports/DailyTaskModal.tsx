@@ -16,6 +16,12 @@ import {
   TimeRandomMode
 } from '../../utils/timeRandomizer';
 import { initialSchoolConfig } from '../../data/initialData';
+import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import {
+  formatFixedLetterNumber,
+  getRunningMonthYearFromDate,
+  parseFixedLetterNumber
+} from '../../utils/letterNumberHelper';
 import {
   X,
   Check,
@@ -102,6 +108,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     photoUrl: editingTask?.photoUrl || '',
     petugas: editingTask ? editingTask.petugas : operator.nama,
     jenisSurat: editingTask?.jenisSurat || '',
+    nomorSurat: editingTask?.nomorSurat || '',
+    tanggalSurat: editingTask?.tanggalSurat || '',
     penerimaSurat: editingTask?.penerimaSurat || '',
     notes: editingTask?.notes || initialPreset?.notes || ''
   });
@@ -186,6 +194,11 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
             ? ''
             : existingLetter
         );
+        const existingDateRef = editingTask.tanggalSurat || editingTask.date || todayStr;
+        const { romanMonth, year } = getRunningMonthYearFromDate(existingDateRef);
+        const defaultNo = existingLetter
+          ? (editingTask.nomorSurat?.trim() || formatFixedLetterNumber('', romanMonth, year))
+          : '';
         setFormData({
           date: editingTask.date,
           category: editingTask.category,
@@ -200,6 +213,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           photoUrl: editingTask.photoUrl || '',
           petugas: editingTask.petugas,
           jenisSurat: existingLetter,
+          nomorSurat: defaultNo,
+          tanggalSurat: existingLetter ? existingDateRef : (editingTask.tanggalSurat || ''),
           penerimaSurat: editingTask.penerimaSurat || '',
           notes: editingTask.notes || ((letterMode === 'Surat Izin' || letterMode === 'Surat Sakit') ? editingTask.description : '') || ''
         });
@@ -220,6 +235,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           photoUrl: '',
           petugas: operator.nama,
           jenisSurat: '',
+          nomorSurat: '',
+          tanggalSurat: '',
           penerimaSurat: '',
           notes: initialPreset.notes || ''
         });
@@ -246,6 +263,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           photoUrl: '',
           petugas: operator.nama,
           jenisSurat: '',
+          nomorSurat: '',
+          tanggalSurat: '',
           penerimaSurat: '',
           notes: ''
         });
@@ -425,10 +444,53 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       photoUrl: '',
       petugas: operator.nama,
       jenisSurat: '',
+      nomorSurat: '',
+      tanggalSurat: '',
       penerimaSurat: '',
       notes: ''
     });
     setAppliedPresetNotice(null);
+  };
+
+  const handleJenisSuratChoiceChange = (nextChoice: JenisSuratChoice) => {
+    setJenisSuratChoice(nextChoice);
+    if (!nextChoice) {
+      setCustomJenisSurat('');
+      setFormData(prev => ({
+        ...prev,
+        jenisSurat: '',
+        nomorSurat: '',
+        tanggalSurat: ''
+      }));
+      return;
+    }
+
+    setFormData(prev => {
+      const targetDate = prev.tanggalSurat || prev.date || todayStr;
+      const { romanMonth, year } = getRunningMonthYearFromDate(targetDate);
+      const parsed = parseFixedLetterNumber(prev.nomorSurat, year);
+      return {
+        ...prev,
+        tanggalSurat: targetDate,
+        nomorSurat: formatFixedLetterNumber(
+          parsed.nomorUrut,
+          parsed.bulanRomawi || romanMonth,
+          year
+        )
+      };
+    });
+  };
+
+  const handleTanggalSuratChange = (nextDate: string) => {
+    setFormData(prev => {
+      const { romanMonth, year } = getRunningMonthYearFromDate(nextDate || prev.date || todayStr);
+      const parsed = parseFixedLetterNumber(prev.nomorSurat, year);
+      return {
+        ...prev,
+        tanggalSurat: nextDate,
+        nomorSurat: formatFixedLetterNumber(parsed.nomorUrut, romanMonth, year)
+      };
+    });
   };
 
   // AI Auto-generator for Task Description based on Title
@@ -479,6 +541,20 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         : jenisSuratChoice;
     const resolvedPenerimaSurat = formData.penerimaSurat.trim();
     const resolvedNotes = formData.notes.trim();
+    const effectiveLetterDate = formData.tanggalSurat.trim() || formData.date || todayStr;
+    const { year: letterNumYear, romanMonth: letterRomanDefault } =
+      getRunningMonthYearFromDate(effectiveLetterDate);
+    const parsedLetterNo = parseFixedLetterNumber(formData.nomorSurat, letterNumYear);
+    const resolvedNomorSurat = jenisSuratChoice
+      ? parsedLetterNo.nomorUrut.trim()
+        ? formatFixedLetterNumber(
+            parsedLetterNo.nomorUrut.trim(),
+            parsedLetterNo.bulanRomawi || letterRomanDefault,
+            parsedLetterNo.tahun
+          )
+        : ''
+      : '';
+    const resolvedTanggalSurat = jenisSuratChoice ? effectiveLetterDate : '';
 
     if (!isSuratIzinOrSakit && !formData.title.trim()) return;
 
@@ -495,6 +571,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           taskType: 'tambahan' as const,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
+          nomorSurat: resolvedNomorSurat,
+          tanggalSurat: resolvedTanggalSurat,
           penerimaSurat: resolvedPenerimaSurat,
           notes: resolvedNotes
         }
@@ -511,6 +589,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           taskType: 'tambahan' as const,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
+          nomorSurat: resolvedNomorSurat,
+          tanggalSurat: resolvedTanggalSurat,
           penerimaSurat: resolvedPenerimaSurat,
           notes: ''
         }
@@ -519,6 +599,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           ...formData,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
+          nomorSurat: resolvedNomorSurat,
+          tanggalSurat: resolvedTanggalSurat,
           penerimaSurat: resolvedPenerimaSurat,
           taskType: 'tambahan' as const,
           description: '',
@@ -533,6 +615,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           description: role === 'PERPUS' ? '' : formData.description,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
+          nomorSurat: resolvedNomorSurat,
+          tanggalSurat: resolvedTanggalSurat,
           penerimaSurat: resolvedPenerimaSurat
         };
 
@@ -595,6 +679,62 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     formData.taskType === 'pokok'
       ? currentRoleTupoksi.tupoksiList
       : currentRoleTupoksi.tugasTambahanList;
+
+  const activeLetterDate = formData.tanggalSurat || formData.date || todayStr;
+  const activeLetterMonthYear = getRunningMonthYearFromDate(activeLetterDate);
+  const activeLetterValue =
+    formData.nomorSurat ||
+    formatFixedLetterNumber('', activeLetterMonthYear.romanMonth, activeLetterMonthYear.year);
+
+  const renderLetterNumberAndDateFields = (accent: 'indigo' | 'amber' = 'indigo') => {
+    const borderTone = accent === 'amber' ? 'border-amber-200 bg-white/95' : 'border-indigo-200 bg-white/95';
+    const btnTone =
+      accent === 'amber'
+        ? 'text-amber-800 hover:underline'
+        : 'text-indigo-700 hover:underline';
+    return (
+      <div className={`rounded-xl border p-3 space-y-3 ${borderTone}`}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-semibold text-slate-800">
+                Tanggal Surat:
+              </label>
+              <button
+                type="button"
+                onClick={() => handleTanggalSuratChange(formData.date || todayStr)}
+                className={`text-[10px] font-semibold cursor-pointer ${btnTone}`}
+              >
+                Sama dg Tgl Tugas
+              </button>
+            </div>
+            <input
+              type="date"
+              value={activeLetterDate}
+              onChange={(e) => handleTanggalSuratChange(e.target.value)}
+              className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-medium text-slate-900 font-mono tabular-nums"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              Bulan Romawi ({activeLetterMonthYear.romanMonth}) &amp; tahun ({activeLetterMonthYear.year}) menyesuaikan otomatis.
+            </p>
+          </div>
+
+          <div className="sm:col-span-2">
+            <FixedLetterNumberInput
+              value={activeLetterValue}
+              onChange={(nextVal) => setFormData(prev => ({ ...prev, nomorSurat: nextVal }))}
+              year={activeLetterMonthYear.year}
+              label="Nomor Surat (Isi Nomor Surat Manual · Bulan & Tahun Berjalan Otomatis)"
+              urutLabel="Nomor Surat (Manual)"
+              urutPlaceholder="Isi nomor surat, mis. 045"
+              compact
+              hideNotice
+            />
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
@@ -739,7 +879,24 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     type="date"
                     required
                     value={formData.date}
-                    onChange={(e) => setFormData(prev => ({ ...prev, date: e.target.value }))}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setFormData(prev => {
+                        const shouldSyncLetterDate =
+                          Boolean(jenisSuratChoice) && (!prev.tanggalSurat || prev.tanggalSurat === prev.date);
+                        if (!shouldSyncLetterDate) {
+                          return { ...prev, date: nextDate };
+                        }
+                        const { romanMonth, year } = getRunningMonthYearFromDate(nextDate || todayStr);
+                        const parsed = parseFixedLetterNumber(prev.nomorSurat, year);
+                        return {
+                          ...prev,
+                          date: nextDate,
+                          tanggalSurat: nextDate,
+                          nomorSurat: formatFixedLetterNumber(parsed.nomorUrut, romanMonth, year)
+                        };
+                      });
+                    }}
                     className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500 font-medium"
                   />
                 ) : (
@@ -874,7 +1031,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 </label>
                 <select
                   value={jenisSuratChoice}
-                  onChange={(e) => setJenisSuratChoice(e.target.value as JenisSuratChoice)}
+                  onChange={(e) => handleJenisSuratChoiceChange(e.target.value as JenisSuratChoice)}
                   className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-500 font-semibold text-slate-900"
                 >
                   <option value="">-- Tidak Ada / Tugas Operasional Biasa --</option>
@@ -939,6 +1096,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {renderLetterNumberAndDateFields('indigo')}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">
@@ -1008,6 +1167,8 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     />
                   </div>
                 </div>
+
+                {renderLetterNumberAndDateFields('indigo')}
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">
@@ -1088,31 +1249,34 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                 </div>
 
                 {jenisSuratChoice === 'Surat Lainnya' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white/90 border border-amber-200 rounded-lg p-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-800 mb-1">
-                        Nama Jenis Surat Lainnya:
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Misal: Surat Keterangan / Undangan..."
-                        value={customJenisSurat}
-                        onChange={(e) => setCustomJenisSurat(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-amber-50/50 border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-900"
-                      />
+                  <div className="space-y-3 bg-white/90 border border-amber-200 rounded-lg p-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          Nama Jenis Surat Lainnya:
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Misal: Surat Keterangan / Undangan..."
+                          value={customJenisSurat}
+                          onChange={(e) => setCustomJenisSurat(e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-amber-50/50 border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-medium text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          Penerima Surat (Atas Nama):
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Zubaidi, S.Ag."
+                          value={formData.penerimaSurat}
+                          onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
+                          className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-800 mb-1">
-                        Penerima Surat (Atas Nama):
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Contoh: Zubaidi, S.Ag."
-                        value={formData.penerimaSurat}
-                        onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-amber-500 font-semibold text-slate-900"
-                      />
-                    </div>
+                    {renderLetterNumberAndDateFields('amber')}
                   </div>
                 )}
 
@@ -1151,6 +1315,12 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     {' · '}
                     kegiatan {formData.title.trim() || '...'}
                     {jenisSuratChoice === 'Surat Lainnya' ? ` · ${customJenisSurat.trim() || 'Surat Lainnya'}` : ''}
+                    {jenisSuratChoice && parseFixedLetterNumber(formData.nomorSurat, activeLetterMonthYear.year).nomorUrut.trim()
+                      ? ` · No: ${activeLetterValue}`
+                      : ''}
+                    {jenisSuratChoice && formData.tanggalSurat
+                      ? ` · Tgl Surat: ${formatIndonesianDate(formData.tanggalSurat)}`
+                      : ''}
                     {formData.penerimaSurat.trim() ? ` (Penerima Surat: ${formData.penerimaSurat.trim()})` : ''}
                     {' · '}
                     pelaksana: {formData.petugas.trim() || operator.nama}
@@ -1160,31 +1330,34 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
             ) : (
               <>
                 {jenisSuratChoice === 'Surat Lainnya' && (
-                  <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Nama Jenis Surat Lainnya:
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Misal: Surat Keterangan / Dispensasi..."
-                        value={customJenisSurat}
-                        onChange={(e) => setCustomJenisSurat(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-white border border-indigo-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-medium text-slate-900"
-                      />
+                  <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Nama Jenis Surat Lainnya:
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Misal: Surat Keterangan / Dispensasi..."
+                          value={customJenisSurat}
+                          onChange={(e) => setCustomJenisSurat(e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-white border border-indigo-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-medium text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Penerima Surat (Atas Nama):
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Zubaidi, S.Ag."
+                          value={formData.penerimaSurat}
+                          onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
+                          className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-900"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        Penerima Surat (Atas Nama):
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Contoh: Zubaidi, S.Ag."
-                        value={formData.penerimaSurat}
-                        onChange={(e) => setFormData(prev => ({ ...prev, penerimaSurat: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-semibold text-slate-900"
-                      />
-                    </div>
+                    {renderLetterNumberAndDateFields('indigo')}
                   </div>
                 )}
 

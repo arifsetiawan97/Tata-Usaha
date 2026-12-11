@@ -1906,11 +1906,21 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                       </td>
                       <td className="py-2.5 px-3">
                         <span className="font-bold text-slate-900 block leading-snug">{t.title}</span>
-                        {(t.jenisSurat || t.penerimaSurat) && (
+                        {(t.jenisSurat || t.nomorSurat || t.tanggalSurat || t.penerimaSurat) && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             {t.jenisSurat && (
                               <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
                                 {t.jenisSurat}
+                              </span>
+                            )}
+                            {t.nomorSurat && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-900 border border-slate-300">
+                                No: {t.nomorSurat}
+                              </span>
+                            )}
+                            {t.tanggalSurat && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-900 border border-sky-200">
+                                Tgl Surat: {formatIndonesianDate(t.tanggalSurat)}
                               </span>
                             )}
                             {t.penerimaSurat && (

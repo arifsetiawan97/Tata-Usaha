@@ -213,6 +213,8 @@ export interface TaskLog {
   photoUrl?: string;
   petugas: string;
   jenisSurat?: string;
+  nomorSurat?: string;
+  tanggalSurat?: string; // YYYY-MM-DD
   penerimaSurat?: string;
   notes?: string;
   sourceTuAdminId?: string;

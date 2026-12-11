@@ -298,6 +298,12 @@ export const LabIpaView: React.FC = () => {
                           </span>
                         </div>
                         <div className="space-y-0.5 text-xs text-slate-700">
+                          {task.nomorSurat && (
+                            <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                          )}
+                          {task.tanggalSurat && (
+                            <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                          )}
                           <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
                           <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
                           <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
@@ -318,6 +324,12 @@ export const LabIpaView: React.FC = () => {
                           {task.title}
                         </h3>
                         <div className="space-y-0.5 text-xs text-slate-700">
+                          {task.nomorSurat && (
+                            <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                          )}
+                          {task.tanggalSurat && (
+                            <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                          )}
                           <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
                           <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
                           <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
@@ -339,11 +351,21 @@ export const LabIpaView: React.FC = () => {
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                         {task.title}
                       </h3>
-                      {(task.jenisSurat || task.penerimaSurat) && (
+                      {(task.jenisSurat || task.nomorSurat || task.tanggalSurat || task.penerimaSurat) && (
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                           {task.jenisSurat && (
                             <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
                               {task.jenisSurat}
+                            </span>
+                          )}
+                          {task.nomorSurat && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-300 font-mono font-bold">
+                              No: {task.nomorSurat}
+                            </span>
+                          )}
+                          {task.tanggalSurat && (
+                            <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-semibold">
+                              Tgl Surat: {formatIndonesianDate(task.tanggalSurat)}
                             </span>
                           )}
                           {task.penerimaSurat && (
@@ -381,6 +403,12 @@ export const LabIpaView: React.FC = () => {
                         </span>
                       </div>
                       <div className="space-y-0.5 text-xs text-slate-700">
+                        {task.nomorSurat && (
+                          <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                        )}
+                        {task.tanggalSurat && (
+                          <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                        )}
                         <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
                         <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
                         <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
@@ -410,6 +438,12 @@ export const LabIpaView: React.FC = () => {
                         {task.title}
                       </h3>
                       <div className="space-y-0.5 text-xs text-slate-700">
+                        {task.nomorSurat && (
+                          <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                        )}
+                        {task.tanggalSurat && (
+                          <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                        )}
                         <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
                         <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
                         <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
@@ -473,6 +507,16 @@ export const LabIpaView: React.FC = () => {
                         {task.jenisSurat && (
                           <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
                             {task.jenisSurat}
+                          </span>
+                        )}
+                        {task.nomorSurat && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-300 font-mono font-bold">
+                            No: {task.nomorSurat}
+                          </span>
+                        )}
+                        {task.tanggalSurat && (
+                          <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-semibold">
+                            Tgl Surat: {formatIndonesianDate(task.tanggalSurat)}
                           </span>
                         )}
                         {task.penerimaSurat && (

@@ -17,6 +17,9 @@ interface FixedLetterNumberInputProps {
   compact?: boolean;
   hideNotice?: boolean;
   emptyAgendaPlaceholder?: boolean;
+  year?: number;
+  urutLabel?: string;
+  urutPlaceholder?: string;
 }
 
 export const FixedLetterNumberInput: React.FC<FixedLetterNumberInputProps> = ({
@@ -26,10 +29,13 @@ export const FixedLetterNumberInput: React.FC<FixedLetterNumberInputProps> = ({
   variant = 'light',
   compact = false,
   hideNotice = false,
-  emptyAgendaPlaceholder = false
+  emptyAgendaPlaceholder = false,
+  year,
+  urutLabel = 'No. Urut Agenda',
+  urutPlaceholder = 'Mis. 001'
 }) => {
-  const runningYear = getCurrentRunningYear();
-  const parsed = parseFixedLetterNumber(value);
+  const runningYear = year && year >= 2000 ? year : getCurrentRunningYear();
+  const parsed = parseFixedLetterNumber(value, runningYear);
   const formattedPreview = formatFixedLetterNumber(
     emptyAgendaPlaceholder ? '' : parsed.nomorUrut,
     parsed.bulanRomawi,
@@ -139,14 +145,14 @@ export const FixedLetterNumberInput: React.FC<FixedLetterNumberInputProps> = ({
                 isDark ? 'text-sky-300' : 'text-sky-800'
               }`}
             >
-              No. Urut Agenda
+              {urutLabel}
             </label>
             <input
               type="text"
               value={emptyAgendaPlaceholder ? '' : parsed.nomorUrut}
               disabled={emptyAgendaPlaceholder}
               onChange={e => handleUrutChange(e.target.value)}
-              placeholder={emptyAgendaPlaceholder ? 'Kosong' : 'Mis. 001'}
+              placeholder={emptyAgendaPlaceholder ? 'Kosong' : urutPlaceholder}
               className={`w-full px-2.5 py-1.5 rounded-lg border font-mono text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-sky-500 ${
                 emptyAgendaPlaceholder
                   ? isDark

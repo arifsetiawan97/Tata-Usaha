@@ -1229,6 +1229,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             volumeUnit: `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${nomorSurat})`,
             petugas: executor,
             jenisSurat: 'Surat Lainnya',
+            nomorSurat,
+            tanggalSurat: dateStr,
             penerimaSurat: isKeluar ? asalAtauTujuan : '',
             notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`
           });
@@ -1527,6 +1529,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           let finalDescription = resolvedDescription;
           let finalVolumeUnit = tpl.volumeUnit;
           let finalNotes = tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.';
+          let generatedNomorSurat = '';
+          let generatedTanggalSurat = '';
 
           if (tpl.letterBatchMeta) {
             const meta = tpl.letterBatchMeta;
@@ -1535,6 +1539,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
               ? buildSequentialFixedLetterNumber(meta.startSequence, meta.sequenceOffset, selectedMonth, selectedYear)
               : (meta.manualNomorSurat || '-');
 
+            generatedNomorSurat = dynamicNomorSurat;
+            generatedTanggalSurat = dayInfo.dateStr;
             finalTitle = `${isKeluar ? 'Surat Keluar' : 'Surat Masuk'} (${dynamicNomorSurat}) - ${meta.perihal}`;
             finalDescription = targetRole === 'PERPUS'
               ? ''
@@ -1580,6 +1586,8 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             volumeUnit: finalVolumeUnit,
             petugas: resolvedExecutor,
             jenisSurat: resolvedJenisSurat,
+            nomorSurat: generatedNomorSurat,
+            tanggalSurat: generatedTanggalSurat,
             penerimaSurat: resolvedPenerimaSurat,
             notes: finalNotes
           });

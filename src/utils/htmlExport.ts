@@ -1101,7 +1101,7 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
                 <td class="col-time">${isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
-                  ${(t.jenisSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
+                  ${(t.jenisSurat || t.nomorSurat || t.tanggalSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.nomorSurat ? `No. Surat: ${t.nomorSurat}` : '', t.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(t.tanggalSurat)}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
                   ${t.petugas ? `<div style="color: ${isExternal ? '#92400e' : '#334155'}; font-size: 7.5pt; margin-top: 1px;">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></div>` : ''}
                   ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8pt; margin-top: 1px;">${t.description}</div>` : ''}
                   ${t.notes ? `<div style="color: #64748b; font-size: 7.5pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
@@ -1187,7 +1187,7 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
                 <td class="col-time">${isExternal || (!t.timeStart && !t.timeEnd) ? '-' : `${t.timeStart}${t.timeEnd ? ` - ${t.timeEnd}` : ''}`}</td>
                 <td>
                   <div style="font-weight: bold; color: #0f172a;">${t.title}</div>
-                  ${(t.jenisSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
+                  ${(t.jenisSurat || t.nomorSurat || t.tanggalSurat || t.penerimaSurat) ? `<div style="color: #1e3a8a; font-size: 7.5pt; font-weight: bold; margin-top: 1px;">${[t.jenisSurat ? `Jenis Surat: ${t.jenisSurat}` : '', t.nomorSurat ? `No. Surat: ${t.nomorSurat}` : '', t.tanggalSurat ? `Tgl Surat: ${formatIndonesianDate(t.tanggalSurat)}` : '', t.penerimaSurat ? `Penerima Surat: ${t.penerimaSurat}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
                   ${t.petugas ? `<div style="color: ${isExternal ? '#92400e' : '#334155'}; font-size: 7.5pt; margin-top: 1px;">Pelaksana / Pembuat Surat: <b>${t.petugas}</b></div>` : ''}
                   ${!isExternal && t.description ? `<div style="color: #475569; font-size: 8.5pt; margin-top: 2px;">${t.description}</div>` : ''}
                   ${t.notes ? `<div style="color: #64748b; font-size: 8pt; font-style: italic; margin-top: 1px;">Ket: ${t.notes}</div>` : ''}
