@@ -2572,7 +2572,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                           >
                             <option value="">Jenis Surat (Opt)</option>
                             <option value="Surat Tugas">Surat Tugas</option>
+                            <option value="Pembuatan SK">Pembuatan SK</option>
+                            <option value="Surat Pengantar">Surat Pengantar</option>
+                            <option value="Surat Permohonan">Surat Permohonan</option>
                             <option value="Surat Izin">Surat Izin</option>
+                            <option value="Surat Izin Orang Tua">Surat Izin Orang Tua</option>
+                            <option value="Surat Sakit">Surat Sakit</option>
                             <option value="Surat Lainnya">Surat Lainnya</option>
                           </select>
                           <input
@@ -2950,7 +2955,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                         )}
                         <datalist id="ai-gen-letter-types">
                           <option value="Surat Tugas" />
+                          <option value="Pembuatan SK" />
+                          <option value="Surat Pengantar" />
+                          <option value="Surat Permohonan" />
                           <option value="Surat Izin" />
+                          <option value="Surat Izin Orang Tua" />
+                          <option value="Surat Sakit" />
                           <option value="Surat Lainnya" />
                         </datalist>
 

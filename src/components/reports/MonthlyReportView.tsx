@@ -1933,7 +1933,7 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                         {!isExternal && t.description && (
                           <span className="text-[11px] text-slate-600 block mt-0.5 leading-relaxed">{t.description}</span>
                         )}
-                        {!isExternal && t.notes && (
+                        {t.notes && (
                           <span className="text-[10.5px] text-slate-500 italic block mt-0.5">Catatan: {t.notes}</span>
                         )}
                         {t.photoUrl && (

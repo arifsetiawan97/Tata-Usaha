@@ -87,7 +87,7 @@ const ACTIVE_TAB_META: Record<
   buat_surat: {
     title: 'Buat Surat Resmi (Full A4)',
     description:
-      'Susun, unggah format, cetak Full A4, atau unduh Word Surat Tugas, Surat Izin, dan Surat Sakit yang otomatis tercatat ke Jurnal Tugas Harian.',
+      'Susun, unggah format, cetak Full A4, atau unduh Word Surat Tugas, SK, Surat Pengantar, Permohonan, Surat Izin, dan Surat Sakit yang otomatis tercatat ke Jurnal Tugas Harian.',
     icon: FileSignature
   },
   tupoksi: {

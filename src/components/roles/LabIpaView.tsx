@@ -8,7 +8,11 @@ import {
   formatIndonesianDate,
   isTaskInMonth,
   getLocalTodayStr,
-  FULL_INDO_MONTH_NAMES
+  FULL_INDO_MONTH_NAMES,
+  isIzinOrSakitLetterKind,
+  isStructuredOfficialLetterKind,
+  isLetterKindWithoutNumber,
+  getOfficialLetterCardLabels
 } from '../../utils/taskClassification';
 import {
   FlaskConical,
@@ -286,7 +290,7 @@ export const LabIpaView: React.FC = () => {
                     title="Pilih tugas ini"
                   />
                   {isExternalOrOtherTask(task.category) ? (
-                    task.jenisSurat === 'Surat Izin' || task.jenisSurat === 'Surat Sakit' ? (
+                    isIzinOrSakitLetterKind(task.jenisSurat) ? (
                       <div className="space-y-1.5 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="font-semibold text-amber-900 flex items-center gap-1">
@@ -296,45 +300,58 @@ export const LabIpaView: React.FC = () => {
                           <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
                             {task.jenisSurat}
                           </span>
+                          {isLetterKindWithoutNumber(task.jenisSurat) && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium text-[10px]">
+                              Tanpa No. Surat
+                            </span>
+                          )}
                         </div>
                         <div className="space-y-0.5 text-xs text-slate-700">
-                          {task.nomorSurat && (
+                          {!isLetterKindWithoutNumber(task.jenisSurat) && task.nomorSurat && (
                             <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
                           )}
                           {task.tanggalSurat && (
                             <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
                           )}
-                          <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
-                          <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">{task.jenisSurat === 'Surat Izin Orang Tua' ? 'Petugas / Pencatat:' : 'Pembuat Surat:'}</span> {task.petugas || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">{task.jenisSurat === 'Surat Izin Orang Tua' ? 'Siswa / Orang Tua:' : 'Penerima Surat:'}</span> {task.penerimaSurat || '-'}</p>
                           <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
                         </div>
                       </div>
-                    ) : task.jenisSurat === 'Surat Tugas' ? (
-                      <div className="space-y-1.5 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-semibold text-amber-900 flex items-center gap-1">
-                            <Calendar className="w-3.5 h-3.5 text-amber-700" />
-                            <span>{formatIndonesianDate(task.date)}</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
-                            Surat Tugas
-                          </span>
-                        </div>
-                        <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                          {task.title}
-                        </h3>
-                        <div className="space-y-0.5 text-xs text-slate-700">
-                          {task.nomorSurat && (
-                            <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
-                          )}
-                          {task.tanggalSurat && (
-                            <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
-                          )}
-                          <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
-                          <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
-                          <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
-                        </div>
-                      </div>
+                    ) : isStructuredOfficialLetterKind(task.jenisSurat) ? (
+                      (() => {
+                        const labels = getOfficialLetterCardLabels(task.jenisSurat);
+                        return (
+                          <div className="space-y-1.5 flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-semibold text-amber-900 flex items-center gap-1">
+                                <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                                <span>{formatIndonesianDate(task.date)}</span>
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                                {task.jenisSurat}
+                              </span>
+                            </div>
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                              {task.title}
+                            </h3>
+                            <div className="space-y-0.5 text-xs text-slate-700">
+                              {task.nomorSurat && (
+                                <p><span className="font-semibold text-slate-900">{labels.numberLabel}:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                              )}
+                              {task.tanggalSurat && (
+                                <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                              )}
+                              <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                              <p><span className="font-semibold text-slate-900">{labels.recipientLabel}:</span> {task.penerimaSurat || '-'}</p>
+                              <p><span className="font-semibold text-slate-900">{labels.locationLabel}:</span> {task.location || '-'}</p>
+                              {task.notes && (
+                                <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes}</p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()
                     ) : (
                     <div className="space-y-1 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
@@ -351,14 +368,14 @@ export const LabIpaView: React.FC = () => {
                       <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                         {task.title}
                       </h3>
-                      {(task.jenisSurat || task.nomorSurat || task.tanggalSurat || task.penerimaSurat) && (
+                      {(task.jenisSurat || (!isLetterKindWithoutNumber(task.jenisSurat) && task.nomorSurat) || task.tanggalSurat || task.penerimaSurat) && (
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                           {task.jenisSurat && (
                             <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold">
                               {task.jenisSurat}
                             </span>
                           )}
-                          {task.nomorSurat && (
+                          {!isLetterKindWithoutNumber(task.jenisSurat) && task.nomorSurat && (
                             <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-300 font-mono font-bold">
                               No: {task.nomorSurat}
                             </span>
@@ -380,9 +397,14 @@ export const LabIpaView: React.FC = () => {
                           Pelaksana / Pembuat Surat: <span className="font-bold">{task.petugas}</span>
                         </p>
                       )}
+                      {task.notes && (
+                        <p className="text-[11px] text-slate-600">
+                          Keterangan: {task.notes}
+                        </p>
+                      )}
                     </div>
                     )
-                  ) : task.jenisSurat === 'Surat Izin' || task.jenisSurat === 'Surat Sakit' ? (
+                  ) : isIzinOrSakitLetterKind(task.jenisSurat) ? (
                     <div className="space-y-1.5 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="font-semibold text-teal-900 flex items-center gap-1">
@@ -392,6 +414,11 @@ export const LabIpaView: React.FC = () => {
                         <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
                           {task.jenisSurat}
                         </span>
+                        {isLetterKindWithoutNumber(task.jenisSurat) && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-medium text-[10px]">
+                            Tanpa No. Surat
+                          </span>
+                        )}
                         <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
                           task.status === 'selesai'
                             ? 'bg-emerald-100 text-emerald-800'
@@ -403,52 +430,60 @@ export const LabIpaView: React.FC = () => {
                         </span>
                       </div>
                       <div className="space-y-0.5 text-xs text-slate-700">
-                        {task.nomorSurat && (
+                        {!isLetterKindWithoutNumber(task.jenisSurat) && task.nomorSurat && (
                           <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
                         )}
                         {task.tanggalSurat && (
                           <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
                         )}
-                        <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
-                        <p><span className="font-semibold text-slate-900">Penerima Surat:</span> {task.penerimaSurat || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">{task.jenisSurat === 'Surat Izin Orang Tua' ? 'Petugas / Pencatat:' : 'Pembuat Surat:'}</span> {task.petugas || '-'}</p>
+                        <p><span className="font-semibold text-slate-900">{task.jenisSurat === 'Surat Izin Orang Tua' ? 'Siswa / Orang Tua:' : 'Penerima Surat:'}</span> {task.penerimaSurat || '-'}</p>
                         <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes || task.description || '-'}</p>
                       </div>
                     </div>
-                  ) : task.jenisSurat === 'Surat Tugas' ? (
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-semibold text-teal-900 flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-teal-600" />
-                          <span>{task.date}</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
-                          Surat Tugas
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                          task.status === 'selesai'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : task.status === 'dalam_proses'
-                            ? 'bg-blue-100 text-blue-800'
-                            : 'bg-rose-100 text-rose-800'
-                        }`}>
-                          {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
-                        </span>
-                      </div>
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                        {task.title}
-                      </h3>
-                      <div className="space-y-0.5 text-xs text-slate-700">
-                        {task.nomorSurat && (
-                          <p><span className="font-semibold text-slate-900">Nomor Surat:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
-                        )}
-                        {task.tanggalSurat && (
-                          <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
-                        )}
-                        <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
-                        <p><span className="font-semibold text-slate-900">Penerima Tugas:</span> {task.penerimaSurat || '-'}</p>
-                        <p><span className="font-semibold text-slate-900">Tempat Tugas:</span> {task.location || '-'}</p>
-                      </div>
-                    </div>
+                  ) : isStructuredOfficialLetterKind(task.jenisSurat) ? (
+                    (() => {
+                      const labels = getOfficialLetterCardLabels(task.jenisSurat);
+                      return (
+                        <div className="space-y-1.5 flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-semibold text-teal-900 flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                              <span>{task.date}</span>
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
+                              {task.jenisSurat}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
+                              task.status === 'selesai'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : task.status === 'dalam_proses'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}>
+                              {task.status === 'selesai' ? '✓ Selesai 100%' : task.status === 'dalam_proses' ? '⏳ Dalam Proses' : '⚠️ Tindak Lanjut'}
+                            </span>
+                          </div>
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                            {task.title}
+                          </h3>
+                          <div className="space-y-0.5 text-xs text-slate-700">
+                            {task.nomorSurat && (
+                              <p><span className="font-semibold text-slate-900">{labels.numberLabel}:</span> <span className="font-mono font-bold text-indigo-900">{task.nomorSurat}</span></p>
+                            )}
+                            {task.tanggalSurat && (
+                              <p><span className="font-semibold text-slate-900">Tanggal Surat:</span> {formatIndonesianDate(task.tanggalSurat)}</p>
+                            )}
+                            <p><span className="font-semibold text-slate-900">Pembuat Surat:</span> {task.petugas || '-'}</p>
+                            <p><span className="font-semibold text-slate-900">{labels.recipientLabel}:</span> {task.penerimaSurat || '-'}</p>
+                            <p><span className="font-semibold text-slate-900">{labels.locationLabel}:</span> {task.location || '-'}</p>
+                            {task.notes && (
+                              <p><span className="font-semibold text-slate-900">Keterangan:</span> {task.notes}</p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()
                   ) : (
                     <div className="space-y-2 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

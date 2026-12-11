@@ -1572,7 +1572,12 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                     )}
                     <datalist id="ai-rpt-letter-types">
                       <option value="Surat Tugas" />
+                      <option value="Pembuatan SK" />
+                      <option value="Surat Pengantar" />
+                      <option value="Surat Permohonan" />
                       <option value="Surat Izin" />
+                      <option value="Surat Izin Orang Tua" />
+                      <option value="Surat Sakit" />
                       <option value="Surat Lainnya" />
                     </datalist>
 

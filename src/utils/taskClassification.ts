@@ -438,10 +438,80 @@ export const FULL_INDO_MONTH_NAMES = [
 
 export const LETTER_TYPE_OPTIONS = [
   'Surat Tugas',
+  'Pembuatan SK',
+  'Surat Pengantar',
+  'Surat Permohonan',
   'Surat Izin',
+  'Surat Izin Orang Tua',
   'Surat Sakit',
   'Surat Lainnya'
 ] as const;
+
+export const IZIN_LETTER_KINDS = [
+  'Surat Izin',
+  'Surat Sakit',
+  'Surat Izin Orang Tua'
+] as const;
+
+export const STRUCTURED_OFFICIAL_LETTER_KINDS = [
+  'Surat Tugas',
+  'Pembuatan SK',
+  'Surat Pengantar',
+  'Surat Permohonan'
+] as const;
+
+export function isIzinOrSakitLetterKind(jenisSurat?: string): boolean {
+  const clean = (jenisSurat || '').trim();
+  return clean === 'Surat Izin' || clean === 'Surat Sakit' || clean === 'Surat Izin Orang Tua';
+}
+
+export function isStructuredOfficialLetterKind(jenisSurat?: string): boolean {
+  const clean = (jenisSurat || '').trim();
+  return (
+    clean === 'Surat Tugas' ||
+    clean === 'Pembuatan SK' ||
+    clean === 'Surat Pengantar' ||
+    clean === 'Surat Permohonan'
+  );
+}
+
+export function isLetterKindWithoutNumber(jenisSurat?: string): boolean {
+  return (jenisSurat || '').trim() === 'Surat Izin Orang Tua';
+}
+
+export function getOfficialLetterCardLabels(jenisSurat?: string): {
+  numberLabel: string;
+  recipientLabel: string;
+  locationLabel: string;
+} {
+  const clean = (jenisSurat || '').trim();
+  if (clean === 'Pembuatan SK') {
+    return {
+      numberLabel: 'Nomor SK',
+      recipientLabel: 'Yang Ditetapkan',
+      locationLabel: 'Unit / Penetapan',
+    };
+  }
+  if (clean === 'Surat Pengantar') {
+    return {
+      numberLabel: 'Nomor Surat',
+      recipientLabel: 'Tujuan Surat',
+      locationLabel: 'Alamat / Instansi',
+    };
+  }
+  if (clean === 'Surat Permohonan') {
+    return {
+      numberLabel: 'Nomor Surat',
+      recipientLabel: 'Tujuan Permohonan',
+      locationLabel: 'Tempat Kegiatan',
+    };
+  }
+  return {
+    numberLabel: 'Nomor Surat',
+    recipientLabel: 'Penerima Tugas',
+    locationLabel: 'Tempat Tugas',
+  };
+}
 
 export function formatTaskLetterMetaParts(
   task: Pick<TaskLog, 'jenisSurat' | 'nomorSurat' | 'tanggalSurat' | 'penerimaSurat'>
