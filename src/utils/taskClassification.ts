@@ -437,6 +437,7 @@ export const FULL_INDO_MONTH_NAMES = [
 ];
 
 export const LETTER_TYPE_OPTIONS = [
+  'Surat Keluar',
   'Surat Tugas',
   'Pembuatan SK',
   'Surat Pengantar',
@@ -454,6 +455,7 @@ export const IZIN_LETTER_KINDS = [
 ] as const;
 
 export const STRUCTURED_OFFICIAL_LETTER_KINDS = [
+  'Surat Keluar',
   'Surat Tugas',
   'Pembuatan SK',
   'Surat Pengantar',
@@ -468,6 +470,7 @@ export function isIzinOrSakitLetterKind(jenisSurat?: string): boolean {
 export function isStructuredOfficialLetterKind(jenisSurat?: string): boolean {
   const clean = (jenisSurat || '').trim();
   return (
+    clean === 'Surat Keluar' ||
     clean === 'Surat Tugas' ||
     clean === 'Pembuatan SK' ||
     clean === 'Surat Pengantar' ||
@@ -485,6 +488,13 @@ export function getOfficialLetterCardLabels(jenisSurat?: string): {
   locationLabel: string;
 } {
   const clean = (jenisSurat || '').trim();
+  if (clean === 'Surat Keluar') {
+    return {
+      numberLabel: 'Nomor Surat',
+      recipientLabel: 'Tujuan / Penerima',
+      locationLabel: 'Alamat / Instansi',
+    };
+  }
   if (clean === 'Pembuatan SK') {
     return {
       numberLabel: 'Nomor SK',

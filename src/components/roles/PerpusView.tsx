@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { DailyTaskModal } from '../reports/DailyTaskModal';
+import { DailyTaskModal, JenisSuratChoice } from '../reports/DailyTaskModal';
 import { TaskLog } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
@@ -26,12 +26,15 @@ import {
   ZoomIn,
   X,
   Briefcase,
-  ArrowLeftRight
+  ArrowLeftRight,
+  FileSignature,
+  CheckCircle2
 } from 'lucide-react';
 
 export const PerpusView: React.FC = () => {
   const {
     tasks,
+    tuAdminRecords,
     deleteTask,
     deleteMultipleTasks,
     setRoleSubTab
@@ -41,6 +44,7 @@ export const PerpusView: React.FC = () => {
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [modalInitialMode, setModalInitialMode] = useState<'template' | 'manual'>('manual');
   const [selectedPreset, setSelectedPreset] = useState<TaskPresetItem | null>(null);
+  const [modalInitialJenisSurat, setModalInitialJenisSurat] = useState<JenisSuratChoice>('');
   const [editingTask, setEditingTask] = useState<TaskLog | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
@@ -93,6 +97,7 @@ export const PerpusView: React.FC = () => {
   const handleEdit = (task: TaskLog) => {
     setEditingTask(task);
     setSelectedPreset(null);
+    setModalInitialJenisSurat('');
     setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
@@ -100,12 +105,22 @@ export const PerpusView: React.FC = () => {
   const handleAddNewWithMode = (mode: 'template' | 'manual') => {
     setEditingTask(null);
     setSelectedPreset(null);
+    setModalInitialJenisSurat('');
     setModalInitialMode(mode);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleOpenSuratKeluar = () => {
+    setEditingTask(null);
+    setSelectedPreset(null);
+    setModalInitialJenisSurat('Surat Keluar');
+    setModalInitialMode('manual');
     setIsTaskModalOpen(true);
   };
 
   const handleOpenTugasLainnya = () => {
     setEditingTask(null);
+    setModalInitialJenisSurat('');
     setSelectedPreset({
       category: 'dinas_luar',
       title: '',
@@ -122,7 +137,7 @@ export const PerpusView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Action Buttons Bar: Tambah Tugas Harian & Tugas Lainnya / Dinas Luar */}
+      {/* Action Buttons Bar: Tambah Tugas Harian, Surat Keluar & Tugas Lainnya / Dinas Luar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white rounded-xl shadow-sm">
         <div className="flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-purple-400 shrink-0" />
@@ -140,6 +155,16 @@ export const PerpusView: React.FC = () => {
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Tugas Harian</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenSuratKeluar}
+            className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-500 hover:bg-indigo-400 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-lg transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+            title="Buat surat keluar pada jurnal harian dan masukkan otomatis ke pencatatan surat masuk & surat keluar TU"
+          >
+            <FileSignature className="w-4 h-4" />
+            <span>+ Surat Keluar</span>
           </button>
 
           <button
@@ -459,6 +484,11 @@ export const PerpusView: React.FC = () => {
                   ) : isStructuredOfficialLetterKind(task.jenisSurat) ? (
                     (() => {
                       const labels = getOfficialLetterCardLabels(task.jenisSurat);
+                      const isSyncedToTuAgenda = tuAdminRecords.some(
+                        (r) =>
+                          r.moduleType === 'surat_agenda' &&
+                          (r.id === task.sourceTuAdminId || r.linkedTaskId === task.id)
+                      );
                       return (
                         <div className="space-y-1.5 flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -469,6 +499,12 @@ export const PerpusView: React.FC = () => {
                             <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold text-[11px]">
                               {task.jenisSurat}
                             </span>
+                            {isSyncedToTuAgenda && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10.5px]">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                <span>Masuk Agenda Surat TU</span>
+                              </span>
+                            )}
                             <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
                               task.status === 'selesai'
                                 ? 'bg-emerald-100 text-emerald-800'
@@ -699,11 +735,13 @@ export const PerpusView: React.FC = () => {
           setIsTaskModalOpen(false);
           setEditingTask(null);
           setSelectedPreset(null);
+          setModalInitialJenisSurat('');
         }}
         role="PERPUS"
         editingTask={editingTask}
         initialMode={modalInitialMode}
         initialPreset={selectedPreset}
+        initialJenisSurat={modalInitialJenisSurat}
       />
     </div>
   );

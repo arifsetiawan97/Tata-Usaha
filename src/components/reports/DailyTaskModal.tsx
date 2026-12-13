@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
-import { TaskLog, RoleType, TaskCategory } from '../../types';
+import { TaskLog, RoleType, TaskCategory, TuAdminRecord } from '../../types';
 import { TaskPresetItem } from '../../data/taskPresets';
 import {
   getLocalTodayStr,
@@ -44,17 +44,9 @@ import {
   FileText
 } from 'lucide-react';
 
-interface DailyTaskModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  role: RoleType;
-  editingTask?: TaskLog | null;
-  initialMode?: 'template' | 'manual';
-  initialPreset?: TaskPresetItem | null;
-}
-
-type JenisSuratChoice =
+export type JenisSuratChoice =
   | ''
+  | 'Surat Keluar'
   | 'Surat Tugas'
   | 'Pembuatan SK'
   | 'Surat Pengantar'
@@ -64,7 +56,18 @@ type JenisSuratChoice =
   | 'Surat Sakit'
   | 'Surat Lainnya';
 
+interface DailyTaskModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  role: RoleType;
+  editingTask?: TaskLog | null;
+  initialMode?: 'template' | 'manual';
+  initialPreset?: TaskPresetItem | null;
+  initialJenisSurat?: JenisSuratChoice;
+}
+
 const NAMED_LETTER_CHOICES: ReadonlySet<string> = new Set([
+  'Surat Keluar',
   'Surat Tugas',
   'Pembuatan SK',
   'Surat Pengantar',
@@ -79,12 +82,16 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   onClose,
   role,
   editingTask,
-  initialPreset
+  initialPreset,
+  initialJenisSurat
 }) => {
   const {
     addTask,
     updateTask,
     importTasks,
+    tuAdminRecords,
+    saveTuAdminRecord,
+    importTuAdminRecords,
     schoolConfig,
     tupoksiDefinitions
   } = useApp();
@@ -149,6 +156,22 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   });
 
   const [appliedPresetNotice, setAppliedPresetNotice] = useState<string | null>(null);
+  const [syncToTuAgenda, setSyncToTuAgenda] = useState<boolean>(role === 'PERPUS');
+
+  const existingLinkedTuRecord = useMemo(() => {
+    if (!editingTask) return null;
+    return (
+      tuAdminRecords.find(
+        (r) =>
+          r.id === editingTask.sourceTuAdminId ||
+          (r.linkedTaskId && r.linkedTaskId === editingTask.id)
+      ) || null
+    );
+  }, [editingTask, tuAdminRecords]);
+
+  const isEditingTuOriginatedRecord = Boolean(
+    existingLinkedTuRecord && existingLinkedTuRecord.sourceRole !== 'PERPUS'
+  );
 
   // Jadwal Multi-Tanggal & Mingguan
   const [dateMode, setDateMode] = useState<'single' | 'multi_dates' | 'weekly_pattern'>('single');
@@ -223,6 +246,15 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           existingLetter && !isLetterKindWithoutNumber(existingLetter)
             ? (editingTask.nomorSurat?.trim() || formatFixedLetterNumber('', romanMonth, year))
             : '';
+        const hasPerpusOwnedTuLink = Boolean(
+          existingLinkedTuRecord && existingLinkedTuRecord.sourceRole === 'PERPUS'
+        );
+        setSyncToTuAgenda(
+          role === 'PERPUS' &&
+            (hasPerpusOwnedTuLink ||
+              (!existingLinkedTuRecord && existingLetter === 'Surat Keluar'))
+        );
+
         setFormData({
           date: editingTask.date,
           category: editingTask.category,
@@ -242,9 +274,45 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           penerimaSurat: editingTask.penerimaSurat || '',
           notes: editingTask.notes || ((letterMode === 'Surat Izin' || letterMode === 'Surat Sakit') ? editingTask.description : '') || ''
         });
+      } else if (initialJenisSurat) {
+        const { romanMonth, year } = getRunningMonthYearFromDate(todayStr);
+        const withoutNo = isLetterKindWithoutNumber(initialJenisSurat);
+        const cat: TaskCategory =
+          initialPreset?.category ||
+          (role === 'PERPUS' && initialJenisSurat === 'Surat Keluar'
+            ? 'surat_keluar'
+            : getInitialCategory());
+        setJenisSuratChoice(initialJenisSurat);
+        setCustomJenisSurat('');
+        setSyncToTuAgenda(role === 'PERPUS');
+        setFormData({
+          date: todayStr,
+          category: cat,
+          taskType: role === 'PERPUS' ? 'tambahan' : getTaskClassification(role, cat),
+          title: initialPreset?.title || '',
+          description: initialPreset?.description || '',
+          location: initialPreset?.location || '',
+          timeStart: initialPreset?.timeStart || '',
+          timeEnd: initialPreset?.timeEnd || '',
+          status: 'selesai',
+          volumeUnit: initialPreset?.volumeUnit || '',
+          photoUrl: '',
+          petugas: operator.nama,
+          jenisSurat: initialJenisSurat,
+          nomorSurat: withoutNo ? '' : formatFixedLetterNumber('', romanMonth, year),
+          tanggalSurat: todayStr,
+          penerimaSurat: '',
+          notes: initialPreset?.notes || ''
+        });
+        setAppliedPresetNotice(
+          role === 'PERPUS' && initialJenisSurat === 'Surat Keluar'
+            ? 'Mode Surat Keluar Perpustakaan aktif — otomatis masuk ke Pencatatan Surat Masuk & Surat Keluar TU.'
+            : `Formulir ${initialJenisSurat} siap diisi.`
+        );
       } else if (initialPreset) {
         setJenisSuratChoice('');
         setCustomJenisSurat('');
+        setSyncToTuAgenda(role === 'PERPUS');
         setFormData({
           date: todayStr,
           category: initialPreset.category,
@@ -273,6 +341,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         const cat = getInitialCategory();
         setJenisSuratChoice('');
         setCustomJenisSurat('');
+        setSyncToTuAgenda(role === 'PERPUS');
         setFormData({
           date: todayStr,
           category: cat,
@@ -295,7 +364,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         setAppliedPresetNotice(null);
       }
     }
-  }, [isOpen, editingTask, initialPreset]);
+  }, [isOpen, editingTask, initialPreset, initialJenisSurat, existingLinkedTuRecord, role]);
 
   const [applyWatermark, setApplyWatermark] = useState<boolean>(true);
   const [isPhotoZoomed, setIsPhotoZoomed] = useState<boolean>(false);
@@ -491,18 +560,32 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
     const withoutNo = isLetterKindWithoutNumber(nextChoice);
     const defaultStructuredType: 'pokok' | 'tambahan' =
-      nextChoice === 'Pembuatan SK' || nextChoice === 'Surat Pengantar' || nextChoice === 'Surat Permohonan'
+      nextChoice === 'Surat Keluar' ||
+      nextChoice === 'Pembuatan SK' ||
+      nextChoice === 'Surat Pengantar' ||
+      nextChoice === 'Surat Permohonan'
         ? role === 'TU'
           ? 'pokok'
           : 'tambahan'
         : 'tambahan';
 
+    if (role === 'PERPUS' && isStructuredOfficialLetterKind(nextChoice)) {
+      setSyncToTuAgenda(true);
+    }
+
     setFormData(prev => {
       const targetDate = prev.tanggalSurat || prev.date || todayStr;
       const { romanMonth, year } = getRunningMonthYearFromDate(targetDate);
       const parsed = parseFixedLetterNumber(prev.nomorSurat, year);
+      const nextCat =
+        role === 'PERPUS' &&
+        nextChoice === 'Surat Keluar' &&
+        !isExternalOrOtherTask(prev.category)
+          ? ('surat_keluar' as TaskCategory)
+          : prev.category;
       return {
         ...prev,
+        category: nextCat,
         ...(isStructuredOfficialLetterKind(nextChoice) ? { taskType: defaultStructuredType } : {}),
         tanggalSurat: targetDate,
         nomorSurat: withoutNo
@@ -573,7 +656,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const normalizedPetugas = formData.petugas.trim() || operator.nama;
@@ -601,9 +684,17 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
     if (!isSuratIzinOrSakit && !formData.title.trim()) return;
 
+    const resolvedCategory: TaskCategory =
+      role === 'PERPUS' &&
+      jenisSuratChoice === 'Surat Keluar' &&
+      !isExternalOrOtherTask(formData.category)
+        ? 'surat_keluar'
+        : formData.category;
+
     const payload = isSuratIzinOrSakit
       ? {
           ...formData,
+          category: resolvedCategory,
           title: `${jenisSuratChoice}${resolvedPenerimaSurat ? ` - ${resolvedPenerimaSurat}` : ''}`,
           description: '',
           location: '',
@@ -622,6 +713,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       : isStructuredOfficialLetter
       ? {
           ...formData,
+          category: resolvedCategory,
           title: formData.title.trim(),
           description: '',
           location: formData.location.trim(),
@@ -640,6 +732,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       : isExternalTask
       ? {
           ...formData,
+          category: resolvedCategory,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
           nomorSurat: resolvedNomorSurat,
@@ -655,6 +748,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         }
       : {
           ...formData,
+          category: resolvedCategory,
           description: role === 'PERPUS' ? '' : formData.description,
           petugas: normalizedPetugas,
           jenisSurat: resolvedJenisSurat,
@@ -663,8 +757,85 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           penerimaSurat: resolvedPenerimaSurat
         };
 
+    const isOutboundLetterKind =
+      isStructuredOfficialLetter ||
+      (jenisSuratChoice === 'Surat Lainnya' && Boolean(resolvedNomorSurat));
+    const canSyncPerpusLetterToTu =
+      role === 'PERPUS' &&
+      syncToTuAgenda &&
+      isOutboundLetterKind &&
+      !isEditingTuOriginatedRecord;
+
+    const existingKeluarCount = tuAdminRecords.filter(
+      (r) => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
+    ).length;
+
+    const buildTuAgendaPayload = (
+      taskId: string,
+      tuId: string,
+      execDate: string,
+      seqOffset: number,
+      existingRecord?: TuAdminRecord | null
+    ): Omit<TuAdminRecord, 'id'> & { id?: string } => {
+      const parsedNo = parseFixedLetterNumber(resolvedNomorSurat, letterNumYear);
+      const nomorUrut = parsedNo.nomorUrut.trim();
+      const nomorAgenda =
+        existingRecord?.nomorAgenda ||
+        nomorUrut ||
+        String(existingKeluarCount + 1 + seqOffset).padStart(3, '0');
+      const perihalPrefix =
+        jenisSuratChoice && jenisSuratChoice !== 'Surat Keluar'
+          ? `[${resolvedJenisSurat}] `
+          : '';
+      return {
+        id: tuId,
+        role: 'TU',
+        sourceRole: 'PERPUS',
+        sourceLabel: 'Layanan Perpustakaan (Jurnal Harian)',
+        linkedTaskId: taskId,
+        moduleType: 'surat_agenda',
+        tanggal: execDate,
+        tanggalSurat: resolvedTanggalSurat || execDate,
+        jenisAgendaSurat: 'keluar',
+        nomorAgenda,
+        nomorSurat: resolvedNomorSurat || '-',
+        asalAtauTujuan:
+          resolvedPenerimaSurat ||
+          payload.location.trim() ||
+          'Pihak / Instansi Terkait',
+        perihal: `${perihalPrefix}${payload.title}`.trim(),
+        disposisi: existingRecord?.disposisi || '',
+        statusAgenda: existingRecord?.statusAgenda || 'terarsip',
+        petugas: normalizedPetugas,
+        keterangan:
+          resolvedNotes ||
+          `${resolvedJenisSurat || 'Surat Keluar'} dibuat melalui Jurnal Harian Layanan Perpustakaan`,
+        createdAt: existingRecord?.createdAt || new Date().toISOString()
+      };
+    };
+
     if (editingTask) {
-      updateTask(editingTask.id, payload);
+      if (canSyncPerpusLetterToTu) {
+        const targetTuId =
+          existingLinkedTuRecord?.id ||
+          editingTask.sourceTuAdminId ||
+          `tuadm-perpus-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        updateTask(editingTask.id, {
+          ...payload,
+          sourceTuAdminId: targetTuId
+        });
+        await saveTuAdminRecord(
+          buildTuAgendaPayload(
+            editingTask.id,
+            targetTuId,
+            payload.date,
+            0,
+            existingLinkedTuRecord
+          )
+        );
+      } else {
+        updateTask(editingTask.id, payload);
+      }
       onClose();
       return;
     }
@@ -675,11 +846,27 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     }
 
     if (computedTargetDates.length === 1) {
-      addTask({
-        role,
-        ...payload,
-        date: computedTargetDates[0]
-      });
+      const targetDate = computedTargetDates[0];
+      if (canSyncPerpusLetterToTu) {
+        const stamp = Date.now();
+        const randTag = Math.random().toString(36).slice(2, 6);
+        const taskId = `tsk-perpus-${stamp}-${randTag}`;
+        const tuId = `tuadm-perpus-${stamp}-${randTag}`;
+        addTask({
+          id: taskId,
+          role,
+          ...payload,
+          date: targetDate,
+          sourceTuAdminId: tuId
+        });
+        await saveTuAdminRecord(buildTuAgendaPayload(taskId, tuId, targetDate, 0));
+      } else {
+        addTask({
+          role,
+          ...payload,
+          date: targetDate
+        });
+      }
     } else {
       const usedKeys = new Set<string>();
       let previousKey: string | undefined;
@@ -688,15 +875,18 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
         Boolean(payload.timeStart) &&
         Boolean(payload.timeEnd);
 
-      importTasks(
-        computedTargetDates.map((d) => {
-          if (!shouldRandomize) {
-            return {
-              role,
-              ...payload,
-              date: d
-            };
-          }
+      const batchStamp = Date.now();
+      const tasksToImport: (Omit<TaskLog, 'id'> & { id?: string })[] = [];
+      const tuRecordsToImport: (Omit<TuAdminRecord, 'id'> & { id?: string })[] = [];
+
+      computedTargetDates.forEach((d, idx) => {
+        const randTag = Math.random().toString(36).slice(2, 6);
+        const taskId = `tsk-imp-${batchStamp}-${idx}-${randTag}`;
+        const tuId = canSyncPerpusLetterToTu ? `tuadm-perpus-${batchStamp}-${idx}-${randTag}` : undefined;
+
+        let timeStart = payload.timeStart;
+        let timeEnd = payload.timeEnd;
+        if (shouldRandomize) {
           const randomized = randomizeTaskTimeWindow(payload.timeStart, payload.timeEnd, {
             jitterMinutes: multiDateJitter,
             mode: multiDateRandomMode,
@@ -704,15 +894,29 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
             usedKeys
           });
           previousKey = randomized.key;
-          return {
-            role,
-            ...payload,
-            timeStart: randomized.startStr,
-            timeEnd: randomized.endStr,
-            date: d
-          };
-        })
-      );
+          timeStart = randomized.startStr;
+          timeEnd = randomized.endStr;
+        }
+
+        tasksToImport.push({
+          id: taskId,
+          role,
+          ...payload,
+          timeStart,
+          timeEnd,
+          date: d,
+          ...(tuId ? { sourceTuAdminId: tuId } : {})
+        });
+
+        if (canSyncPerpusLetterToTu && tuId) {
+          tuRecordsToImport.push(buildTuAgendaPayload(taskId, tuId, d, idx));
+        }
+      });
+
+      importTasks(tasksToImport);
+      if (canSyncPerpusLetterToTu && tuRecordsToImport.length > 0) {
+        await importTuAdminRecords(tuRecordsToImport);
+      }
     }
     onClose();
   };
@@ -1112,6 +1316,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                   className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-500 font-semibold text-slate-900"
                 >
                   <option value="">-- Tidak Ada / Tugas Operasional Biasa --</option>
+                  <option value="Surat Keluar">Surat Keluar</option>
                   <option value="Surat Tugas">Surat Tugas</option>
                   <option value="Pembuatan SK">Pembuatan SK</option>
                   <option value="Surat Pengantar">Surat Pengantar</option>
@@ -1215,59 +1420,76 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               </div>
             ) : isStructuredOfficialLetter ? (
               (() => {
+                const isKeluar = jenisSuratChoice === 'Surat Keluar';
                 const isSk = jenisSuratChoice === 'Pembuatan SK';
                 const isPengantar = jenisSuratChoice === 'Surat Pengantar';
                 const isPermohonan = jenisSuratChoice === 'Surat Permohonan';
-                const recipientLabel = isSk
+                const recipientLabel = isKeluar
+                  ? 'Tujuan / Penerima Surat:'
+                  : isSk
                   ? 'Yang Ditetapkan / Sasaran SK:'
                   : isPengantar
                   ? 'Tujuan / Penerima Surat:'
                   : isPermohonan
                   ? 'Kepada / Tujuan Permohonan:'
                   : 'Penerima Tugas:';
-                const recipientPlaceholder = isSk
+                const recipientPlaceholder = isKeluar
+                  ? 'Contoh: Kepala Dinas Pendidikan / Wali Murid / Instansi Tujuan'
+                  : isSk
                   ? 'Contoh: Kolektif Guru & PTK / Nama Pegawai'
                   : isPengantar
                   ? 'Contoh: Kepala Dinas Pendidikan Kab. Batang Hari'
                   : isPermohonan
                   ? 'Contoh: Kepala Dinas Pendidikan / Wali Murid'
                   : 'Contoh: Zubaidi, S.Ag.';
-                const titleLabel = isSk
+                const titleLabel = isKeluar
+                  ? 'Perihal / Judul Surat Keluar:'
+                  : isSk
                   ? 'Tentang / Judul SK:'
                   : isPengantar
                   ? 'Perihal / Berkas yang Dikirim:'
                   : isPermohonan
                   ? 'Perihal Permohonan:'
                   : 'Judul Tugas:';
-                const titlePlaceholder = isSk
+                const titlePlaceholder = isKeluar
+                  ? 'Contoh: Pengiriman Laporan Bulanan & Rekap Peminjaman Buku'
+                  : isSk
                   ? 'Contoh: SK Pembagian Tugas Mengajar Semester Genap 2026'
                   : isPengantar
                   ? 'Contoh: Pengiriman Laporan Bulanan Tenaga Kependidikan'
                   : isPermohonan
                   ? 'Contoh: Permohonan Izin Kunjungan Belajar / Bantuan Sarana'
                   : 'Contoh: Pendampingan Pramuka LT II Tahun 2026';
-                const locationLabel = isSk
+                const locationLabel = isKeluar
+                  ? 'Alamat / Instansi Tujuan (Opsional):'
+                  : isSk
                   ? 'Unit / Tempat Penetapan:'
                   : isPengantar
                   ? 'Alamat / Instansi Tujuan:'
                   : isPermohonan
                   ? 'Tempat / Lokasi Kegiatan:'
                   : 'Tempat Tugas:';
-                const locationPlaceholder = isSk
+                const locationPlaceholder = isKeluar
+                  ? 'Contoh: Muara Bulian / Ruang Perpustakaan'
+                  : isSk
                   ? 'Contoh: SMPN Satu Atap Teluk'
                   : isPengantar
                   ? 'Contoh: Muara Bulian, Kab. Batang Hari'
                   : isPermohonan
                   ? 'Contoh: Museum Jambi / SMPN Satu Atap Teluk'
                   : 'Contoh: SMPN 17 Batang Hari';
-                const notesLabel = isSk
+                const notesLabel = isKeluar
+                  ? 'Keterangan / Lampiran Surat (Opsional):'
+                  : isSk
                   ? 'Keterangan / Masa Berlaku SK (Opsional):'
                   : isPengantar
                   ? 'Banyaknya / Lampiran Berkas (Opsional):'
                   : isPermohonan
                   ? 'Lampiran / Rincian Permohonan (Opsional):'
                   : 'Dasar / Keterangan Tambahan (Opsional):';
-                const notesPlaceholder = isSk
+                const notesPlaceholder = isKeluar
+                  ? 'Misal: 1 berkas arsip perpustakaan'
+                  : isSk
                   ? 'Misal: Berlaku Tahun Pelajaran 2026/2027'
                   : isPengantar
                   ? 'Misal: 1 (satu) berkas / 2 rangkap'
@@ -1366,11 +1588,11 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="block text-xs font-semibold text-slate-800 mb-1">
-                          {locationLabel} <span className="text-rose-500">*</span>
+                          {locationLabel} {!isKeluar && <span className="text-rose-500">*</span>}
                         </label>
                         <input
                           type="text"
-                          required
+                          required={!isKeluar}
                           placeholder={locationPlaceholder}
                           value={formData.location}
                           onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
@@ -1390,6 +1612,34 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                         />
                       </div>
                     </div>
+
+                    {role === 'PERPUS' && (
+                      isEditingTuOriginatedRecord ? (
+                        <div className="rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-[11px] text-sky-900 flex items-start gap-2">
+                          <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                          <span>
+                            Catatan surat ini bersumber dari <strong>Layanan Tata Usaha</strong>. Perubahan di Jurnal Perpustakaan hanya memperbarui catatan jurnal Anda tanpa menimpa data asli TU.
+                          </span>
+                        </div>
+                      ) : (
+                        <label className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/90 px-3 py-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={syncToTuAgenda}
+                            onChange={(e) => setSyncToTuAgenda(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded text-emerald-600 border-emerald-300 focus:ring-emerald-500"
+                          />
+                          <div className="text-[11px] leading-snug">
+                            <span className="font-bold text-emerald-950 block">
+                              Otomatis masuk ke Pencatatan Surat Masuk &amp; Surat Keluar TU
+                            </span>
+                            <span className="text-emerald-800">
+                              Saat disimpan, surat keluar ini langsung tercatat ke buku agenda Surat Keluar di Layanan Tata Usaha (tanpa duplikasi).
+                            </span>
+                          </div>
+                        </label>
+                      )
+                    )}
                   </div>
                 );
               })()

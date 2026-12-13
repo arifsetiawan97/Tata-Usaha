@@ -110,7 +110,7 @@ interface AppContextType {
   updateTask: (id: string, updated: Partial<TaskLog>) => void;
   deleteTask: (id: string) => void;
   deleteMultipleTasks: (ids: string[]) => Promise<boolean>;
-  importTasks: (newTasks: Omit<TaskLog, 'id'>[]) => void;
+  importTasks: (newTasks: (Omit<TaskLog, 'id'> & { id?: string })[]) => void;
   inventories: InventoryItem[];
   addInventory: (item: Omit<InventoryItem, 'id'>) => void;
   updateInventory: (id: string, updated: Partial<InventoryItem>) => void;
@@ -145,7 +145,7 @@ interface AppContextType {
   deleteBeritaAcaraRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
   tuAdminRecords: TuAdminRecord[];
   saveTuAdminRecord: (record: Omit<TuAdminRecord, 'id'> & { id?: string }) => Promise<{ ok: boolean; savedRecord?: TuAdminRecord; message?: string }>;
-  importTuAdminRecords: (records: Omit<TuAdminRecord, 'id'>[]) => Promise<{ ok: boolean; savedRecords: TuAdminRecord[]; message?: string }>;
+  importTuAdminRecords: (records: (Omit<TuAdminRecord, 'id'> & { id?: string })[]) => Promise<{ ok: boolean; savedRecords: TuAdminRecord[]; message?: string }>;
   deleteTuAdminRecord: (id: string) => Promise<{ ok: boolean; message?: string }>;
   deleteMultipleTuAdminRecords: (ids: string[]) => Promise<boolean>;
   schoolConfig: SchoolConfig;
@@ -1622,11 +1622,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const importTasks = (newTasks: Omit<TaskLog, 'id'>[]) => {
+  const importTasks = (newTasks: (Omit<TaskLog, 'id'> & { id?: string })[]) => {
     if (!newTasks || newTasks.length === 0) return;
     const withIds: TaskLog[] = newTasks.map((t, idx) => ({
       ...t,
-      id: `tsk-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      id: t.id?.trim() || `tsk-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     }));
     if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
@@ -2217,7 +2217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const importTuAdminRecords = async (
-    records: Omit<TuAdminRecord, 'id'>[]
+    records: (Omit<TuAdminRecord, 'id'> & { id?: string })[]
   ): Promise<{ ok: boolean; savedRecords: TuAdminRecord[]; message?: string }> => {
     if (!records || records.length === 0) {
       return { ok: true, savedRecords: [], message: 'Tidak ada data surat untuk disimpan.' };
@@ -2233,7 +2233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sourceLabel:
           rec.sourceLabel ||
           (sRole === 'PERPUS' ? 'Layanan Perpustakaan (Tugas Tambahan)' : 'Tata Usaha (TU)'),
-        id: `tuadm-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        id: rec.id?.trim() || `tuadm-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
         createdAt: rec.createdAt || nowIso,
         updatedAt: nowIso,
         ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})

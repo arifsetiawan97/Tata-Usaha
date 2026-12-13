@@ -200,7 +200,7 @@ export function buildAutoTaskPayloadForTuRecord(
             tanggalSurat: record.tanggalSurat || tanggal
           }
         : {
-            jenisSurat: 'Surat Dinas',
+            jenisSurat: 'Surat Keluar',
             nomorSurat: record.nomorSurat || '',
             tanggalSurat: record.tanggalSurat || tanggal,
             penerimaSurat: record.asalAtauTujuan || ''

@@ -1255,8 +1255,14 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                           className="sm:col-span-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-[11px] font-semibold"
                         >
                           <option value="">Jenis Surat (Opt)</option>
+                          <option value="Surat Keluar">Surat Keluar</option>
                           <option value="Surat Tugas">Surat Tugas</option>
+                          <option value="Pembuatan SK">Pembuatan SK</option>
+                          <option value="Surat Pengantar">Surat Pengantar</option>
+                          <option value="Surat Permohonan">Surat Permohonan</option>
                           <option value="Surat Izin">Surat Izin</option>
+                          <option value="Surat Izin Orang Tua">Surat Izin Orang Tua</option>
+                          <option value="Surat Sakit">Surat Sakit</option>
                           <option value="Surat Lainnya">Surat Lainnya</option>
                         </select>
                         <input
@@ -1571,6 +1577,7 @@ export const SecretAiReportGeneratorModal: React.FC<SecretAiReportGeneratorModal
                       </>
                     )}
                     <datalist id="ai-rpt-letter-types">
+                      <option value="Surat Keluar" />
                       <option value="Surat Tugas" />
                       <option value="Pembuatan SK" />
                       <option value="Surat Pengantar" />

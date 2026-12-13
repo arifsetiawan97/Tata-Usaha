@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { RoleType, TaskCategory, TuAdminRecord } from '../../types';
+import { RoleType, TaskCategory, TaskLog, TuAdminRecord } from '../../types';
 import { 
   Lock, 
   Unlock, 
@@ -1168,10 +1168,11 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
     setIsSavingTuBatchDirect(true);
     try {
       const mmStr = String(selectedMonth).padStart(2, '0');
-      const taskPayloads: Omit<any, 'id'>[] = [];
-      const agendaPayloads: Omit<TuAdminRecord, 'id'>[] = [];
+      const taskPayloads: (Omit<TaskLog, 'id'> & { id?: string })[] = [];
+      const agendaPayloads: (Omit<TuAdminRecord, 'id'> & { id?: string })[] = [];
       const usedTimeKeysByDate: Record<string, Set<string>> = {};
       const prevTimeKeyByDate: Record<string, string> = {};
+      const batchStamp = Date.now();
 
       let masukAgendaCounter = (tuAdminRecords || []).filter(
         r => r.moduleType === 'surat_agenda' && (r.jenisAgendaSurat || 'masuk') === 'masuk'
@@ -1180,7 +1181,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
         r => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
       ).length + 1;
 
-      tuLetterGroups.forEach((group) => {
+      tuLetterGroups.forEach((group, gIdx) => {
         const isKeluar = group.jenisAgendaSurat === 'keluar';
         const resolvedTaskType = group.taskType || roleLetterDuty.defaultTaskType;
         const letterLocation = getLetterLocationForRole(targetRole, isKeluar);
@@ -1213,7 +1214,13 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           const perihal = row.perihal.trim() || group.defaultPerihal.trim() || (isKeluar ? `Surat Keluar Dinas (${nomorSurat})` : `Surat Masuk Dinas (${nomorSurat})`);
           const executor = row.executorName.trim() || activeRoleOperatorName;
 
+          const randTag = Math.random().toString(36).slice(2, 6);
+          const canLinkAgenda = targetRole === 'TU' || targetRole === 'PERPUS';
+          const taskId = `tsk-ai-${batchStamp}-${gIdx}-${rIdx}-${randTag}`;
+          const tuId = canLinkAgenda ? `tuadm-ai-${batchStamp}-${gIdx}-${rIdx}-${randTag}` : undefined;
+
           taskPayloads.push({
+            id: taskId,
             role: targetRole,
             date: dateStr,
             category: letterCategory,
@@ -1228,21 +1235,24 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             status: 'selesai',
             volumeUnit: `1 surat ${isKeluar ? 'keluar' : 'masuk'} (${nomorSurat})`,
             petugas: executor,
-            jenisSurat: 'Surat Lainnya',
+            jenisSurat: isKeluar ? 'Surat Keluar' : 'Surat Lainnya',
             nomorSurat,
             tanggalSurat: dateStr,
             penerimaSurat: isKeluar ? asalAtauTujuan : '',
-            notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`
+            notes: `No. Surat: ${nomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${asalAtauTujuan}`,
+            ...(tuId ? { sourceTuAdminId: tuId } : {})
           });
 
-          if (targetRole === 'TU' || targetRole === 'PERPUS') {
+          if (canLinkAgenda && tuId) {
             agendaPayloads.push({
+              id: tuId,
               role: 'TU',
               sourceRole: targetRole,
               sourceLabel:
                 targetRole === 'PERPUS'
                   ? 'Layanan Perpustakaan (Cepat AI)'
                   : 'Tata Usaha (Cepat AI)',
+              linkedTaskId: taskId,
               moduleType: 'surat_agenda',
               tanggal: dateStr,
               tanggalSurat: dateStr,
@@ -1406,8 +1416,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
       const operatorProfile = schoolConfig.operatorProfiles?.[targetRole];
       const petugasName = operatorProfile?.nama || 'Petugas Layanan Operasional';
 
-      const generatedTasks: Omit<any, 'id'>[] = [];
-      const generatedTuLetterRecords: Omit<TuAdminRecord, 'id'>[] = [];
+      const generatedTasks: (Omit<TaskLog, 'id'> & { id?: string })[] = [];
+      const generatedTuLetterRecords: (Omit<TuAdminRecord, 'id'> & { id?: string })[] = [];
+      const genStamp = Date.now();
+      let perpusExtraKeluarCounter = (tuAdminRecords || []).filter(
+        r => r.moduleType === 'surat_agenda' && r.jenisAgendaSurat === 'keluar'
+      ).length + 1;
       const activeDaySet = new Set(activeWorkdays.map(d => d.dateStr));
       const prevTimeKeyByTemplate: Record<string, string> = {};
       const usedTimeKeysByTemplate: Record<string, Set<string>> = {};
@@ -1531,6 +1545,10 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
           let finalNotes = tpl.notes?.trim() || 'Pekerjaan tuntas tepat waktu sesuai target naskah dinas.';
           let generatedNomorSurat = '';
           let generatedTanggalSurat = '';
+          let finalJenisSurat = resolvedJenisSurat;
+          const randTag = Math.random().toString(36).slice(2, 6);
+          const taskId = `tsk-gen-${genStamp}-${generatedTasks.length}-${randTag}`;
+          let linkedTuId: string | undefined;
 
           if (tpl.letterBatchMeta) {
             const meta = tpl.letterBatchMeta;
@@ -1541,6 +1559,9 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
 
             generatedNomorSurat = dynamicNomorSurat;
             generatedTanggalSurat = dayInfo.dateStr;
+            if (!finalJenisSurat && isKeluar) {
+              finalJenisSurat = 'Surat Keluar';
+            }
             finalTitle = `${isKeluar ? 'Surat Keluar' : 'Surat Masuk'} (${dynamicNomorSurat}) - ${meta.perihal}`;
             finalDescription = targetRole === 'PERPUS'
               ? ''
@@ -1549,13 +1570,16 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             finalNotes = `No. Surat: ${dynamicNomorSurat} · ${isKeluar ? 'Tujuan' : 'Asal'}: ${meta.asalAtauTujuan}`;
 
             if (targetRole === 'TU' || targetRole === 'PERPUS') {
+              linkedTuId = `tuadm-gen-${genStamp}-${generatedTuLetterRecords.length}-${randTag}`;
               generatedTuLetterRecords.push({
+                id: linkedTuId,
                 role: 'TU',
                 sourceRole: targetRole,
                 sourceLabel:
                   targetRole === 'PERPUS'
                     ? 'Layanan Perpustakaan (Cepat AI)'
                     : 'Tata Usaha (Cepat AI)',
+                linkedTaskId: taskId,
                 moduleType: 'surat_agenda',
                 tanggal: dayInfo.dateStr,
                 tanggalSurat: dayInfo.dateStr,
@@ -1570,9 +1594,39 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                 keterangan: `Dibuat otomatis via Cepat AI ${targetRole === 'PERPUS' ? 'Perpustakaan' : 'TU'} (${MONTH_NAMES[selectedMonth - 1]} ${selectedYear})`
               });
             }
+          } else if (
+            targetRole === 'PERPUS' &&
+            (finalJenisSurat === 'Surat Keluar' || tpl.category === 'surat_keluar')
+          ) {
+            linkedTuId = `tuadm-gen-${genStamp}-${generatedTuLetterRecords.length}-${randTag}`;
+            generatedTanggalSurat = dayInfo.dateStr;
+            const agendaNo = String(perpusExtraKeluarCounter++).padStart(3, '0');
+            if (!finalJenisSurat) {
+              finalJenisSurat = 'Surat Keluar';
+            }
+            generatedTuLetterRecords.push({
+              id: linkedTuId,
+              role: 'TU',
+              sourceRole: 'PERPUS',
+              sourceLabel: 'Layanan Perpustakaan (Jurnal Harian)',
+              linkedTaskId: taskId,
+              moduleType: 'surat_agenda',
+              tanggal: dayInfo.dateStr,
+              tanggalSurat: dayInfo.dateStr,
+              jenisAgendaSurat: 'keluar',
+              nomorAgenda: agendaNo,
+              nomorSurat: generatedNomorSurat || '-',
+              asalAtauTujuan: resolvedPenerimaSurat || tpl.location || 'Pihak / Instansi Terkait',
+              perihal: finalTitle,
+              disposisi: '',
+              statusAgenda: 'terarsip',
+              petugas: resolvedExecutor,
+              keterangan: finalNotes
+            });
           }
 
           generatedTasks.push({
+            id: taskId,
             role: targetRole,
             date: dayInfo.dateStr,
             category: tpl.category,
@@ -1585,11 +1639,12 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
             status: 'selesai',
             volumeUnit: finalVolumeUnit,
             petugas: resolvedExecutor,
-            jenisSurat: resolvedJenisSurat,
+            jenisSurat: finalJenisSurat,
             nomorSurat: generatedNomorSurat,
             tanggalSurat: generatedTanggalSurat,
             penerimaSurat: resolvedPenerimaSurat,
-            notes: finalNotes
+            notes: finalNotes,
+            ...(linkedTuId ? { sourceTuAdminId: linkedTuId } : {})
           });
         });
       });
@@ -2571,6 +2626,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                             className="sm:col-span-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold"
                           >
                             <option value="">Jenis Surat (Opt)</option>
+                            <option value="Surat Keluar">Surat Keluar</option>
                             <option value="Surat Tugas">Surat Tugas</option>
                             <option value="Pembuatan SK">Pembuatan SK</option>
                             <option value="Surat Pengantar">Surat Pengantar</option>
@@ -2954,6 +3010,7 @@ export const SecretAiGeneratorModal: React.FC<SecretAiGeneratorModalProps> = ({
                           </>
                         )}
                         <datalist id="ai-gen-letter-types">
+                          <option value="Surat Keluar" />
                           <option value="Surat Tugas" />
                           <option value="Pembuatan SK" />
                           <option value="Surat Pengantar" />
