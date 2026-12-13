@@ -1331,7 +1331,7 @@ function buildUserForkId(baseId, userShortHash) {
   return `${cleanBase}__u_${userShortHash}`.slice(0, 64);
 }
 
-function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, actorName, userShortHash, isAdminRoot, now }) {
+function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, actorName, actorRole = 'STAFF', userShortHash, isAdminRoot, now }) {
   const validation = validateRecordForCollection(collection, rawRecord);
   if (!validation.valid) {
     return { ok: false, status: 400, error: validation.error };
@@ -1340,15 +1340,59 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
   if (!Array.isArray(db[collection])) db[collection] = [];
   const list = db[collection];
   const candidate = { ...validation.record };
+  const altIsolationKey = actorName ? `user:${String(actorName).trim().toLowerCase()}` : '';
 
   const belongsToCaller = (item) => {
     if (!item || typeof item !== 'object') return false;
-    if (item.ownerUserId) return item.ownerUserId === isolationKey;
+    if (item.ownerUserId) {
+      return (
+        item.ownerUserId === isolationKey ||
+        (Boolean(altIsolationKey) && item.ownerUserId === altIsolationKey)
+      );
+    }
     if (item.ownerUsername) return String(item.ownerUsername).trim().toLowerCase() === String(actorName).toLowerCase();
     return false;
   };
 
+  const isTombstonedForCaller = (recordId) => {
+    const cleanTarget = String(recordId || '').trim();
+    if (!cleanTarget) return false;
+    if (!isAdminRoot) {
+      const keysToCheck = [isolationKey, altIsolationKey].filter(Boolean);
+      for (const k of keysToCheck) {
+        const hiddenArr = db.userHiddenRecords?.[k]?.[collection];
+        if (Array.isArray(hiddenArr) && hiddenArr.includes(cleanTarget)) {
+          return true;
+        }
+      }
+    }
+    if (Array.isArray(db.softDeletedItems)) {
+      const nowMs = Date.now();
+      const recentTrashMatch = db.softDeletedItems.some(t => {
+        if (!t || t.sourceCollection !== collection || t.originalId !== cleanTarget) return false;
+        const deletedMs = Date.parse(t.deletedAt || '');
+        const withinWindow = Number.isFinite(deletedMs) && nowMs - deletedMs < 10 * 60 * 1000;
+        if (!withinWindow) return false;
+        if (isAdminRoot) return true;
+        const snapOwner = t.itemSnapshot?.ownerUserId;
+        const snapUsername = t.itemSnapshot?.ownerUsername;
+        return (
+          (snapOwner && (snapOwner === isolationKey || (altIsolationKey && snapOwner === altIsolationKey))) ||
+          (snapUsername && String(snapUsername).trim().toLowerCase() === String(actorName).toLowerCase()) ||
+          String(t.deletedBy || '').trim().toLowerCase() === String(actorName).toLowerCase()
+        );
+      });
+      if (recentTrashMatch) return true;
+    }
+    return false;
+  };
+
   let targetIdx = list.findIndex(item => item && item.id === candidate.id);
+
+  // If this exact record ID was already deleted/hidden while SAVE_RECORD was racing, never resurrect it
+  if (targetIdx === -1 && isTombstonedForCaller(candidate.id)) {
+    return { ok: true, savedRecord: candidate, replacedId: null, skippedDeleted: true };
+  }
 
   // For monthlyReports / annualReports also match same caller's period slot to avoid duplicates
   if (targetIdx === -1 && (collection === 'monthlyReports' || collection === 'annualReports')) {
@@ -1397,6 +1441,9 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
     } else if (!hasOwner) {
       // Base / shared record: create a per-user fork so other users & defaults are untouched
       const forkId = buildUserForkId(existing.id, userShortHash);
+      if (isTombstonedForCaller(forkId) || isTombstonedForCaller(existing.id)) {
+        return { ok: true, savedRecord: candidate, replacedId: null, skippedDeleted: true };
+      }
       const forkIdx = list.findIndex(item => item && item.id === forkId);
       savedRecord = {
         ...candidate,
@@ -1482,9 +1529,10 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
     db.userHiddenRecords[isolationKey][collection] = Array.from(nextSet).slice(-2000);
   };
 
-  // Case 1: Direct ID match owned by caller OR Admin Root
+  // Case 1: Direct ID match owned by caller, collaborative TU deletion, OR Admin Root
   const directItem = list.find(item => item && item.id === cleanId);
-  if (directItem && (belongsToCaller(directItem) || isAdminRoot)) {
+  const isCollaborativeTuDelete = collection === 'tuAdminRecords' && actorRole === 'TU';
+  if (directItem && (belongsToCaller(directItem) || isCollaborativeTuDelete || isAdminRoot)) {
     const delRes = softDeleteRecord(db, {
       collection,
       id: directItem.id,
@@ -1513,6 +1561,9 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
         actorRole,
         reason: `Dihapus oleh pengguna @${actorName}`
       });
+      if (!isAdminRoot) {
+        markHiddenForCaller(forkItem.id);
+      }
     }
     if (!isAdminRoot) {
       markHiddenForCaller(cleanId);
@@ -1551,8 +1602,8 @@ export async function handleStaffSelfSave(req, res) {
     SAVE_LIBRARY_MEMBER_STATS: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.AUDIT_LOGS],
     RESET_SERVICE_BACKGROUND: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.AUDIT_LOGS],
     SAVE_SERVICE_BACKGROUND: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
-    SAVE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
-    SAVE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
+    SAVE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
     DELETE_RECORD: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS],
     DELETE_RECORDS_BATCH: [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS]
   };
@@ -1843,12 +1894,25 @@ export async function handleStaffSelfSave(req, res) {
     const result = upsertUserIsolatedRecord(db, collection, body.payload, {
       isolationKey,
       actorName,
+      actorRole,
       userShortHash,
       isAdminRoot,
       now
     });
     if (!result.ok) {
       return res.status(result.status || 400).json({ ok: false, error: result.error });
+    }
+    if (result.skippedDeleted) {
+      return res.status(200).json({
+        ok: true,
+        collection,
+        savedRecord: result.savedRecord,
+        replacedId: null,
+        skippedDeleted: true,
+        databaseMetrics: computeDatabaseMetrics(db),
+        lastUpdated: db.lastUpdated,
+        message: 'Data sudah dihapus sebelumnya.'
+      });
     }
 
     appendAuditLog(db, {
@@ -1886,6 +1950,7 @@ export async function handleStaffSelfSave(req, res) {
       const result = upsertUserIsolatedRecord(db, collection, rec, {
         isolationKey,
         actorName,
+        actorRole,
         userShortHash,
         isAdminRoot,
         now
@@ -1893,7 +1958,9 @@ export async function handleStaffSelfSave(req, res) {
       if (!result.ok) {
         return res.status(result.status || 400).json({ ok: false, error: result.error });
       }
-      savedRecords.push(result.savedRecord);
+      if (!result.skippedDeleted) {
+        savedRecords.push(result.savedRecord);
+      }
     }
 
     appendAuditLog(db, {
@@ -3437,6 +3504,7 @@ setSessionCookie(res, issued.token);
 // =====================================================================
 
 export async function handleProtectedCrud(collection, id, req, res) {
+  const runInner = async () => {
   const db = await readDb();
   const customDb = (db.databaseRegistry || []).find(d => d.code === collection && !d.isBuiltin);
   if (!VALID_COLLECTIONS.includes(collection) && !customDb) {
@@ -3571,6 +3639,12 @@ export async function handleProtectedCrud(collection, id, req, res) {
   }
 
   return res.status(405).json({ error: 'Method not allowed' });
+  };
+
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return await runInner();
+  }
+  return withDbWriteLock(runInner);
 }
 
 export async function handleProtectedBackupDownload(req, res) {

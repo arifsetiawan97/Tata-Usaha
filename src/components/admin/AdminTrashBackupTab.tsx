@@ -25,7 +25,7 @@ export const AdminTrashBackupTab: React.FC<AdminTrashBackupTabProps> = ({
   onNotice,
   onRefreshDashboard
 }) => {
-  const { adminDashboardData, refreshAccessState } = useApp();
+  const { adminDashboardData, refreshAccessState, clearDeletedTombstones } = useApp();
   const softDeletedItems = adminDashboardData.softDeletedItems || [];
   const backups = adminDashboardData.backups || [];
   const schedule = adminDashboardData.backupSchedule || { enabled: true, intervalHours: 24 };
@@ -108,6 +108,7 @@ export const AdminTrashBackupTab: React.FC<AdminTrashBackupTabProps> = ({
     const res = await storageService.adminRestoreTrash(item.trashId);
     setRestoringTrashId(null);
     if (res.ok) {
+      clearDeletedTombstones(item.sourceCollection, [item.originalId]);
       onNotice(true, res.data?.message || `Data "${item.itemTitle}" berhasil dipulihkan.`);
       await Promise.all([onRefreshDashboard(), refreshAccessState(true)]);
     } else {
@@ -175,6 +176,7 @@ export const AdminTrashBackupTab: React.FC<AdminTrashBackupTabProps> = ({
         : await storageService.adminRestoreBackup({ uploadedSnapshot: confirmRestore.uploadedSnapshot });
     setRestoringBackup(false);
     if (res.ok) {
+      clearDeletedTombstones();
       onNotice(
         true,
         res.data?.message ||

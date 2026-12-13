@@ -253,6 +253,7 @@ interface AppContextType {
   isInitialLoading: boolean;
   connectionError: string | null;
   retryConnection: () => Promise<void>;
+  clearDeletedTombstones: (collection?: string, ids?: string[]) => void;
   siteSettings: SiteSettings;
   databaseCapacitySummary: DatabaseCapacityQuickSummary | null;
   customDatabases: DatabaseModuleMetrics[];
@@ -620,10 +621,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   schoolConfigRef.current = schoolConfig;
   const currentUserRef = useRef<RegisteredAccessUser | null>(currentUser);
   currentUserRef.current = currentUser;
+  const tasksRef = useRef<TaskLog[]>(tasks);
+  tasksRef.current = tasks;
+  const inventoriesRef = useRef<InventoryItem[]>(inventories);
+  inventoriesRef.current = inventories;
+  const libraryBooksRef = useRef<LibraryBookItem[]>(libraryBooks);
+  libraryBooksRef.current = libraryBooks;
   const libraryMembersRef = useRef<LibraryMemberItem[]>(libraryMembers);
   libraryMembersRef.current = libraryMembers;
   const libraryMemberStatsRef = useRef<LibraryMemberStats>(libraryMemberStats);
   libraryMemberStatsRef.current = libraryMemberStats;
+  const monthlyReportsRef = useRef<MonthlyReport[]>(monthlyReports);
+  monthlyReportsRef.current = monthlyReports;
+  const annualReportsRef = useRef<AnnualReport[]>(annualReports);
+  annualReportsRef.current = annualReports;
+  const archivesRef = useRef<ArchiveDocument[]>(archives);
+  archivesRef.current = archives;
+  const beritaAcaraHistoryRef = useRef<SavedBeritaAcaraRecord[]>(beritaAcaraHistory);
+  beritaAcaraHistoryRef.current = beritaAcaraHistory;
+  const tuAdminRecordsRef = useRef<TuAdminRecord[]>(tuAdminRecords);
+  tuAdminRecordsRef.current = tuAdminRecords;
+  const customCategoriesRef = useRef<CustomCategory[]>(customCategories);
+  customCategoriesRef.current = customCategories;
   const accessUsersRef = useRef<RegisteredAccessUser[]>(accessUsers);
   accessUsersRef.current = accessUsers;
   const adminAuthStatusRef = useRef<AdminAuthStatusState>(adminAuthStatus);
@@ -632,7 +651,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hasHydratedFromServerRef = useRef(false);
   const isFetchingRef = useRef(false);
   const fetchSeqRef = useRef(0);
+  const activeMutationCountRef = useRef(0);
+  const writeQueueRef = useRef<Promise<any>>(Promise.resolve());
   const recentlyDeletedIdsRef = useRef<Record<string, Map<string, number>>>({});
+
+  const enqueueWrite = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    activeMutationCountRef.current += 1;
+    const run = async () => {
+      try {
+        return await fn();
+      } finally {
+        activeMutationCountRef.current = Math.max(0, activeMutationCountRef.current - 1);
+      }
+    };
+    const next = writeQueueRef.current.then(run, run);
+    writeQueueRef.current = next.catch(() => undefined);
+    return next;
+  }, []);
 
   const markRecentlyDeleted = useCallback((collection: string, ids: string[]) => {
     const clean = (ids || []).map(x => String(x || '').trim()).filter(Boolean);
@@ -640,7 +675,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!recentlyDeletedIdsRef.current[collection]) {
       recentlyDeletedIdsRef.current[collection] = new Map<string, number>();
     }
-    const expiresAt = Date.now() + 25000;
+    const expiresAt = Date.now() + 60000;
     clean.forEach(id => {
       recentlyDeletedIdsRef.current[collection].set(id, expiresAt);
     });
@@ -652,18 +687,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (ids || []).forEach(id => map.delete(String(id || '').trim()));
   }, []);
 
+  const clearDeletedTombstones = useCallback((collection?: string, ids?: string[]) => {
+    if (!collection) {
+      recentlyDeletedIdsRef.current = {};
+      return;
+    }
+    const map = recentlyDeletedIdsRef.current[collection];
+    if (!map) return;
+    if (!ids || ids.length === 0) {
+      map.clear();
+      return;
+    }
+    ids.forEach(id => map.delete(String(id || '').trim()));
+  }, []);
+
+  const isRecentlyDeleted = useCallback((collection: string, id?: string | null): boolean => {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return false;
+    const map = recentlyDeletedIdsRef.current[collection];
+    if (!map || map.size === 0) return false;
+    const exp = map.get(cleanId);
+    if (exp === undefined) return false;
+    if (exp <= Date.now()) {
+      map.delete(cleanId);
+      return false;
+    }
+    return true;
+  }, []);
+
   const filterRecentlyDeleted = useCallback(<T extends { id?: string }>(collection: string, items: T[]): T[] => {
     const map = recentlyDeletedIdsRef.current[collection];
     if (!map || map.size === 0) return items;
     const now = Date.now();
-    const presentIds = new Set<string>();
-    for (const item of items) {
-      if (item && typeof item.id === 'string') {
-        presentIds.add(item.id);
-      }
-    }
     for (const [id, exp] of map.entries()) {
-      if (exp <= now || !presentIds.has(id)) {
+      if (exp <= now) {
         map.delete(id);
       }
     }
@@ -883,12 +940,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [applyServerStatePayload]);
 
   const fetchLatestState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
-    if (isFetchingRef.current && !force) return accessUsersRef.current;
+    if (!force && (isFetchingRef.current || activeMutationCountRef.current > 0)) {
+      return accessUsersRef.current;
+    }
     const seq = ++fetchSeqRef.current;
     isFetchingRef.current = true;
     try {
       const json = await storageService.fetchServerState();
-      if (seq < fetchSeqRef.current) {
+      if (seq < fetchSeqRef.current || (!force && activeMutationCountRef.current > 0)) {
         return accessUsersRef.current;
       }
       if (!json) {
@@ -1073,10 +1132,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentRole, fetchLatestState]);
 
-  // Helper: Persist Admin mutation directly to server OR submit Staff Proposal queue
   const persistDirectAdminState = useCallback(
     async (partialState: Partial<AppStateData>, fallbackActionName?: string): Promise<boolean> => {
-      if (storageService.getAdminToken()) {
+      if (!storageService.getAdminToken()) return false;
+      return enqueueWrite(async () => {
+        if (!storageService.getAdminToken()) return false;
         fetchSeqRef.current += 1;
         setSyncStatus('saving');
         const res = await storageService.syncServerStateDetailed({
@@ -1095,10 +1155,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           formatApiErrorMessage(res.error, `Gagal menyimpan ${fallbackActionName || 'perubahan'} ke Database Admin.`)
         );
         return false;
-      }
-      return false;
+      });
     },
-    [applyServerStatePayload, showActionFeedback]
+    [applyServerStatePayload, enqueueWrite, showActionFeedback]
   );
 
   const persistRecordPermanent = useCallback(
@@ -1108,83 +1167,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       record: any,
       fallbackLabel: string,
       options?: { silent?: boolean }
-    ): Promise<{ ok: boolean; savedRecord?: any; replacedId?: string | null; message?: string }> => {
-      const hasStaffSession = Boolean(storageService.getStaffToken());
-      const hasAdminSession = Boolean(storageService.getAdminToken());
-
-      if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
-        fetchSeqRef.current += 1;
-        setSyncStatus('saving');
-        const res = await storageService.staffSelfSave({
-          actionType: 'SAVE_RECORD',
-          collection,
-          payload: record
-        });
-        setSyncStatus('synced');
-        if (res.ok && res.data?.savedRecord) {
-          if (res.data.databaseMetrics) {
-            setDatabaseCapacitySummary({
-              totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
-              totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
-              totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
-              effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
-            });
-          }
-          const msg = formatApiErrorMessage(
-            res.data.message,
-            `${fallbackLabel} tersimpan permanen untuk akun Anda.`
-          );
-          if (!options?.silent) showActionFeedback(true, msg);
+    ): Promise<{ ok: boolean; savedRecord?: any; replacedId?: string | null; skippedDeleted?: boolean; message?: string }> => {
+      return enqueueWrite(async () => {
+        if (record?.id && isRecentlyDeleted(collection, record.id)) {
           return {
             ok: true,
-            savedRecord: res.data.savedRecord,
-            replacedId: res.data.replacedId || null,
-            message: msg
+            savedRecord: record,
+            replacedId: null,
+            skippedDeleted: true
           };
         }
-        const errMsg = formatApiErrorMessage(res.error, `Gagal menyimpan ${fallbackLabel}.`);
-        if (!options?.silent) showActionFeedback(false, errMsg);
-        return { ok: false, message: errMsg };
-      }
 
-      if (hasAdminSession) {
-        setSyncStatus('saving');
-        const res =
-          operationType === 'CREATE'
-            ? await storageService.adminCreateRecord(collection, record)
-            : await storageService.adminUpdateRecord(collection, record.id, record);
-        setSyncStatus('synced');
-        if (res.ok) {
-          if (res.data?.databaseMetrics) {
-            setDatabaseCapacitySummary({
-              totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
-              totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
-              totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
-              effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
-            });
+        const hasStaffSession = Boolean(storageService.getStaffToken());
+        const hasAdminSession = Boolean(storageService.getAdminToken());
+
+        if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const res = await storageService.staffSelfSave({
+            actionType: 'SAVE_RECORD',
+            collection,
+            payload: record
+          });
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          if (res.ok && res.data?.savedRecord) {
+            if (res.data.databaseMetrics) {
+              setDatabaseCapacitySummary({
+                totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
+                totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
+                totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
+                effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
+              });
+            }
+            const skipped = Boolean((res.data as any).skippedDeleted) || isRecentlyDeleted(collection, res.data.savedRecord?.id || record?.id);
+            const msg = formatApiErrorMessage(
+              res.data.message,
+              `${fallbackLabel} tersimpan permanen untuk akun Anda.`
+            );
+            if (!options?.silent && !skipped) showActionFeedback(true, msg);
+            return {
+              ok: true,
+              savedRecord: res.data.savedRecord,
+              replacedId: res.data.replacedId || null,
+              skippedDeleted: skipped,
+              message: msg
+            };
           }
-          const savedRecord = (res.data as any)?.created || (res.data as any)?.updated || record;
-          if (!options?.silent) showActionFeedback(true, `${fallbackLabel} tersimpan permanen di Database Admin.`);
-          return { ok: true, savedRecord };
+          const errMsg = formatApiErrorMessage(res.error, `Gagal menyimpan ${fallbackLabel}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, message: errMsg };
         }
-        const errMsg = formatApiErrorMessage(res.error, `Gagal menyimpan ${fallbackLabel}.`);
-        if (!options?.silent) showActionFeedback(false, errMsg);
-        return { ok: false, message: errMsg };
-      }
 
-      const authMsg = 'Silakan masuk terlebih dahulu agar perubahan tersimpan permanen.';
-      if (!options?.silent) showActionFeedback(false, authMsg);
-      return { ok: false, message: authMsg };
+        if (hasAdminSession) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const res =
+            operationType === 'CREATE'
+              ? await storageService.adminCreateRecord(collection, record)
+              : await storageService.adminUpdateRecord(collection, record.id, record);
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          if (res.ok) {
+            if (res.data?.databaseMetrics) {
+              setDatabaseCapacitySummary({
+                totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
+                totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
+                totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
+                effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
+              });
+            }
+            const savedRecord = (res.data as any)?.created || (res.data as any)?.updated || record;
+            const skipped = isRecentlyDeleted(collection, savedRecord?.id || record?.id);
+            if (!options?.silent && !skipped) {
+              showActionFeedback(true, `${fallbackLabel} tersimpan permanen di Database Admin.`);
+            }
+            return { ok: true, savedRecord, skippedDeleted: skipped };
+          }
+          const errMsg = formatApiErrorMessage(res.error, `Gagal menyimpan ${fallbackLabel}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, message: errMsg };
+        }
+
+        const authMsg = 'Silakan masuk terlebih dahulu agar perubahan tersimpan permanen.';
+        if (!options?.silent) showActionFeedback(false, authMsg);
+        return { ok: false, message: authMsg };
+      });
     },
-    [showActionFeedback]
+    [enqueueWrite, isRecentlyDeleted, showActionFeedback]
   );
 
   const upsertIntoStateList = <T extends { id: string }>(
     prev: T[],
     saved: T,
     replacedId?: string | null,
-    prependIfNew = true
+    prependIfNew = true,
+    collection?: string
   ): T[] => {
+    if (
+      collection &&
+      (isRecentlyDeleted(collection, saved.id) || (replacedId && isRecentlyDeleted(collection, replacedId)))
+    ) {
+      return prev.filter(item => item.id !== saved.id && (!replacedId || item.id !== replacedId));
+    }
     const filtered = prev.filter(item => item.id !== saved.id && (!replacedId || item.id !== replacedId));
     const existed = prev.some(item => item.id === saved.id || (replacedId && item.id === replacedId));
     if (existed) {
@@ -1193,146 +1278,177 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return prependIfNew ? [saved, ...filtered] : [...filtered, saved];
   };
 
+  const upsertBatchIntoStateList = <T extends { id: string }>(
+    collection: string,
+    prev: T[],
+    batch: T[],
+    prependIfNew = true
+  ): T[] => {
+    const cleanBatch: T[] = [];
+    const batchIds = new Set<string>();
+    for (const item of batch || []) {
+      if (!item || !item.id) continue;
+      if (isRecentlyDeleted(collection, item.id) || batchIds.has(item.id)) continue;
+      batchIds.add(item.id);
+      cleanBatch.push(item);
+    }
+    const remainingPrev = prev.filter(item => !batchIds.has(item.id) && !isRecentlyDeleted(collection, item.id));
+    return prependIfNew ? [...cleanBatch, ...remainingPrev] : [...remainingPrev, ...cleanBatch];
+  };
+
   const performUserOrAdminSoftDelete = useCallback(
-    async (collection: string, id: string, label: string): Promise<{ ok: boolean; message?: string }> => {
-      const hasStaffSession = Boolean(storageService.getStaffToken());
-      const hasAdminSession = Boolean(storageService.getAdminToken());
+    async (
+      collection: string,
+      id: string,
+      label: string,
+      options?: { silent?: boolean }
+    ): Promise<{ ok: boolean; message?: string }> => {
+      markRecentlyDeleted(collection, [id]);
+      return enqueueWrite(async () => {
+        const hasStaffSession = Boolean(storageService.getStaffToken());
+        const hasAdminSession = Boolean(storageService.getAdminToken());
 
-      if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
-        fetchSeqRef.current += 1;
-        markRecentlyDeleted(collection, [id]);
-        setSyncStatus('saving');
-        const res = await storageService.staffSelfSave({
-          actionType: 'DELETE_RECORD',
-          collection,
-          id
-        });
-        fetchSeqRef.current += 1;
-        setSyncStatus('synced');
-        if (res.ok) {
-          if (res.data?.databaseMetrics) {
-            setDatabaseCapacitySummary({
-              totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
-              totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
-              totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
-              effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
-            });
+        if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const res = await storageService.staffSelfSave({
+            actionType: 'DELETE_RECORD',
+            collection,
+            id
+          });
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          if (res.ok) {
+            markRecentlyDeleted(collection, [id]);
+            if (res.data?.databaseMetrics) {
+              setDatabaseCapacitySummary({
+                totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
+                totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
+                totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
+                effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
+              });
+            }
+            const msg = formatApiErrorMessage(res.data?.message, `${label} berhasil dihapus secara permanen.`);
+            if (!options?.silent) showActionFeedback(true, msg);
+            return { ok: true, message: msg };
           }
-          const msg = formatApiErrorMessage(res.data?.message, `${label} berhasil dihapus secara permanen.`);
-          showActionFeedback(true, msg);
-          return { ok: true, message: msg };
+          unmarkRecentlyDeleted(collection, [id]);
+          const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, message: errMsg };
         }
-        unmarkRecentlyDeleted(collection, [id]);
-        const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
-        showActionFeedback(false, errMsg);
-        return { ok: false, message: errMsg };
-      }
 
-      if (hasAdminSession) {
-        fetchSeqRef.current += 1;
-        markRecentlyDeleted(collection, [id]);
-        setSyncStatus('saving');
-        const res = await storageService.adminSoftDeleteRecord(collection, id);
-        fetchSeqRef.current += 1;
-        setSyncStatus('synced');
-        if (res.ok) {
-          const msg = `${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
-          showActionFeedback(true, msg);
-          return { ok: true, message: msg };
+        if (hasAdminSession) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const res = await storageService.adminSoftDeleteRecord(collection, id);
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          if (res.ok) {
+            markRecentlyDeleted(collection, [id]);
+            const msg = `${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
+            if (!options?.silent) showActionFeedback(true, msg);
+            return { ok: true, message: msg };
+          }
+          unmarkRecentlyDeleted(collection, [id]);
+          const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, message: errMsg };
         }
-        unmarkRecentlyDeleted(collection, [id]);
-        const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus ${label}.`);
-        showActionFeedback(false, errMsg);
-        return { ok: false, message: errMsg };
-      }
 
-      const authMsg = 'Silakan masuk terlebih dahulu agar penghapusan data tersimpan permanen.';
-      showActionFeedback(false, authMsg);
-      return { ok: false, message: authMsg };
+        unmarkRecentlyDeleted(collection, [id]);
+        const authMsg = 'Silakan masuk terlebih dahulu agar penghapusan data tersimpan permanen.';
+        if (!options?.silent) showActionFeedback(false, authMsg);
+        return { ok: false, message: authMsg };
+      });
     },
-    [markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
+    [enqueueWrite, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
   );
 
   const performUserOrAdminBatchSoftDelete = useCallback(
     async (
       collection: string,
       ids: string[],
-      label: string
+      label: string,
+      options?: { silent?: boolean }
     ): Promise<{ ok: boolean; deletedIds: string[]; message?: string }> => {
       const cleanIds = Array.from(new Set((ids || []).map(x => String(x || '').trim()).filter(Boolean)));
       if (cleanIds.length === 0) {
         return { ok: false, deletedIds: [], message: `Tidak ada ${label} yang dipilih.` };
       }
 
-      const hasStaffSession = Boolean(storageService.getStaffToken());
-      const hasAdminSession = Boolean(storageService.getAdminToken());
+      markRecentlyDeleted(collection, cleanIds);
+      return enqueueWrite(async () => {
+        const hasStaffSession = Boolean(storageService.getStaffToken());
+        const hasAdminSession = Boolean(storageService.getAdminToken());
 
-      if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
-        fetchSeqRef.current += 1;
-        markRecentlyDeleted(collection, cleanIds);
-        setSyncStatus('saving');
-        const res = await storageService.staffSelfSave({
-          actionType: 'DELETE_RECORDS_BATCH',
-          collection,
-          ids: cleanIds
-        });
-        fetchSeqRef.current += 1;
-        setSyncStatus('synced');
-        if (res.ok) {
-          if (res.data?.databaseMetrics) {
-            setDatabaseCapacitySummary({
-              totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
-              totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
-              totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
-              effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
-            });
+        if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const res = await storageService.staffSelfSave({
+            actionType: 'DELETE_RECORDS_BATCH',
+            collection,
+            ids: cleanIds
+          });
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          if (res.ok) {
+            if (res.data?.databaseMetrics) {
+              setDatabaseCapacitySummary({
+                totalUsedBytes: res.data.databaseMetrics.totalUsedBytes,
+                totalQuotaBytes: res.data.databaseMetrics.totalQuotaBytes,
+                totalPercentUsed: res.data.databaseMetrics.totalPercentUsed,
+                effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
+              });
+            }
+            const deletedIds = res.data?.deletedIds || cleanIds;
+            markRecentlyDeleted(collection, deletedIds);
+            const msg = formatApiErrorMessage(
+              res.data?.message,
+              `${deletedIds.length} ${label} berhasil dihapus secara permanen.`
+            );
+            if (!options?.silent) showActionFeedback(true, msg);
+            return { ok: true, deletedIds, message: msg };
           }
-          const deletedIds = res.data?.deletedIds || cleanIds;
-          markRecentlyDeleted(collection, deletedIds);
-          const msg = formatApiErrorMessage(
-            res.data?.message,
-            `${deletedIds.length} ${label} berhasil dihapus secara permanen.`
-          );
-          showActionFeedback(true, msg);
-          return { ok: true, deletedIds, message: msg };
+          unmarkRecentlyDeleted(collection, cleanIds);
+          const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus pilihan ${label}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, deletedIds: [], message: errMsg };
         }
+
+        if (hasAdminSession) {
+          fetchSeqRef.current += 1;
+          setSyncStatus('saving');
+          const results: Awaited<ReturnType<typeof storageService.adminSoftDeleteRecord>>[] = [];
+          for (const id of cleanIds) {
+            results.push(await storageService.adminSoftDeleteRecord(collection, id));
+          }
+          fetchSeqRef.current += 1;
+          setSyncStatus('synced');
+          const succeededIds = cleanIds.filter((_, idx) => results[idx]?.ok);
+          const failedIds = cleanIds.filter((_, idx) => !results[idx]?.ok);
+          if (failedIds.length > 0) {
+            unmarkRecentlyDeleted(collection, failedIds);
+          }
+          if (succeededIds.length > 0) {
+            markRecentlyDeleted(collection, succeededIds);
+            const msg = `${succeededIds.length} ${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
+            if (!options?.silent) showActionFeedback(true, msg);
+            return { ok: true, deletedIds: succeededIds, message: msg };
+          }
+          const firstErr = results.find(r => !r.ok)?.error;
+          const errMsg = formatApiErrorMessage(firstErr, `Gagal menghapus pilihan ${label}.`);
+          if (!options?.silent) showActionFeedback(false, errMsg);
+          return { ok: false, deletedIds: [], message: errMsg };
+        }
+
         unmarkRecentlyDeleted(collection, cleanIds);
-        const errMsg = formatApiErrorMessage(res.error, `Gagal menghapus pilihan ${label}.`);
-        showActionFeedback(false, errMsg);
-        return { ok: false, deletedIds: [], message: errMsg };
-      }
-
-      if (hasAdminSession) {
-        fetchSeqRef.current += 1;
-        markRecentlyDeleted(collection, cleanIds);
-        setSyncStatus('saving');
-        const results: Awaited<ReturnType<typeof storageService.adminSoftDeleteRecord>>[] = [];
-        for (const id of cleanIds) {
-          results.push(await storageService.adminSoftDeleteRecord(collection, id));
-        }
-        fetchSeqRef.current += 1;
-        setSyncStatus('synced');
-        const succeededIds = cleanIds.filter((_, idx) => results[idx]?.ok);
-        const failedIds = cleanIds.filter((_, idx) => !results[idx]?.ok);
-        if (failedIds.length > 0) {
-          unmarkRecentlyDeleted(collection, failedIds);
-        }
-        if (succeededIds.length > 0) {
-          const msg = `${succeededIds.length} ${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
-          showActionFeedback(true, msg);
-          return { ok: true, deletedIds: succeededIds, message: msg };
-        }
-        const firstErr = results.find(r => !r.ok)?.error;
-        const errMsg = formatApiErrorMessage(firstErr, `Gagal menghapus pilihan ${label}.`);
-        showActionFeedback(false, errMsg);
-        return { ok: false, deletedIds: [], message: errMsg };
-      }
-
-      const authMsg = 'Silakan masuk terlebih dahulu agar penghapusan data tersimpan permanen.';
-      showActionFeedback(false, authMsg);
-      return { ok: false, deletedIds: [], message: authMsg };
+        const authMsg = 'Silakan masuk terlebih dahulu agar penghapusan data tersimpan permanen.';
+        if (!options?.silent) showActionFeedback(false, authMsg);
+        return { ok: false, deletedIds: [], message: authMsg };
+      });
     },
-    [markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
+    [enqueueWrite, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
   );
 
   // =========================================================================
@@ -1558,23 +1674,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const year = parsed ? parsed.year : 2026;
     setLastAddedTaskMonthYear({ month, year });
 
-    setMonthlyReports(prev => {
-      const updatedReport = buildMonthlyReportObject(allTasks, task.role, month, year, effectiveSchoolConfig, prev, true);
-      const exists = prev.some(r => r.id === updatedReport.id || (r.role === task.role && r.month === month && r.year === year));
-      persistRecordPermanent('monthlyReports', exists ? 'UPDATE' : 'CREATE', updatedReport, 'Laporan Bulanan', {
-        silent: true
-      }).then(res => {
-        if (res.ok && res.savedRecord) {
-          setMonthlyReports(latest => upsertIntoStateList(latest, res.savedRecord, res.replacedId, false));
-        }
-      });
-      const idx = prev.findIndex(r => r.id === updatedReport.id || (r.role === task.role && r.month === month && r.year === year));
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = updatedReport;
-        return copy;
+    const prevList = monthlyReportsRef.current;
+    const updatedReport = buildMonthlyReportObject(allTasks, task.role, month, year, effectiveSchoolConfig, prevList, true);
+    if (isRecentlyDeleted('monthlyReports', updatedReport.id)) return;
+    const exists = prevList.some(r => r.id === updatedReport.id || (r.role === task.role && r.month === month && r.year === year));
+
+    setMonthlyReports(prev => upsertIntoStateList(prev, updatedReport, undefined, false, 'monthlyReports'));
+    persistRecordPermanent('monthlyReports', exists ? 'UPDATE' : 'CREATE', updatedReport, 'Laporan Bulanan', {
+      silent: true
+    }).then(res => {
+      if (res.ok && !res.skippedDeleted && res.savedRecord) {
+        setMonthlyReports(latest => upsertIntoStateList(latest, res.savedRecord, res.replacedId, false, 'monthlyReports'));
       }
-      return [...prev, updatedReport];
     });
   };
 
@@ -1588,14 +1699,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: newTask.id || `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
+    const hasAuth = Boolean(storageService.getStaffToken() || storageService.getAdminToken());
+    if (hasAuth && !isRecentlyDeleted('tasks', created.id)) {
+      setTasks(prev => upsertIntoStateList(prev, created, undefined, true, 'tasks'));
+    }
     persistRecordPermanent('tasks', 'CREATE', created, 'Jurnal Tugas').then(res => {
+      if (res.skippedDeleted || isRecentlyDeleted('tasks', created.id)) {
+        setTasks(prev => prev.filter(t => t.id !== created.id));
+        return;
+      }
       if (res.ok) {
         const finalRec = (res.savedRecord as TaskLog) || created;
         setTasks(prev => {
-          const next = upsertIntoStateList(prev, finalRec, res.replacedId, true);
+          const next = upsertIntoStateList(prev, finalRec, res.replacedId, true, 'tasks');
           setTimeout(() => autoSyncMonthlyReport(finalRec, next), 0);
           return next;
         });
+      } else if (hasAuth) {
+        setTasks(prev => prev.filter(t => t.id !== created.id));
       }
     });
     return created.id;
@@ -1629,42 +1750,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: t.id?.trim() || `tsk-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     }));
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'tasks', records: withIds }).then(res => {
+    const hasStaffOrUserAdmin = Boolean(storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current));
+    if (hasStaffOrUserAdmin) {
+      enqueueWrite(async () => {
+        const activeRecords = withIds.filter(item => !isRecentlyDeleted('tasks', item.id));
+        if (activeRecords.length === 0) return;
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
+          actionType: 'SAVE_RECORDS_BATCH',
+          collection: 'tasks',
+          records: activeRecords
+        });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          const savedBatch = res.data!.savedRecords! as TaskLog[];
+          const savedBatch = filterRecentlyDeleted('tasks', res.data!.savedRecords! as TaskLog[]);
           setTasks(prev => {
-            const next = [...savedBatch, ...prev];
+            const next = upsertBatchIntoStateList('tasks', prev, savedBatch, true);
             setTimeout(() => syncBatchTasksToMonthlyReports(savedBatch, next), 0);
             return next;
           });
-          showActionFeedback(true, `${res.data.savedRecords.length} tugas berhasil disimpan permanen & disinkronkan ke Lapor Bulanan.`);
+          showActionFeedback(true, `${savedBatch.length} tugas berhasil disimpan permanen & disinkronkan ke Lapor Bulanan.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor data tugas.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      const next = [...withIds, ...tasks];
+      const next = upsertBatchIntoStateList('tasks', tasksRef.current, withIds, true);
       persistDirectAdminState({ tasks: next }, 'Impor Tugas').then(ok => {
         if (ok) {
-          setTasks(next);
-          setTimeout(() => syncBatchTasksToMonthlyReports(withIds, next), 0);
+          const filteredNext = filterRecentlyDeleted('tasks', next);
+          setTasks(filteredNext);
+          setTimeout(() => syncBatchTasksToMonthlyReports(filterRecentlyDeleted('tasks', withIds), filteredNext), 0);
         }
       });
     }
   };
 
   const updateTask = (id: string, updated: Partial<TaskLog>) => {
-    const target = tasks.find(t => t.id === id);
+    if (isRecentlyDeleted('tasks', id)) return;
+    const target = tasksRef.current.find(t => t.id === id);
     if (!target) return;
     const merged: TaskLog = { ...target, ...updated };
+    setTasks(prev => upsertIntoStateList(prev, merged, undefined, true, 'tasks'));
     persistRecordPermanent('tasks', 'UPDATE', merged, 'Pembaruan Tugas').then(res => {
+      if (res.skippedDeleted || isRecentlyDeleted('tasks', id)) {
+        setTasks(prev => prev.filter(t => t.id !== id));
+        return;
+      }
       if (res.ok) {
         const finalRec = (res.savedRecord as TaskLog) || merged;
         setTasks(prev => {
-          const next = upsertIntoStateList(prev, finalRec, res.replacedId, true);
+          const next = upsertIntoStateList(prev, finalRec, res.replacedId, true, 'tasks');
           setTimeout(() => autoSyncMonthlyReport(finalRec, next), 0);
           return next;
         });
@@ -1672,8 +1810,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const findOwnedLinkedPerpusTuIds = (taskIds: string[]): string[] => {
+    const idSet = new Set(taskIds);
+    const matchedTasks = tasksRef.current.filter(t => idSet.has(t.id));
+    const sourceIdSet = new Set(matchedTasks.map(t => t.sourceTuAdminId).filter(Boolean) as string[]);
+    const activeUserId = currentUserRef.current?.id;
+    return tuAdminRecordsRef.current
+      .filter(r => {
+        if (r.sourceRole !== 'PERPUS') return false;
+        const linkedMatch = Boolean(r.linkedTaskId && idSet.has(r.linkedTaskId)) || sourceIdSet.has(r.id);
+        if (!linkedMatch) return false;
+        if (activeUserId && r.ownerUserId && r.ownerUserId !== activeUserId) return false;
+        return true;
+      })
+      .map(r => r.id);
+  };
+
   const deleteTask = (id: string) => {
+    const linkedTuIds = findOwnedLinkedPerpusTuIds([id]);
+    markRecentlyDeleted('tasks', [id]);
     setTasks(prev => prev.filter(t => t.id !== id));
+    if (linkedTuIds.length > 0) {
+      markRecentlyDeleted('tuAdminRecords', linkedTuIds);
+      const linkedSet = new Set(linkedTuIds);
+      setTuAdminRecords(prev => prev.filter(r => !linkedSet.has(r.id)));
+      performUserOrAdminBatchSoftDelete('tuAdminRecords', linkedTuIds, 'Agenda Surat TU', { silent: true });
+    }
     performUserOrAdminSoftDelete('tasks', id, 'Jurnal Tugas').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -1683,8 +1845,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMultipleTasks = async (ids: string[]): Promise<boolean> => {
     if (!ids || ids.length === 0) return false;
+    const linkedTuIds = findOwnedLinkedPerpusTuIds(ids);
     const optimisticSet = new Set(ids);
+    markRecentlyDeleted('tasks', ids);
     setTasks(prev => prev.filter(t => !optimisticSet.has(t.id)));
+    if (linkedTuIds.length > 0) {
+      markRecentlyDeleted('tuAdminRecords', linkedTuIds);
+      const linkedSet = new Set(linkedTuIds);
+      setTuAdminRecords(prev => prev.filter(r => !linkedSet.has(r.id)));
+      await performUserOrAdminBatchSoftDelete('tuAdminRecords', linkedTuIds, 'Agenda Surat TU', { silent: true });
+    }
     const res = await performUserOrAdminBatchSoftDelete('tasks', ids, 'Jurnal Tugas');
     if (res.ok) {
       const idSet = new Set(res.deletedIds);
@@ -1701,8 +1871,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
+    const hasAuth = Boolean(storageService.getStaffToken() || storageService.getAdminToken());
+    if (hasAuth) {
+      setInventories(prev => upsertIntoStateList(prev, created, undefined, true, 'inventories'));
+    }
     persistRecordPermanent('inventories', 'CREATE', created, 'Inventaris').then(res => {
-      if (res.ok) setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || created, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('inventories', created.id)) {
+        setInventories(prev => prev.filter(i => i.id !== created.id));
+        return;
+      }
+      if (res.ok) {
+        setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || created, res.replacedId, true, 'inventories'));
+      } else if (hasAuth) {
+        setInventories(prev => prev.filter(i => i.id !== created.id));
+      }
     });
   };
 
@@ -1712,31 +1894,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `inv-imp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     }));
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'inventories', records: withIds }).then(res => {
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        const activeRecords = withIds.filter(item => !isRecentlyDeleted('inventories', item.id));
+        if (activeRecords.length === 0) return;
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
+          actionType: 'SAVE_RECORDS_BATCH',
+          collection: 'inventories',
+          records: activeRecords
+        });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          setInventories(prev => [...res.data!.savedRecords!, ...prev]);
-          showActionFeedback(true, `${res.data.savedRecords.length} inventaris diimpor & tersimpan permanen.`);
+          const savedBatch = filterRecentlyDeleted('inventories', res.data!.savedRecords! as InventoryItem[]);
+          setInventories(prev => upsertBatchIntoStateList('inventories', prev, savedBatch, true));
+          showActionFeedback(true, `${savedBatch.length} inventaris diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor inventaris.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      const next = [...withIds, ...inventories];
+      const next = upsertBatchIntoStateList('inventories', inventoriesRef.current, withIds, true);
       persistDirectAdminState({ inventories: next }, 'Impor Inventaris').then(ok => {
-        if (ok) setInventories(next);
+        if (ok) setInventories(filterRecentlyDeleted('inventories', next));
       });
     }
   };
 
   const updateInventory = (id: string, updated: Partial<InventoryItem>) => {
-    const target = inventories.find(i => i.id === id);
+    if (isRecentlyDeleted('inventories', id)) return;
+    const target = inventoriesRef.current.find(i => i.id === id);
     if (!target) return;
     const merged: InventoryItem = { ...target, ...updated };
+    setInventories(prev => upsertIntoStateList(prev, merged, undefined, true, 'inventories'));
     persistRecordPermanent('inventories', 'UPDATE', merged, 'Pembaruan Inventaris').then(res => {
-      if (res.ok) setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || merged, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('inventories', id)) {
+        setInventories(prev => prev.filter(i => i.id !== id));
+        return;
+      }
+      if (res.ok) setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || merged, res.replacedId, true, 'inventories'));
     });
   };
 
@@ -1771,20 +1969,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         book.bulanPengadaan || (book.tanggalMasuk ? book.tanggalMasuk.substring(0, 7) : new Date().toISOString().substring(0, 7)),
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
+    const hasAuth = Boolean(storageService.getStaffToken() || storageService.getAdminToken());
+    if (hasAuth) {
+      setLibraryBooks(prev => upsertIntoStateList(prev, newBook, undefined, true, 'libraryBooks'));
+    }
     persistRecordPermanent('libraryBooks', 'CREATE', newBook, 'Koleksi Buku').then(res => {
-      if (res.ok) setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || newBook, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('libraryBooks', newBook.id)) {
+        setLibraryBooks(prev => prev.filter(b => b.id !== newBook.id));
+        return;
+      }
+      if (res.ok) {
+        setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || newBook, res.replacedId, true, 'libraryBooks'));
+      } else if (hasAuth) {
+        setLibraryBooks(prev => prev.filter(b => b.id !== newBook.id));
+      }
     });
   };
 
   const updateLibraryBook = (id: string, updated: Partial<LibraryBookItem>) => {
-    const target = libraryBooks.find(b => b.id === id);
+    if (isRecentlyDeleted('libraryBooks', id)) return;
+    const target = libraryBooksRef.current.find(b => b.id === id);
     if (!target) return;
     const combined: LibraryBookItem = { ...target, ...updated };
     if (updated.tanggalMasuk && !updated.bulanPengadaan) {
       combined.bulanPengadaan = updated.tanggalMasuk.substring(0, 7);
     }
+    setLibraryBooks(prev => upsertIntoStateList(prev, combined, undefined, true, 'libraryBooks'));
     persistRecordPermanent('libraryBooks', 'UPDATE', combined, 'Pembaruan Buku').then(res => {
-      if (res.ok) setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || combined, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('libraryBooks', id)) {
+        setLibraryBooks(prev => prev.filter(b => b.id !== id));
+        return;
+      }
+      if (res.ok) setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || combined, res.replacedId, true, 'libraryBooks'));
     });
   };
 
@@ -1819,21 +2035,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         b.bulanPengadaan || (b.tanggalMasuk ? b.tanggalMasuk.substring(0, 7) : new Date().toISOString().substring(0, 7)),
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     }));
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'libraryBooks', records: withIds }).then(res => {
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        const activeRecords = withIds.filter(item => !isRecentlyDeleted('libraryBooks', item.id));
+        if (activeRecords.length === 0) return;
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
+          actionType: 'SAVE_RECORDS_BATCH',
+          collection: 'libraryBooks',
+          records: activeRecords
+        });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          setLibraryBooks(prev => [...res.data!.savedRecords!, ...prev]);
-          showActionFeedback(true, `${res.data.savedRecords.length} buku perpustakaan diimpor & tersimpan permanen.`);
+          const savedBatch = filterRecentlyDeleted('libraryBooks', res.data!.savedRecords! as LibraryBookItem[]);
+          setLibraryBooks(prev => upsertBatchIntoStateList('libraryBooks', prev, savedBatch, true));
+          showActionFeedback(true, `${savedBatch.length} buku perpustakaan diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor koleksi buku.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      const next = [...withIds, ...libraryBooks];
+      const next = upsertBatchIntoStateList('libraryBooks', libraryBooksRef.current, withIds, true);
       persistDirectAdminState({ libraryBooks: next }, 'Impor Buku').then(ok => {
-        if (ok) setLibraryBooks(next);
+        if (ok) setLibraryBooks(filterRecentlyDeleted('libraryBooks', next));
       });
     }
   };
@@ -1850,11 +2076,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setLibraryMemberStats(nextStats);
     if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
-      storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+      enqueueWrite(() => storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats }));
     } else if (storageService.getAdminToken()) {
       persistDirectAdminState({ libraryMemberStats: nextStats }, 'Sinkronisasi Statistik Anggota');
     }
-  }, [persistDirectAdminState]);
+  }, [enqueueWrite, persistDirectAdminState]);
 
   const addLibraryMember = (member: Omit<LibraryMemberItem, 'id'>) => {
     const today = new Date().toISOString().split('T')[0];
@@ -1866,9 +2092,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
     persistRecordPermanent('libraryMembers', 'CREATE', newMember, 'Anggota Perpustakaan').then(res => {
-      if (!res.ok) return;
+      if (!res.ok || res.skippedDeleted || isRecentlyDeleted('libraryMembers', newMember.id)) return;
       const savedMember = (res.savedRecord as LibraryMemberItem) || newMember;
-      const updatedMembers = upsertIntoStateList(libraryMembersRef.current, savedMember, res.replacedId, true);
+      const updatedMembers = upsertIntoStateList(libraryMembersRef.current, savedMember, res.replacedId, true, 'libraryMembers');
       setLibraryMembers(updatedMembers);
       const prev = libraryMemberStatsRef.current;
       const isManual = prev?.isManualOverride === true;
@@ -1905,7 +2131,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setLibraryMemberStats(nextStats);
       if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
-        storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+        enqueueWrite(() => storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats }));
       } else if (storageService.getAdminToken()) {
         persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
       }
@@ -1913,11 +2139,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateLibraryMember = (id: string, updated: Partial<LibraryMemberItem>) => {
-    const target = libraryMembers.find(m => m.id === id);
+    if (isRecentlyDeleted('libraryMembers', id)) return;
+    const target = libraryMembersRef.current.find(m => m.id === id);
     if (!target) return;
     const merged: LibraryMemberItem = { ...target, ...updated };
+    setLibraryMembers(prev => upsertIntoStateList(prev, merged, undefined, true, 'libraryMembers'));
     persistRecordPermanent('libraryMembers', 'UPDATE', merged, 'Pembaruan Anggota').then(res => {
-      if (res.ok) setLibraryMembers(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryMemberItem) || merged, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('libraryMembers', id)) {
+        setLibraryMembers(prev => prev.filter(m => m.id !== id));
+        return;
+      }
+      if (res.ok) setLibraryMembers(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryMemberItem) || merged, res.replacedId, true, 'libraryMembers'));
     });
   };
 
@@ -1959,30 +2191,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tanggalTerdaftar: m.tanggalTerdaftar || m.tanggalBergabung || today,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     }));
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'SAVE_RECORDS_BATCH', collection: 'libraryMembers', records: withIds }).then(res => {
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        const activeRecords = withIds.filter(item => !isRecentlyDeleted('libraryMembers', item.id));
+        if (activeRecords.length === 0) return;
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
+          actionType: 'SAVE_RECORDS_BATCH',
+          collection: 'libraryMembers',
+          records: activeRecords
+        });
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
-          const nextMembers = [...res.data!.savedRecords!, ...libraryMembersRef.current];
+          const savedBatch = filterRecentlyDeleted('libraryMembers', res.data!.savedRecords! as LibraryMemberItem[]);
+          const nextMembers = upsertBatchIntoStateList('libraryMembers', libraryMembersRef.current, savedBatch, true);
           setLibraryMembers(nextMembers);
           if (libraryMemberStatsRef.current?.isManualOverride !== true) {
             const nextStats = computeDirectoryLibraryStats(nextMembers);
             setLibraryMemberStats(nextStats);
-            storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+            await storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
           }
-          showActionFeedback(true, `${res.data.savedRecords.length} anggota diimpor & tersimpan permanen.`);
+          showActionFeedback(true, `${savedBatch.length} anggota diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor data anggota.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      const next = [...withIds, ...libraryMembers];
+      const next = upsertBatchIntoStateList('libraryMembers', libraryMembersRef.current, withIds, true);
       persistDirectAdminState({ libraryMembers: next }, 'Impor Anggota').then(ok => {
         if (ok) {
-          setLibraryMembers(next);
+          const filteredNext = filterRecentlyDeleted('libraryMembers', next);
+          setLibraryMembers(filteredNext);
           if (libraryMemberStatsRef.current?.isManualOverride !== true) {
-            const nextStats = computeDirectoryLibraryStats(next);
+            const nextStats = computeDirectoryLibraryStats(filteredNext);
             setLibraryMemberStats(nextStats);
             persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
           }
@@ -2037,11 +2280,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...report,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
-    const exists = monthlyReports.some(r => r.id === payload.id || (r.role === payload.role && r.month === payload.month && r.year === payload.year));
+    const exists = monthlyReportsRef.current.some(r => r.id === payload.id || (r.role === payload.role && r.month === payload.month && r.year === payload.year));
     persistRecordPermanent('monthlyReports', exists ? 'UPDATE' : 'CREATE', payload, 'Laporan Bulanan').then(res => {
-      if (!res.ok) return;
+      if (!res.ok || res.skippedDeleted) return;
       const saved = (res.savedRecord as MonthlyReport) || payload;
-      setMonthlyReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false));
+      setMonthlyReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false, 'monthlyReports'));
     });
   };
 
@@ -2050,11 +2293,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...report,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
-    const exists = annualReports.some(r => r.id === payload.id || (r.role === payload.role && r.year === payload.year));
+    const exists = annualReportsRef.current.some(r => r.id === payload.id || (r.role === payload.role && r.year === payload.year));
     persistRecordPermanent('annualReports', exists ? 'UPDATE' : 'CREATE', payload, 'Laporan Tahunan').then(res => {
-      if (!res.ok) return;
+      if (!res.ok || res.skippedDeleted) return;
       const saved = (res.savedRecord as AnnualReport) || payload;
-      setAnnualReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false));
+      setAnnualReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false, 'annualReports'));
     });
   };
 
@@ -2064,17 +2307,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `arch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
+    const hasAuth = Boolean(storageService.getStaffToken() || storageService.getAdminToken());
+    if (hasAuth) {
+      setArchives(prev => upsertIntoStateList(prev, newDoc, undefined, true, 'archives'));
+    }
     persistRecordPermanent('archives', 'CREATE', newDoc, 'Arsip Dokumen').then(res => {
-      if (res.ok) setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || newDoc, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('archives', newDoc.id)) {
+        setArchives(prev => prev.filter(a => a.id !== newDoc.id));
+        return;
+      }
+      if (res.ok) {
+        setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || newDoc, res.replacedId, true, 'archives'));
+      } else if (hasAuth) {
+        setArchives(prev => prev.filter(a => a.id !== newDoc.id));
+      }
     });
   };
 
   const updateArchive = (id: string, updated: Partial<ArchiveDocument>) => {
-    const target = archives.find(a => a.id === id);
+    if (isRecentlyDeleted('archives', id)) return;
+    const target = archivesRef.current.find(a => a.id === id);
     if (!target) return;
     const merged: ArchiveDocument = { ...target, ...updated };
+    setArchives(prev => upsertIntoStateList(prev, merged, undefined, true, 'archives'));
     persistRecordPermanent('archives', 'UPDATE', merged, 'Pembaruan Arsip').then(res => {
-      if (res.ok) setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || merged, res.replacedId, true));
+      if (res.skippedDeleted || isRecentlyDeleted('archives', id)) {
+        setArchives(prev => prev.filter(a => a.id !== id));
+        return;
+      }
+      if (res.ok) setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || merged, res.replacedId, true, 'archives'));
     });
   };
 
@@ -2141,7 +2402,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     persistRecordPermanent('archives', 'CREATE', newDoc, 'Arsip Laporan').then(res => {
-      if (res.ok) setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || newDoc, res.replacedId, true));
+      if (res.ok && !res.skippedDeleted && !isRecentlyDeleted('archives', newDoc.id)) {
+        setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || newDoc, res.replacedId, true, 'archives'));
+      }
     });
     return newDoc;
   };
@@ -2154,11 +2417,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...record,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
-    const exists = beritaAcaraHistory.some(r => r.id === payload.id);
+    const exists = beritaAcaraHistoryRef.current.some(r => r.id === payload.id);
     const res = await persistRecordPermanent('beritaAcaraHistory', exists ? 'UPDATE' : 'CREATE', payload, 'Berita Acara');
-    if (res.ok) {
+    if (res.ok && !res.skippedDeleted) {
       const saved = (res.savedRecord as SavedBeritaAcaraRecord) || payload;
-      setBeritaAcaraHistory(prev => upsertIntoStateList(prev, saved, res.replacedId, true));
+      setBeritaAcaraHistory(prev => upsertIntoStateList(prev, saved, res.replacedId, true, 'beritaAcaraHistory'));
       return {
         ok: true,
         message: res.message || `"${saved.templateTitle}" tersimpan permanen di Database untuk akun Anda.`
@@ -2197,21 +2460,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString(),
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
-    const exists = tuAdminRecords.some(r => r.id === payload.id);
+    const exists = tuAdminRecordsRef.current.some(r => r.id === payload.id);
     const res = await persistRecordPermanent(
       'tuAdminRecords',
       exists ? 'UPDATE' : 'CREATE',
       payload,
       'Administrasi TU'
     );
-    if (res.ok) {
+    if (res.ok && !res.skippedDeleted && !isRecentlyDeleted('tuAdminRecords', payload.id)) {
       const saved = (res.savedRecord as TuAdminRecord) || payload;
-      setTuAdminRecords(prev => upsertIntoStateList(prev, saved, res.replacedId, true));
+      setTuAdminRecords(prev => upsertIntoStateList(prev, saved, res.replacedId, true, 'tuAdminRecords'));
       return {
         ok: true,
         savedRecord: saved,
         message: res.message || 'Catatan administrasi TU berhasil disimpan permanen.'
       };
+    }
+    if (res.skippedDeleted) {
+      return { ok: true, savedRecord: payload, message: 'Data sudah dihapus.' };
     }
     return { ok: false, message: res.message || 'Gagal menyimpan catatan administrasi TU.' };
   };
@@ -2240,35 +2506,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      const res = await storageService.staffSelfSave({
-        actionType: 'SAVE_RECORDS_BATCH',
-        collection: 'tuAdminRecords',
-        records: withIds
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      return enqueueWrite(async () => {
+        const activeRecords = withIds.filter(item => !isRecentlyDeleted('tuAdminRecords', item.id));
+        if (activeRecords.length === 0) {
+          return { ok: true, savedRecords: [], message: 'Tidak ada data baru.' };
+        }
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
+          actionType: 'SAVE_RECORDS_BATCH',
+          collection: 'tuAdminRecords',
+          records: activeRecords
+        });
+        fetchSeqRef.current += 1;
+        setSyncStatus('synced');
+        if (res.ok && Array.isArray(res.data?.savedRecords)) {
+          const savedBatch = filterRecentlyDeleted('tuAdminRecords', res.data!.savedRecords! as TuAdminRecord[]);
+          setTuAdminRecords(prev => upsertBatchIntoStateList('tuAdminRecords', prev, savedBatch, true));
+          showActionFeedback(true, `${savedBatch.length} surat/agenda TU berhasil disimpan permanen ke Pembukuan Surat.`);
+          return {
+            ok: true,
+            savedRecords: savedBatch,
+            message: res.data?.message || `${savedBatch.length} catatan administrasi TU tersimpan permanen.`
+          };
+        }
+        const errMsg = formatApiErrorMessage(res.error, 'Gagal menyimpan daftar surat TU secara batch.');
+        showActionFeedback(false, errMsg);
+        return { ok: false, savedRecords: [], message: errMsg };
       });
-      setSyncStatus('synced');
-      if (res.ok && Array.isArray(res.data?.savedRecords)) {
-        const savedBatch = res.data!.savedRecords! as TuAdminRecord[];
-        setTuAdminRecords(prev => [...savedBatch, ...prev]);
-        showActionFeedback(true, `${savedBatch.length} surat/agenda TU berhasil disimpan permanen ke Pembukuan Surat.`);
-        return {
-          ok: true,
-          savedRecords: savedBatch,
-          message: res.data?.message || `${savedBatch.length} catatan administrasi TU tersimpan permanen.`
-        };
-      }
-      const errMsg = formatApiErrorMessage(res.error, 'Gagal menyimpan daftar surat TU secara batch.');
-      showActionFeedback(false, errMsg);
-      return { ok: false, savedRecords: [], message: errMsg };
     }
 
     if (storageService.getAdminToken()) {
-      const next = [...withIds, ...tuAdminRecords];
+      const next = upsertBatchIntoStateList('tuAdminRecords', tuAdminRecordsRef.current, withIds, true);
       const ok = await persistDirectAdminState({ tuAdminRecords: next }, 'Impor Agenda Surat TU');
       if (ok) {
-        setTuAdminRecords(next);
-        return { ok: true, savedRecords: withIds, message: `${withIds.length} surat/agenda TU tersimpan permanen.` };
+        const filteredNext = filterRecentlyDeleted('tuAdminRecords', next);
+        setTuAdminRecords(filteredNext);
+        return { ok: true, savedRecords: filterRecentlyDeleted('tuAdminRecords', withIds), message: `${withIds.length} surat/agenda TU tersimpan permanen.` };
       }
       return { ok: false, savedRecords: [], message: 'Gagal menyimpan daftar surat TU sebagai Admin.' };
     }
@@ -2571,7 +2846,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const trimmed = cat.name.trim();
     const baseSlug =
       trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `kategori_${Date.now()}`;
-    const exists = customCategories.some(c => c.slug === baseSlug);
+    const exists = customCategoriesRef.current.some(c => c.slug === baseSlug);
     const finalSlug = exists ? `${baseSlug}_${Math.random().toString(36).slice(2, 6)}` : baseSlug;
     const newCategory: CustomCategory = {
       id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2583,18 +2858,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString().split('T')[0],
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
+    const hasAuth = Boolean(storageService.getStaffToken() || storageService.getAdminToken());
+    if (hasAuth) {
+      setCustomCategories(prev => upsertIntoStateList(prev, newCategory, undefined, false, 'customCategories'));
+    }
     persistRecordPermanent('customCategories', 'CREATE', newCategory, 'Kategori Tugas').then(res => {
-      if (res.ok) setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || newCategory, res.replacedId, false));
+      if (res.skippedDeleted || isRecentlyDeleted('customCategories', newCategory.id)) {
+        setCustomCategories(prev => prev.filter(c => c.id !== newCategory.id));
+        return;
+      }
+      if (res.ok) {
+        setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || newCategory, res.replacedId, false, 'customCategories'));
+      } else if (hasAuth) {
+        setCustomCategories(prev => prev.filter(c => c.id !== newCategory.id));
+      }
     });
     return newCategory;
   };
 
   const updateCustomCategory = (id: string, updated: Partial<CustomCategory>) => {
-    const target = customCategories.find(c => c.id === id);
+    if (isRecentlyDeleted('customCategories', id)) return;
+    const target = customCategoriesRef.current.find(c => c.id === id);
     if (!target) return;
     const merged: CustomCategory = { ...target, ...updated };
+    setCustomCategories(prev => upsertIntoStateList(prev, merged, undefined, false, 'customCategories'));
     persistRecordPermanent('customCategories', 'UPDATE', merged, 'Pembaruan Kategori').then(res => {
-      if (res.ok) setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || merged, res.replacedId, false));
+      if (res.skippedDeleted || isRecentlyDeleted('customCategories', id)) {
+        setCustomCategories(prev => prev.filter(c => c.id !== id));
+        return;
+      }
+      if (res.ok) setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || merged, res.replacedId, false, 'customCategories'));
     });
   };
 
@@ -3623,6 +3916,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isInitialLoading,
         connectionError,
         retryConnection,
+        clearDeletedTombstones,
         siteSettings,
         databaseCapacitySummary,
         customDatabases,
