@@ -29,6 +29,7 @@ import {
   OFFICIAL_TUPOKSI_DEFINITIONS
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
+import { buildWordHtmlCharts, computeAnnualChartMetrics } from './annualChartSvg';
 import {
   computeLibraryMemberRecap,
   computeMonthlyBookAdditions,
@@ -806,6 +807,20 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
           <div class="section-header">
             ${isPerpus ? 'IV.' : 'III.'} REKAPITULASI &amp; PERSENTASE KINERJA OPERASIONAL PER BULAN (TUGAS POKOK &amp; TUGAS TAMBAHAN)
           </div>
+          ${buildWordHtmlCharts(
+            computeAnnualChartMetrics({
+              role,
+              year: targetYear,
+              tasks,
+              inventories,
+              monthlyReports,
+              libraryBooks,
+              libraryMembers,
+              libraryMemberStats,
+              tuAdminRecords,
+              performanceOverride: annualPerf
+            })
+          )}
           <table class="data-table">
             <thead>
               <tr>

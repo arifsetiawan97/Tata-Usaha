@@ -39,6 +39,11 @@ import {
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
 import {
+  buildAnnualMainChartSvg,
+  computeAnnualChartMetrics,
+  renderSvgStringToPngBytes
+} from './annualChartSvg';
+import {
   computeLibraryMemberRecap,
   computeMonthlyBookAdditions,
   computeMonthlyMemberAdditions
@@ -964,7 +969,8 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     TableRow,
     TableCell,
     ShadingType,
-    BorderStyle
+    BorderStyle,
+    ImageRun
   } = await loadDocx();
   const { tableBordersAll } = getDocxBorders(BorderStyle);
   const {
@@ -1570,6 +1576,39 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
         { italics: true, size: 22 }
       )
     );
+
+    const annualChartMetrics = computeAnnualChartMetrics({
+      role,
+      year: targetYear,
+      tasks,
+      inventories,
+      monthlyReports,
+      libraryBooks,
+      libraryMembers,
+      libraryMemberStats,
+      tuAdminRecords,
+      performanceOverride: annualPerf
+    });
+    const chartPngBytes = await renderSvgStringToPngBytes(
+      buildAnnualMainChartSvg(annualChartMetrics),
+      1680,
+      580
+    );
+    if (chartPngBytes) {
+      docChildren.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 80, after: 120 },
+          children: [
+            new ImageRun({
+              data: chartPngBytes,
+              transformation: { width: 520, height: 180 },
+              type: 'png'
+            })
+          ]
+        })
+      );
+    }
 
     // 7 cols: No(380) + Bulan(950) + Pokok(2357) + Tambahan(2150) + Kegiatan(700) + Tuntas(650) + Capaian(750) = 7937
     const annW = [380, 950, 2357, 2150, 700, 650, 750];

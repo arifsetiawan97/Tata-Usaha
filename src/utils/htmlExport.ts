@@ -9,6 +9,7 @@ import {
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from './taskClassification';
 import { calculateAnnualPerformanceSummary } from './annualPerformanceHelper';
+import { buildAnnualMainChartSvg, computeAnnualChartMetrics } from './annualChartSvg';
 import {
   computeLibraryMemberRecap,
   computeMonthlyBookAdditions,
@@ -182,6 +183,22 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
       libraryMembers
     }
   );
+  const annualChartSvg = isAnnual
+    ? buildAnnualMainChartSvg(
+        computeAnnualChartMetrics({
+          role,
+          year: annualData?.year || 2026,
+          tasks,
+          inventories,
+          monthlyReports,
+          libraryBooks,
+          libraryMembers,
+          libraryMemberStats,
+          tuAdminRecords,
+          performanceOverride: annualPerformance
+        })
+      )
+    : '';
 
   const printKpis = (isMonthly && monthlyData?.customKPIs && monthlyData.customKPIs.length > 0)
     ? monthlyData.customKPIs
@@ -1025,6 +1042,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
         </div>
         <div style="font-size: 7.5pt; color: #475569; margin-bottom: 4px;">
           Rekapitulasi volume realisasi tugas kedinasan per bulan menurut bagian Tugas Pokok dan Tugas Tambahan beserta persentase ketercapaian operasional:
+        </div>
+        <div style="margin: 6px 0 8px 0;">
+          ${annualChartSvg}
         </div>
         <table class="data-table" style="margin-top: 3px; font-size: 8pt;">
           <thead>

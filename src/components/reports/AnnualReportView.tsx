@@ -8,6 +8,8 @@ import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformance
 import { computeLibraryMemberRecap } from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
+import { AnnualPerformanceCharts } from './AnnualPerformanceCharts';
+import { computeAnnualChartMetrics } from '../../utils/annualChartSvg';
 import { 
   Award, 
   Printer, 
@@ -225,6 +227,32 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
       libraryMembers
     });
   }, [tasks, effectiveRole, selectedYear, monthlyReports, libraryBooks, libraryMembers]);
+
+  const annualChartMetrics = useMemo(() => {
+    return computeAnnualChartMetrics({
+      role: effectiveRole,
+      year: selectedYear,
+      tasks,
+      inventories,
+      monthlyReports,
+      libraryBooks,
+      libraryMembers,
+      libraryMemberStats,
+      tuAdminRecords,
+      performanceOverride: annualPerformance
+    });
+  }, [
+    effectiveRole,
+    selectedYear,
+    tasks,
+    inventories,
+    monthlyReports,
+    libraryBooks,
+    libraryMembers,
+    libraryMemberStats,
+    tuAdminRecords,
+    annualPerformance
+  ]);
 
   // Khusus Perpustakaan: Rekapitulasi Pemustaka (L/P Akurat) & Data Seluruh Koleksi Buku Terdata
   const isPerpus = effectiveRole === 'PERPUS';
@@ -1085,6 +1113,9 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Interactive Annual Performance Diagrams (All Services) */}
+      <AnnualPerformanceCharts metrics={annualChartMetrics} />
 
       {/* 12-Month Progression Table */}
       <div className="p-5 bg-white border border-slate-200 rounded-xl space-y-3">

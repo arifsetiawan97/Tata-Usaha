@@ -22,6 +22,8 @@ import {
   OFFICIAL_TUPOKSI_DEFINITIONS 
 } from '../../utils/taskClassification';
 import { calculateAnnualPerformanceSummary } from '../../utils/annualPerformanceHelper';
+import { computeAnnualChartMetrics } from '../../utils/annualChartSvg';
+import { AnnualPrintDiagrams } from './AnnualPerformanceCharts';
 import { computeLibraryMemberRecap, computeMonthlyMemberAdditions } from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
@@ -199,6 +201,33 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
       libraryMembers
     });
   }, [tasks, role, annualData?.year, monthlyReports, libraryBooks, libraryMembers]);
+
+  const annualChartMetrics = useMemo(() => {
+    const yr = annualData?.year || 2026;
+    return computeAnnualChartMetrics({
+      role,
+      year: yr,
+      tasks,
+      inventories,
+      monthlyReports,
+      libraryBooks,
+      libraryMembers,
+      libraryMemberStats,
+      tuAdminRecords,
+      performanceOverride: annualPerformance
+    });
+  }, [
+    role,
+    annualData?.year,
+    tasks,
+    inventories,
+    monthlyReports,
+    libraryBooks,
+    libraryMembers,
+    libraryMemberStats,
+    tuAdminRecords,
+    annualPerformance
+  ]);
 
   // Khusus Perpustakaan: Rekapitulasi Pemustaka (L/P Akurat)
   const isPerpus = role === 'PERPUS';
@@ -1412,6 +1441,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                           Rekapitulasi volume realisasi tugas kedinasan per bulan yang disesuaikan menurut bagian Tugas Pokok dan Tugas Tambahan beserta persentase capaian operasional:
                         </p>
 
+                        <AnnualPrintDiagrams metrics={annualChartMetrics} />
+
                         <div className="w-full overflow-hidden">
                           <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
                             <thead>
@@ -2291,6 +2322,8 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                         <p className="text-[9.5px] text-slate-500 mb-1 leading-tight">
                           Rekapitulasi volume realisasi tugas kedinasan per bulan yang disesuaikan menurut bagian Tugas Pokok dan Tugas Tambahan beserta persentase capaian operasional:
                         </p>
+
+                        <AnnualPrintDiagrams metrics={annualChartMetrics} />
 
                         <div className="w-full overflow-hidden">
                           <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
