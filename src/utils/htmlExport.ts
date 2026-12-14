@@ -327,7 +327,13 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
        ============================================================ */
     @page {
       size: A4 portrait;
-      margin: 12mm 15mm 15mm 15mm;
+      margin: 0 !important;
+      @top-left { content: none !important; }
+      @top-center { content: none !important; }
+      @top-right { content: none !important; }
+      @bottom-left { content: none !important; }
+      @bottom-center { content: none !important; }
+      @bottom-right { content: none !important; }
     }
 
     *, *::before, *::after {
@@ -792,6 +798,7 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
     @media print {
       body {
         background: #ffffff !important;
+        margin: 0 !important;
         padding: 0 !important;
       }
       .screen-toolbar, .no-print {
@@ -801,7 +808,8 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
         box-shadow: none !important;
         border: none !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 12mm 15mm 15mm 15mm !important;
+        box-sizing: border-box !important;
         width: 100% !important;
         max-width: 100% !important;
         min-height: 0 !important;
@@ -1467,6 +1475,18 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
     </div>
   </div>
 
+  <script>
+    (function() {
+      var origTitle = document.title;
+      window.addEventListener('beforeprint', function() {
+        origTitle = document.title;
+        document.title = '\u200B';
+      });
+      window.addEventListener('afterprint', function() {
+        document.title = origTitle;
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }
@@ -1504,7 +1524,16 @@ export function generateInventoryKirHtml(params: {
   <meta charset="UTF-8">
   <title>Buku Induk Inventaris (KIR) - ${roleTitle} - ${schoolConfig.namaSekolah}</title>
   <style>
-    @page { size: A4 portrait; margin: 15mm; }
+    @page {
+      size: A4 portrait;
+      margin: 0 !important;
+      @top-left { content: none !important; }
+      @top-center { content: none !important; }
+      @top-right { content: none !important; }
+      @bottom-left { content: none !important; }
+      @bottom-center { content: none !important; }
+      @bottom-right { content: none !important; }
+    }
     * { box-sizing: border-box; }
     body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; color: #000; background: #f1f5f9; padding: 20px; }
     .sheet { max-width: 820px; margin: 0 auto; background: #fff; padding: 36px 42px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
@@ -1520,7 +1549,7 @@ export function generateInventoryKirHtml(params: {
     table.sign { width: 100%; border-collapse: collapse; margin-top: 24px; break-inside: avoid; }
     table.sign td { width: 50%; text-align: center; vertical-align: top; padding: 0 12px; font-size: 10.5pt; }
     @media print {
-      body { background: #fff; padding: 0; }
+      body { background: #fff; margin: 0 !important; padding: 15mm !important; box-sizing: border-box !important; }
       .no-print { display: none !important; }
       .sheet { box-shadow: none; padding: 0; max-width: 100%; }
     }
@@ -1598,6 +1627,18 @@ export function generateInventoryKirHtml(params: {
       </tr>
     </table>
   </div>
+  <script>
+    (function() {
+      var origTitle = document.title;
+      window.addEventListener('beforeprint', function() {
+        origTitle = document.title;
+        document.title = '\u200B';
+      });
+      window.addEventListener('afterprint', function() {
+        document.title = origTitle;
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

@@ -189,13 +189,12 @@ export function isAllowedCorsOrigin(origin, req) {
 
     const hostname = parsed.hostname.toLowerCase();
     if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
-    if (hostname.endsWith('.run.app') || hostname.endsWith('.vercel.app')) return true;
 
     const extraAllowed = (process.env.ALLOWED_ORIGINS || '')
       .split(',')
       .map(s => s.trim().toLowerCase())
       .filter(Boolean);
-    if (extraAllowed.includes(origin.toLowerCase()) || extraAllowed.includes(hostname)) {
+    if (extraAllowed.includes(parsed.origin.toLowerCase()) || extraAllowed.includes(hostname)) {
       return true;
     }
 
@@ -215,6 +214,18 @@ export function isAllowedCorsOrigin(origin, req) {
   return false;
 }
 
+export function isTrustedMutationOrigin(req) {
+  const method = String(req?.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+  const origin = req?.headers?.origin;
+  if (!origin) {
+    return true;
+  }
+  return isAllowedCorsOrigin(origin, req);
+}
+
 export function applySecurityHeaders(req, res) {
   if (!res || typeof res.setHeader !== 'function') return;
   const origin = req?.headers?.origin;
@@ -228,6 +239,8 @@ export function applySecurityHeaders(req, res) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
 }
 
 // In-memory rate limiter for Admin & Staff login attempts
@@ -264,7 +277,7 @@ export function resetLoginRateLimit(key) {
 
 export function sanitizeAccessUserForClient(user, options = {}) {
   if (!user || typeof user !== 'object') return null;
-  const { isAdmin = false, includeTempResetCode = false } = options;
+  const { isAdmin = false, includeTempResetCode = false, includeSchoolIdentity = true } = options;
   const cleanHistory = Array.isArray(user.passwordChangeHistory)
     ? user.passwordChangeHistory.map(entry => ({
         changedAt: entry.changedAt,
@@ -278,7 +291,7 @@ export function sanitizeAccessUserForClient(user, options = {}) {
     namaLengkap: user.namaLengkap,
     username: user.username,
     role: user.role,
-    ...(user.schoolIdentity && typeof user.schoolIdentity === 'object'
+    ...(includeSchoolIdentity && user.schoolIdentity && typeof user.schoolIdentity === 'object'
       ? { schoolIdentity: user.schoolIdentity }
       : {}),
     status: user.status,

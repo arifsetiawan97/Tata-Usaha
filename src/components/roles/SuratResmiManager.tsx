@@ -1135,7 +1135,18 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         @media print {
           @page {
             size: ${activePaperSize === 'F4' ? '215mm 330mm' : 'A4 portrait'};
-            margin: 11mm 15mm;
+            margin: 0 !important;
+            @top-left { content: none !important; }
+            @top-center { content: none !important; }
+            @top-right { content: none !important; }
+            @bottom-left { content: none !important; }
+            @bottom-center { content: none !important; }
+            @bottom-right { content: none !important; }
+          }
+          body:has(#surat-resmi-a4-print-root) {
+            margin: 0 !important;
+            padding: 11mm 15mm !important;
+            box-sizing: border-box !important;
           }
           #surat-resmi-a4-print-root {
             width: 100% !important;

@@ -1147,7 +1147,13 @@ export function generateBeritaAcaraHtml(
   <style>
     @page {
       size: A4 portrait;
-      margin: 2cm 2cm 2cm 2.5cm;
+      margin: 0 !important;
+      @top-left { content: none !important; }
+      @top-center { content: none !important; }
+      @top-right { content: none !important; }
+      @bottom-left { content: none !important; }
+      @bottom-center { content: none !important; }
+      @bottom-right { content: none !important; }
     }
     body {
       margin: 0;
@@ -1164,7 +1170,7 @@ export function generateBeritaAcaraHtml(
       box-shadow: 0 8px 30px rgba(15, 23, 42, 0.12);
     }
     @media print {
-      body { background: #ffffff; padding: 0; }
+      body { background: #ffffff; margin: 0 !important; padding: 2cm 2cm 2cm 2.5cm !important; box-sizing: border-box !important; }
       .sheet { max-width: 100%; box-shadow: none; padding: 0; }
       .no-print { display: none !important; }
     }
@@ -1179,6 +1185,18 @@ export function generateBeritaAcaraHtml(
   <div class="sheet">
     ${inner}
   </div>
+  <script>
+    (function() {
+      var origTitle = document.title;
+      window.addEventListener('beforeprint', function() {
+        origTitle = document.title;
+        document.title = '\u200B';
+      });
+      window.addEventListener('afterprint', function() {
+        document.title = origTitle;
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

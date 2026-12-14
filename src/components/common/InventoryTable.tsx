@@ -1156,7 +1156,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                   height: auto !important;
                   overflow: visible !important;
                   background: #ffffff !important;
-                  padding: 0 !important;
+                  padding: var(--siops-print-margin, 10mm 12mm) !important;
+                  box-sizing: border-box !important;
                   margin: 0 !important;
                 }
                 .no-print { display: none !important; }

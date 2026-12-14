@@ -2712,12 +2712,33 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
       {/* MODAL: PILIHAN CETAK DOKUMEN BUKU PERPUSTAKAAN (BERITA ACARA, TAHUN BELI, TANGGAL MASUK, KATALOG LENGKAP) */}
       {isReportModalOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+          className="lib-book-print-modal-root fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 print:static print:bg-white print:p-0"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsReportModalOpen(false);
           }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] flex flex-col overflow-hidden relative animate-scaleIn">
+          <style dangerouslySetInnerHTML={{
+            __html: `
+              @media print {
+                body:has(.lib-book-print-modal-root) * { visibility: hidden !important; }
+                .lib-book-print-modal-root, .lib-book-print-modal-root * { visibility: visible !important; }
+                .lib-book-print-modal-root {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  height: auto !important;
+                  overflow: visible !important;
+                  background: #ffffff !important;
+                  padding: var(--siops-print-margin, 10mm 12mm) !important;
+                  box-sizing: border-box !important;
+                  margin: 0 !important;
+                }
+                .no-print { display: none !important; }
+              }
+            `
+          }} />
+          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] flex flex-col overflow-hidden relative animate-scaleIn print:max-h-none print:overflow-visible print:shadow-none print:rounded-none print:max-w-full">
             {/* Floating Top-Right Close Button (Always visible on any scroll) */}
             <button
               type="button"

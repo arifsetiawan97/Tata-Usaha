@@ -119,6 +119,25 @@ export type CrudCollection =
   | 'beritaAcaraHistory'
   | 'tuAdminRecords';
 
+function isSafeTrustedHubUrl(candidate: string, currentOrigin: string, envBase: string): boolean {
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const cleanOrigin = parsed.origin.toLowerCase();
+    if (currentOrigin && cleanOrigin === currentOrigin.toLowerCase()) return true;
+    if (envBase) {
+      try {
+        if (cleanOrigin === new URL(envBase).origin.toLowerCase()) return true;
+      } catch {
+        // ignore invalid envBase
+      }
+    }
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 function resolveApiBaseUrl(): string {
   const envBase = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
   if (typeof window === 'undefined') return envBase;
@@ -127,8 +146,10 @@ function resolveApiBaseUrl(): string {
     const hubParam = params.get('hub');
     if (hubParam && /^https?:\/\//i.test(hubParam)) {
       const cleanHub = hubParam.trim().replace(/\/+$/, '');
-      localStorage.setItem('siops_central_api_base', cleanHub);
-      return cleanHub;
+      if (isSafeTrustedHubUrl(cleanHub, window.location.origin, envBase)) {
+        localStorage.setItem('siops_central_api_base', cleanHub);
+        return cleanHub;
+      }
     }
     const savedHub = localStorage.getItem('siops_central_api_base');
     if (savedHub && /^https?:\/\//i.test(savedHub)) {
@@ -610,12 +631,22 @@ class StorageService {
   }
 
   async authChangePassword(newPassword: string) {
-    return this.requestJson('/api/auth/change-password', {
+    const res = await this.requestJson<{
+      ok: boolean;
+      token?: string;
+      expiresAt?: string;
+      user?: RegisteredAccessUser;
+      message?: string;
+    }>('/api/auth/change-password', {
       method: 'POST',
       tokenType: 'staff',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ newPassword })
     });
+    if (res.ok && res.data?.token) {
+      this.setStaffToken(res.data.token);
+    }
+    return res;
   }
 
   // =========================================================================
@@ -844,12 +875,21 @@ class StorageService {
   }
 
   async adminAuthChangePassword(newPassword: string) {
-    return this.requestJson('/api/admin/auth/change-password', {
+    const res = await this.requestJson<{
+      ok: boolean;
+      token?: string;
+      expiresAt?: string;
+      message?: string;
+    }>('/api/admin/auth/change-password', {
       method: 'POST',
       tokenType: 'admin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ newPassword })
     });
+    if (res.ok && res.data?.token) {
+      this.setAdminToken(res.data.token);
+    }
+    return res;
   }
 
   async adminGetDashboard() {
@@ -867,6 +907,61 @@ class StorageService {
       '/api/admin/dashboard',
       { method: 'GET', tokenType: 'admin' }
     );
+  }
+
+  async adminGetSecurityStatus() {
+    return this.requestJson<{
+      ok: boolean;
+      security: {
+        checkedAt: string;
+        overallScore: number;
+        overallGrade: 'KUAT' | 'CUKUP' | 'PERLU PERBAIKAN' | 'KRITIS';
+        checks: Array<{
+          id: string;
+          category: string;
+          title: string;
+          status: 'PASS' | 'WARN' | 'FAIL';
+          detail: string;
+          recommendation: string;
+        }>;
+        metrics: {
+          totalUsersCount: number;
+          approvedUsersCount: number;
+          pendingUsersCount: number;
+          resetRequestedUsersCount: number;
+          mustChangePassUsersCount: number;
+          failedLogins24h: number;
+          deniedActionsTotal: number;
+          failedTotal: number;
+          blockedNonAdminDeletes: number;
+          unauthorizedAdminAttempts: number;
+          auditLogCount: number;
+          backupCount: number;
+          lastBackupAt: string;
+          hasDefaultAdminCredentials: boolean;
+          envAdminPasscodeActive: boolean;
+          sessionSecretEnvConfigured: boolean;
+          recoveryEmailMasked: string;
+          emailDeliveryConfigured: boolean;
+          requireAdminApproval: boolean;
+          enforceUniquePassword: boolean;
+          enforceSingleServicePerUser: boolean;
+          storageMode: ServerStorageMode;
+          cloudPersistent: boolean;
+          fallbackActive: boolean;
+        };
+        recentSecurityEvents: Array<{
+          id: string;
+          timestamp: string;
+          actor: string;
+          actorRole: string;
+          action: string;
+          targetDatabase: string;
+          status: string;
+          detail: string;
+        }>;
+      };
+    }>('/api/admin/security-status', { method: 'GET', tokenType: 'admin' });
   }
 
   async adminUpdateSiteSettings(payload: {

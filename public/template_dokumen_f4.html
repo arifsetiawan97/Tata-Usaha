@@ -14,10 +14,13 @@
        ========================================================================= */
     @page {
       size: 215mm 330mm; /* Kertas Folio / F4 Resmi */
-      margin-top: 1.5cm;
-      margin-bottom: 1.5cm;
-      margin-left: 2.0cm;
-      margin-right: 1.5cm;
+      margin: 0 !important;
+      @top-left { content: none !important; }
+      @top-center { content: none !important; }
+      @top-right { content: none !important; }
+      @bottom-left { content: none !important; }
+      @bottom-center { content: none !important; }
+      @bottom-right { content: none !important; }
     }
 
     /* Pengaturan Reset & Typography Cetak */
@@ -405,7 +408,8 @@
         width: 100% !important;
         min-height: auto !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 1.5cm 1.5cm 1.5cm 2.0cm !important;
+        box-sizing: border-box !important;
         box-shadow: none !important;
         background: transparent !important;
       }
@@ -706,6 +710,17 @@
         document.getElementById("printableDocument").style.minHeight = "330mm";
       }
     }
+    // 3. Sembunyikan nama dokumen browser saat mencetak
+    (function() {
+      var origTitle = document.title;
+      window.addEventListener("beforeprint", function() {
+        origTitle = document.title;
+        document.title = "\u200B";
+      });
+      window.addEventListener("afterprint", function() {
+        document.title = origTitle;
+      });
+    })();
   </script>
 </body>
 </html>

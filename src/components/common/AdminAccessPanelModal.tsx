@@ -14,6 +14,7 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   User,
   UserCog,
@@ -26,6 +27,7 @@ import { AdminDataGovernanceTab } from '../admin/AdminDataGovernanceTab';
 import { AdminLetterFormatsTab } from '../admin/AdminLetterFormatsTab';
 import { AdminMigrationTab } from '../admin/AdminMigrationTab';
 import { AdminProfileSettingsTab } from '../admin/AdminProfileSettingsTab';
+import { AdminSecurityTab } from '../admin/AdminSecurityTab';
 import { AdminTrashBackupTab } from '../admin/AdminTrashBackupTab';
 import { AdminUsersAuditTab } from '../admin/AdminUsersAuditTab';
 import { AdminRecoveryPanel } from './AdminRecoveryPanel';
@@ -43,6 +45,7 @@ type ConsoleTab =
   | 'trash_backup'
   | 'migration'
   | 'users_audit'
+  | 'security'
   | 'profile';
 
 export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ isOpen, onClose }) => {
@@ -427,6 +430,14 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                     icon: Users
                   },
                   {
+                    id: 'security',
+                    label:
+                      adminProfile?.isDefaultCredentials && !adminAuthStatus.envOverrideActive
+                        ? 'Keamanan Data (!)'
+                        : 'Keamanan Data',
+                    icon: ShieldAlert
+                  },
+                  {
                     id: 'profile',
                     label: 'Profil Admin',
                     icon: UserCog
@@ -563,6 +574,13 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                 <AdminUsersAuditTab
                   onNotice={handleNotice}
                   onRefreshDashboard={refreshAdminDashboard}
+                />
+              )}
+              {activeTab === 'security' && (
+                <AdminSecurityTab
+                  onNotice={handleNotice}
+                  onRefreshDashboard={refreshAdminDashboard}
+                  onNavigateTab={setActiveTab}
                 />
               )}
               {activeTab === 'profile' && (

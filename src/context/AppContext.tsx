@@ -3481,14 +3481,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const lineHeightCss = printSettings.density === 'padat' ? '1.22' : '1.32';
 
     styleEl.textContent = `
+      :root {
+        --siops-print-margin: ${pageMarginCss};
+      }
       @media print {
         @page {
           size: ${pageSizeCss};
-          margin: ${pageMarginCss};
+          margin: 0 !important;
+          @top-left { content: none !important; }
+          @top-center { content: none !important; }
+          @top-right { content: none !important; }
+          @bottom-left { content: none !important; }
+          @bottom-center { content: none !important; }
+          @bottom-right { content: none !important; }
         }
-        html, body {
+        html {
+          margin: 0 !important;
+          padding: 0 !important;
+        }
+        body {
+          margin: 0 !important;
+          padding: ${pageMarginCss} !important;
+          box-sizing: border-box !important;
           font-size: ${basePt}pt !important;
           line-height: ${lineHeightCss} !important;
+        }
+        body:has(.print-sheet-segmented) {
+          padding: 0 !important;
+        }
+        .print-sheet-segmented {
+          padding: ${pageMarginCss} !important;
+          box-sizing: border-box !important;
         }
         .print-page td, .print-page th {
           padding: ${tableCellPad} !important;
@@ -3496,6 +3519,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     `;
   }, [printSettings]);
+
+  // Suppress app title on direct browser print across all operational services
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let savedTitle: string | null = null;
+    const handleBeforePrint = () => {
+      if (savedTitle === null) {
+        savedTitle = document.title;
+        document.title = '\u200B';
+      }
+    };
+    const handleAfterPrint = () => {
+      if (savedTitle !== null) {
+        document.title = savedTitle;
+        savedTitle = null;
+      }
+    };
+    window.addEventListener('beforeprint', handleBeforePrint);
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', handleBeforePrint);
+      window.removeEventListener('afterprint', handleAfterPrint);
+      handleAfterPrint();
+    };
+  }, []);
 
   const requestPasswordReset = async (payload: { username: string; note?: string }): Promise<AuthActionResult> => {
     const res = await storageService.authRequestReset(payload);

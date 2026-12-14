@@ -670,7 +670,7 @@ export const RoleSelectView: React.FC = () => {
 
         {/* Password Reset Notification (RESET_ISSUED by Admin) */}
         {primaryTrackedAccount.resetRequestStatus === 'RESET_ISSUED' &&
-          (primaryTrackedAccount.tempResetCode || primaryTrackedAccount.password) && (
+          (primaryTrackedAccount.tempResetCode || primaryTrackedAccount.password ? (
             <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-3">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
@@ -730,7 +730,32 @@ export const RoleSelectView: React.FC = () => {
                 </button>
               </div>
             </div>
-          )}
+          ) : (
+            <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1">
+                  <p className="text-xs sm:text-sm font-bold text-emerald-200">
+                    Reset Sandi Telah Disetujui &amp; Diterbitkan Admin!
+                  </p>
+                  <p className="text-xs text-emerald-100/90 leading-relaxed">
+                    Demi keamanan akun, sandi sementara hanya dapat diterima langsung dari Administrator Sekolah (tidak ditampilkan di halaman publik). Silakan hubungi Admin untuk mendapatkan kode reset Anda, lalu masuk melalui kartu layanan{' '}
+                    <strong>{ROLE_LABELS_MAP[primaryTrackedAccount.role]}</strong>.
+                  </p>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => openLoginModal(primaryTrackedAccount.role)}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Masuk Layanan {ROLE_LABELS_MAP[primaryTrackedAccount.role]} →</span>
+                </button>
+              </div>
+            </div>
+          ))}
 
         {/* Reset Requested Pending */}
         {primaryTrackedAccount.resetRequestStatus === 'REQUESTED' && (
@@ -738,7 +763,7 @@ export const RoleSelectView: React.FC = () => {
             <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <span>
               <strong>Menunggu Reset Sandi dari Admin:</strong> Permintaan reset sandi untuk akun{' '}
-              <span className="font-mono">@{primaryTrackedAccount.username}</span> telah terkirim. Notifikasi sandi reset sementara akan muncul otomatis di kotak ini segera setelah diterbitkan Admin.
+              <span className="font-mono">@{primaryTrackedAccount.username}</span> telah terkirim. Setelah disetujui, status akan diperbarui dan Anda dapat meminta kode sementara dari Admin.
             </span>
           </div>
         )}

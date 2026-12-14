@@ -36,12 +36,24 @@ import {
   handleSuggestCategories
 } from './src/server/geminiHandlers.mjs';
 
+import { isTrustedMutationOrigin } from './src/server/authSecurity.mjs';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
 const httpServer = http.createServer(app);
 const PORT = parseInt(process.env.PORT || '3000', 10);
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 
 app.use(express.json({ limit: '20mb' }));
 app.use(express.urlencoded({ extended: true, limit: '20mb' }));
@@ -50,6 +62,12 @@ app.use('/api', (req, res, next) => {
   applyCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+  if (!isTrustedMutationOrigin(req)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Permintaan lintas origin tidak diizinkan untuk operasi perubahan data.'
+    });
   }
   next();
 });

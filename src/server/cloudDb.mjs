@@ -231,6 +231,7 @@ function normalizeRegisteredUser(raw, securityPepper) {
     resetRequestNote: typeof raw.resetRequestNote === 'string' ? raw.resetRequestNote : undefined,
     resetIssuedAt: typeof raw.resetIssuedAt === 'string' ? raw.resetIssuedAt : undefined,
     mustChangePassword: typeof raw.mustChangePassword === 'boolean' ? raw.mustChangePassword : false,
+    tokenVersion: Number.isFinite(Number(raw.tokenVersion)) ? Math.max(0, Math.floor(Number(raw.tokenVersion))) : 0,
     passwordUpdatedAt: typeof raw.passwordUpdatedAt === 'string' ? raw.passwordUpdatedAt : undefined,
     passwordChangeHistory: mergePasswordHistory(raw.passwordChangeHistory, [])
   };
@@ -535,6 +536,7 @@ export function createDefaultAdminAccount() {
     status: 'ACTIVE',
     passwordHash: seededHash,
     isDefaultCredentials: true,
+    tokenVersion: 0,
     createdAt: now,
     updatedAt: now
   };

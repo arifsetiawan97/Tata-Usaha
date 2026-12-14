@@ -1,4 +1,5 @@
 import { applyCorsHeaders } from '../../src/server/cloudDb.mjs';
+import { isTrustedMutationOrigin } from '../../src/server/authSecurity.mjs';
 import { handleAdminRoute } from '../../src/server/adminApiHandlers.mjs';
 
 function extractSegments(req: any): string[] {
@@ -26,6 +27,12 @@ export default async function handler(req: any, res: any) {
   applyCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+  if (!isTrustedMutationOrigin(req)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Permintaan lintas origin tidak diizinkan untuk operasi perubahan data.'
+    });
   }
 
   const segments = extractSegments(req);

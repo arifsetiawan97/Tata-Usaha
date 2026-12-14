@@ -138,11 +138,20 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Dokumen Hasil Asisten AI SI-OPS - ${schoolConfig.namaSekolah}</title>
+          <title>&#8203;</title>
           <style>
-            body { font-family: "Times New Roman", Times, serif; font-size: 12pt; line-height: 1.5; padding: 2cm; color: #000; }
+            body { font-family: "Times New Roman", Times, serif; font-size: 12pt; line-height: 1.5; margin: 0; padding: 2cm; box-sizing: border-box; color: #000; }
             pre { white-space: pre-wrap; font-family: inherit; font-size: inherit; }
-            @page { size: A4; margin: 2cm; }
+            @page {
+              size: A4;
+              margin: 0 !important;
+              @top-left { content: none !important; }
+              @top-center { content: none !important; }
+              @top-right { content: none !important; }
+              @bottom-left { content: none !important; }
+              @bottom-center { content: none !important; }
+              @bottom-right { content: none !important; }
+            }
           </style>
         </head>
         <body>

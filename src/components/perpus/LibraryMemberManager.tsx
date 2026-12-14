@@ -643,10 +643,13 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
   <style>
     @page {
       size: ${paperSizeCss};
-      margin-top: 1.5cm;
-      margin-bottom: 1.5cm;
-      margin-left: 2.0cm;
-      margin-right: 1.5cm;
+      margin: 0 !important;
+      @top-left { content: none !important; }
+      @top-center { content: none !important; }
+      @top-right { content: none !important; }
+      @bottom-left { content: none !important; }
+      @bottom-center { content: none !important; }
+      @bottom-right { content: none !important; }
     }
     *, *::before, *::after {
       box-sizing: border-box;
@@ -790,12 +793,13 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
     }
     .btn-blue { background: #2563eb; color: #fff; }
     @media print {
-      body { background: #fff !important; }
+      body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
       .no-print { display: none !important; }
       .page-container {
         width: 100% !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 1.5cm 1.5cm 1.5cm 2.0cm !important;
+        box-sizing: border-box !important;
         box-shadow: none !important;
       }
     }
@@ -2097,8 +2101,27 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
 
       {/* MODAL 5: KARTU ANGGOTA PREVIEW & PRINT */}
       {activeCardMember && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
+        <div className="lib-card-print-modal-root fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+          <style dangerouslySetInnerHTML={{
+            __html: `
+              @media print {
+                body:has(.lib-card-print-modal-root) * { visibility: hidden !important; }
+                .lib-card-print-modal-root, .lib-card-print-modal-root * { visibility: visible !important; }
+                .lib-card-print-modal-root {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  height: auto !important;
+                  background: #ffffff !important;
+                  padding: var(--siops-print-margin, 10mm 12mm) !important;
+                  box-sizing: border-box !important;
+                  margin: 0 !important;
+                }
+              }
+            `
+          }} />
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col print:shadow-none print:rounded-none">
             <div className="p-4 bg-slate-800 text-white flex items-center justify-between no-print">
               <div className="flex items-center gap-2">
                 <IdCard className="w-4 h-4 text-emerald-400" />
@@ -2179,7 +2202,7 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
       {/* MODAL 6: CETAK REKAPITULASI RESMI ANGGOTA PERPUSTAKAAN (STANDAR DINAS PENDIDIKAN - F4 / A4) */}
       {isPrintModalOpen && (
         <div 
-          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-1 sm:p-4 overflow-y-auto"
+          className="lib-member-print-modal-root fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-1 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0 print:overflow-visible"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsPrintModalOpen(false);
           }}
@@ -2190,22 +2213,46 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
               @media print {
                 @page {
                   size: ${printPaperSize === 'F4' ? '215mm 330mm' : '210mm 297mm'} !important;
-                  margin-top: 1.5cm !important;
-                  margin-bottom: 1.5cm !important;
-                  margin-left: 2.0cm !important;
-                  margin-right: 1.5cm !important;
+                  margin: 0 !important;
+                  @top-left { content: none !important; }
+                  @top-center { content: none !important; }
+                  @top-right { content: none !important; }
+                  @bottom-left { content: none !important; }
+                  @bottom-center { content: none !important; }
+                  @bottom-right { content: none !important; }
+                }
+                body:has(.lib-member-print-modal-root) * {
+                  visibility: hidden !important;
+                }
+                .lib-member-print-modal-root,
+                .lib-member-print-modal-root * {
+                  visibility: visible !important;
+                }
+                .lib-member-print-modal-root {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  height: auto !important;
+                  overflow: visible !important;
+                  background: #ffffff !important;
+                  padding: 0 !important;
+                  margin: 0 !important;
                 }
                 body {
                   background: #ffffff !important;
                   color: #000000 !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
                 }
                 .no-print {
                   display: none !important;
                 }
                 .printable-member-document {
                   width: 100% !important;
-                  padding: 0 !important;
+                  padding: 1.5cm 1.5cm 1.5cm 2.0cm !important;
                   margin: 0 !important;
+                  box-sizing: border-box !important;
                   box-shadow: none !important;
                 }
                 .avoid-break {
@@ -2220,7 +2267,7 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
             `
           }} />
 
-          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] overflow-hidden flex flex-col animate-scaleIn relative">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[94vh] overflow-hidden flex flex-col animate-scaleIn relative print:max-h-none print:overflow-visible print:shadow-none print:rounded-none print:max-w-full">
             {/* Modal Controls Top Bar (No-Print) */}
             <div className="shrink-0 p-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 no-print border-b border-slate-800">
               <div className="flex items-center gap-2">

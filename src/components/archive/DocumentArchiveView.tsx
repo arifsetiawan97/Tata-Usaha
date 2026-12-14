@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
 import { ArchiveDocument, RoleType } from '../../types';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
+import { KopSurat } from '../common/KopSurat';
 import { 
   Archive, 
   Search, 
@@ -615,91 +616,185 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
 
       {/* BERITA ACARA PEMERIKSAAN (BAP) MODAL */}
       {isBapModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="w-5 h-5 text-indigo-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Formulir Berita Acara Pemeriksaan (BAP)
-                </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setIsBapModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Dokumen resmi pernyataan bahwa seluruh arsip dokumen operasional (Tata Usaha, Penjaga, Layanan Kebersihan) pada <strong>{schoolConfig.namaSekolah}</strong> telah ditinjau dan dinyatakan lengkap.
-            </p>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Nama Pejabat Pemeriksa / Auditor:</label>
-                <input
-                  type="text"
-                  value={inspectorName}
-                  onChange={(e) => setInspectorName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">NIP / NIPPK Pemeriksa:</label>
-                <input
-                  type="text"
-                  value={inspectorNip}
-                  onChange={(e) => setInspectorNip(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Jabatan / Instansi Pemeriksa:</label>
-                <input
-                  type="text"
-                  value={inspectorInstitution}
-                  onChange={(e) => setInspectorInstitution(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
-                />
-              </div>
-
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Hasil Verifikasi Dokumen: LENGKAP & MEMENUHI SYARAT</span>
+        <>
+          <div className="no-print fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+            <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div className="flex items-center gap-2">
+                  <ClipboardList className="w-5 h-5 text-indigo-600" />
+                  <h3 className="text-base font-bold text-slate-900">
+                    Formulir Berita Acara Pemeriksaan (BAP)
+                  </h3>
                 </div>
-                <div className="text-[11px] text-emerald-700">
-                  Total {archives.length} berkas kedinasan siap diajukan ke Sistem Informasi Kinerja & Audit Disdik.
+                <button 
+                  type="button"
+                  onClick={() => setIsBapModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold text-lg"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Dokumen resmi pernyataan bahwa seluruh arsip dokumen operasional (Tata Usaha, Penjaga, Layanan Kebersihan, Perpustakaan, dan Laboratorium IPA) pada <strong>{schoolConfig.namaSekolah}</strong> telah ditinjau dan dinyatakan lengkap.
+              </p>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Nama Pejabat Pemeriksa / Auditor:</label>
+                  <input
+                    type="text"
+                    value={inspectorName}
+                    onChange={(e) => setInspectorName(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">NIP / NIPPK Pemeriksa:</label>
+                  <input
+                    type="text"
+                    value={inspectorNip}
+                    onChange={(e) => setInspectorNip(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Jabatan / Instansi Pemeriksa:</label>
+                  <input
+                    type="text"
+                    value={inspectorInstitution}
+                    onChange={(e) => setInspectorInstitution(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
+                  />
+                </div>
+
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Hasil Verifikasi Dokumen: LENGKAP & MEMENUHI SYARAT</span>
+                  </div>
+                  <div className="text-[11px] text-emerald-700">
+                    Total {filteredArchives.length} berkas kedinasan siap diajukan ke Sistem Informasi Kinerja & Audit Disdik.
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsBapModalOpen(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  window.print();
-                  setIsBapModalOpen(false);
-                }}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-sm"
-              >
-                Cetak Lembar BAP Resmi
-              </button>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsBapModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.print();
+                    setIsBapModalOpen(false);
+                  }}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-sm"
+                >
+                  Cetak Lembar BAP Resmi
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+
+          {/* PRINT-ONLY ISOLATED OFFICIAL BAP SHEET */}
+          <div className="archive-bap-print-root hidden print:block bg-white text-black font-serif text-[11pt] leading-relaxed">
+            <style>{`
+              @media print {
+                body:has(.archive-bap-print-root) {
+                  padding: 0 !important;
+                }
+                body:has(.archive-bap-print-root) * {
+                  visibility: hidden !important;
+                }
+                .archive-bap-print-root,
+                .archive-bap-print-root * {
+                  visibility: visible !important;
+                }
+                .archive-bap-print-root {
+                  position: absolute !important;
+                  left: 0 !important;
+                  top: 0 !important;
+                  width: 100% !important;
+                  margin: 0 !important;
+                  padding: var(--siops-print-margin, 12mm 15mm) !important;
+                  box-sizing: border-box !important;
+                  background: #fff !important;
+                }
+              }
+            `}</style>
+            <KopSurat config={schoolConfig} isPrintVersion={true} className="mb-4" />
+            <div className="text-center my-4">
+              <h2 className="text-[13pt] font-bold uppercase underline">BERITA ACARA PEMERIKSAAN ARSIP KEDINASAN</h2>
+              <p className="text-[10.5pt] mt-0.5">
+                Nomor: 421.3 / BAP-ARSIP / {new Date().getFullYear()}
+              </p>
+            </div>
+            <p className="text-justify mb-3">
+              Pada hari ini, tanggal <strong>{new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</strong>, bertempat di <strong>{schoolConfig.namaSekolah}</strong>, telah dilaksanakan pemeriksaan kelengkapan arsip dokumen kinerja dan administrasi layanan operasional sekolah oleh:
+            </p>
+            <table className="w-full text-[10.5pt] mb-4">
+              <tbody>
+                <tr><td className="w-44 py-0.5">Nama Pejabat Pemeriksa</td><td className="w-4">:</td><td className="font-bold">{inspectorName}</td></tr>
+                <tr><td className="py-0.5">NIP / NIPPK</td><td>:</td><td>{inspectorNip}</td></tr>
+                <tr><td className="py-0.5">Jabatan / Instansi</td><td>:</td><td>{inspectorInstitution}</td></tr>
+              </tbody>
+            </table>
+            <p className="text-justify mb-3">
+              Berdasarkan hasil verifikasi langsung terhadap repositori arsip digital dan fisik, sebanyak <strong>{filteredArchives.length} dokumen arsip</strong> ({stats.verified} telah disahkan Kepala Sekolah, {stats.withPhotos} dilengkapi bukti fisik/foto) dinyatakan <strong>LENGKAP, SAH, DAN MEMENUHI SYARAT</strong> sesuai Pedoman Tata Naskah Dinas Pendidikan.
+            </p>
+            <table className="w-full border-collapse text-[9.5pt] mb-6">
+              <thead>
+                <tr className="bg-slate-100">
+                  <th className="border border-black px-2 py-1 text-center w-8">No</th>
+                  <th className="border border-black px-2 py-1 text-left">No. Registrasi</th>
+                  <th className="border border-black px-2 py-1 text-left">Judul Dokumen</th>
+                  <th className="border border-black px-2 py-1 text-center">Periode</th>
+                  <th className="border border-black px-2 py-1 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredArchives.slice(0, 20).map((d, i) => (
+                  <tr key={d.id}>
+                    <td className="border border-black px-2 py-1 text-center">{i + 1}</td>
+                    <td className="border border-black px-2 py-1 font-mono text-[8.5pt]">{d.regNumber}</td>
+                    <td className="border border-black px-2 py-1">{d.title}</td>
+                    <td className="border border-black px-2 py-1 text-center">{d.period}</td>
+                    <td className="border border-black px-2 py-1 text-center">
+                      {d.approvalStatus === 'disahkan_kepsek' ? 'Sah Kepsek' : d.approvalStatus}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="w-full text-center text-[10.5pt] mt-6 break-inside-avoid">
+              <tbody>
+                <tr>
+                  <td className="w-1/2 align-top px-4">
+                    <div>Mengetahui,</div>
+                    <div className="font-bold">Kepala {schoolConfig.namaSekolah}</div>
+                    <div className="h-16" />
+                    <div className="font-bold underline">{schoolConfig.kepalaSekolah?.nama || 'Kepala Sekolah'}</div>
+                    <div className="text-[9.5pt]">{schoolConfig.kepalaSekolah?.nip || ''}</div>
+                  </td>
+                  <td className="w-1/2 align-top px-4">
+                    <div>{schoolConfig.kabupatenKota}, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
+                    <div className="font-bold">Pejabat Pemeriksa / Auditor</div>
+                    <div className="h-16" />
+                    <div className="font-bold underline">{inspectorName}</div>
+                    <div className="text-[9.5pt]">{inspectorNip}</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {/* DETAIL MODAL FOR INSPECTION NOTES */}

@@ -89,14 +89,13 @@ export function parseJsonBody(raw) {
 }
 
 function getClientIpKey(req) {
-  return String(
-    req?.headers?.['x-forwarded-for'] ||
-      req?.socket?.remoteAddress ||
-      req?.ip ||
-      'client'
-  )
-    .split(',')[0]
-    .trim();
+  if (process.env.VERCEL && req?.headers?.['x-real-ip']) {
+    return String(req.headers['x-real-ip']).trim();
+  }
+  if (typeof req?.ip === 'string' && req.ip.trim()) {
+    return req.ip.trim();
+  }
+  return String(req?.socket?.remoteAddress || 'client').trim();
 }
 
 const SIMPLE_EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -378,6 +377,7 @@ async function handleAdminResetConfirm(req, res, db) {
   };
   const resolvedRecoveryEmail = resolveConfiguredAdminRecoveryEmail(existingAdmin);
 
+  const nextTokenVersion = (Number(existingAdmin?.tokenVersion) || 0) + 1;
   db.adminAccount = {
     ...existingAdmin,
     username: newUsername,
@@ -391,6 +391,7 @@ async function handleAdminResetConfirm(req, res, db) {
     status: 'ACTIVE',
     passwordHash: nextHash,
     isDefaultCredentials: false,
+    tokenVersion: nextTokenVersion,
     updatedAt: nowIso
   };
   db.adminCredentialHash = nextHash;
@@ -416,7 +417,8 @@ async function handleAdminResetConfirm(req, res, db) {
       username: db.adminAccount.username,
       namaLengkap: db.adminAccount.namaLengkap,
       role: 'ADMIN',
-      sessionType: 'admin'
+      sessionType: 'admin',
+      tv: nextTokenVersion
     },
     undefined,
     db.serverSecurityPepper
@@ -442,12 +444,20 @@ export async function resolveAuthContext(req, db) {
     return { authenticated: false, isAdmin: false, isStaff: false, session: null, userRecord: null, expired: true };
   }
   if (session.sessionType === 'admin' && session.role === 'ADMIN') {
+    const activeAdminTv = Number(db?.adminAccount?.tokenVersion || 0);
+    if (Number(session.tv || 0) !== activeAdminTv) {
+      return { authenticated: false, isAdmin: false, isStaff: false, session: null, userRecord: null, expired: true };
+    }
     return { authenticated: true, isAdmin: true, isStaff: false, session, userRecord: null };
   }
   if (session.sessionType === 'staff' && session.sub) {
     const userRecord = (db.accessUsers || []).find(u => u && u.id === session.sub);
     if (!userRecord || userRecord.status !== 'APPROVED') {
       return { authenticated: false, isAdmin: false, isStaff: false, session: null, userRecord: null };
+    }
+    const activeUserTv = Number(userRecord.tokenVersion || 0);
+    if (Number(session.tv || 0) !== activeUserTv) {
+      return { authenticated: false, isAdmin: false, isStaff: false, session: null, userRecord: null, expired: true };
     }
     return { authenticated: true, isAdmin: false, isStaff: true, session, userRecord };
   }
@@ -567,7 +577,8 @@ export async function handleAuthAction(action, req, res) {
           username: ctx.userRecord.username,
           namaLengkap: ctx.userRecord.namaLengkap,
           role: ctx.userRecord.role,
-          sessionType: 'staff'
+          sessionType: 'staff',
+          tv: Number(ctx.userRecord.tokenVersion || 0)
         },
         undefined,
         db.serverSecurityPepper
@@ -592,7 +603,8 @@ export async function handleAuthAction(action, req, res) {
           username: adminAcc?.username || 'admin',
           namaLengkap: adminAcc?.namaLengkap || 'Administrator Utama',
           role: 'ADMIN',
-          sessionType: 'admin'
+          sessionType: 'admin',
+          tv: Number(adminAcc?.tokenVersion || 0)
         },
         undefined,
         db.serverSecurityPepper
@@ -619,6 +631,13 @@ export async function handleAuthAction(action, req, res) {
   }
 
   if (action === 'register' && req.method === 'POST') {
+    const regRate = checkLoginRateLimit(`register:${getClientIpKey(req)}`, 10, 10 * 60 * 1000);
+    if (!regRate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        message: `Terlalu banyak pengajuan pendaftaran dari perangkat ini. Silakan coba lagi dalam ${regRate.retryAfterSec} detik.`
+      });
+    }
     const namaLengkap = String(body.namaLengkap || '').trim();
     const username = String(body.username || '').trim();
     const role = String(body.role || 'TU').trim();
@@ -843,7 +862,8 @@ for (const u of existingUsers) {
               username: adminAcc.username || 'admin',
               namaLengkap: adminAcc.namaLengkap || 'Administrator Utama',
               role: 'ADMIN',
-              sessionType: 'admin'
+              sessionType: 'admin',
+              tv: Number(adminAcc.tokenVersion || 0)
             },
             undefined,
             db.serverSecurityPepper
@@ -956,7 +976,8 @@ for (const u of existingUsers) {
         username: updatedUser.username,
         namaLengkap: updatedUser.namaLengkap,
         role: updatedUser.role,
-        sessionType: 'staff'
+        sessionType: 'staff',
+        tv: Number(updatedUser.tokenVersion || 0)
       },
       undefined,
       db.serverSecurityPepper
@@ -985,7 +1006,8 @@ for (const u of existingUsers) {
           username: ctx.userRecord.username,
           namaLengkap: ctx.userRecord.namaLengkap,
           role: ctx.userRecord.role,
-          sessionType: 'staff'
+          sessionType: 'staff',
+          tv: Number(ctx.userRecord.tokenVersion || 0)
         },
         undefined,
         db.serverSecurityPepper
@@ -1008,7 +1030,8 @@ for (const u of existingUsers) {
           username: adminAcc?.username || 'admin',
           namaLengkap: adminAcc?.namaLengkap || 'Administrator Utama',
           role: 'ADMIN',
-          sessionType: 'admin'
+          sessionType: 'admin',
+          tv: Number(adminAcc?.tokenVersion || 0)
         },
         undefined,
         db.serverSecurityPepper
@@ -1027,6 +1050,14 @@ for (const u of existingUsers) {
   }
 
   if (action === 'request-reset' && req.method === 'POST') {
+    const resetRate = checkLoginRateLimit(`req-reset:${getClientIpKey(req)}`, 10, 10 * 60 * 1000);
+    if (!resetRate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        message: `Terlalu banyak permintaan reset sandi. Coba lagi dalam ${resetRate.retryAfterSec} detik.`
+      });
+    }
+
     const cleanUsername = String(body.username || '').trim();
     const note = String(body.note || '').trim();
     if (!cleanUsername) {
@@ -1073,6 +1104,14 @@ for (const u of existingUsers) {
   }
 
   if (action === 'status-lookup' && req.method === 'POST') {
+    const lookupRate = checkLoginRateLimit(`status-lookup:${getClientIpKey(req)}`, 20, 5 * 60 * 1000);
+    if (!lookupRate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        message: `Terlalu banyak pengecekan status. Silakan coba lagi dalam ${lookupRate.retryAfterSec} detik.`
+      });
+    }
+
     const cleanUsername = String(body.username || '').trim();
     if (!cleanUsername) {
       return res.status(400).json({ ok: false, message: 'Masukkan nama pengguna yang ingin dicek.' });
@@ -1085,8 +1124,12 @@ for (const u of existingUsers) {
     }
     return res.status(200).json({
       ok: true,
-      user: sanitizeAccessUserForClient(found, { includeTempResetCode: true }),
-      approvedSchoolHeader: found.status === 'APPROVED' ? resolveApprovedSchoolHeader(db, found) : null
+      user: sanitizeAccessUserForClient(found, {
+        isAdmin: false,
+        includeTempResetCode: false,
+        includeSchoolIdentity: false
+      }),
+      approvedSchoolHeader: null
     });
   }
 
@@ -1104,6 +1147,13 @@ for (const u of existingUsers) {
     if (!ctx.userRecord) {
       return res.status(400).json({ ok: false, message: 'Gunakan endpoint perubahan sandi Admin.' });
     }
+    const chgRate = checkLoginRateLimit(`chg-pass:${ctx.userRecord.id}:${getClientIpKey(req)}`, 15, 10 * 60 * 1000);
+    if (!chgRate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        message: `Terlalu banyak percobaan ubah sandi. Coba lagi dalam ${chgRate.retryAfterSec} detik.`
+      });
+    }
     const newPassword = String(body.newPassword || '').trim();
     if (newPassword.length < 4 || newPassword.length > 64) {
       return res.status(400).json({ ok: false, message: 'Sandi baru minimal 4 karakter.' });
@@ -1118,22 +1168,22 @@ for (const u of existingUsers) {
     const rules = { ...DEFAULT_ACCESS_RULES, ...(db.accessRules || {}) };
     const fp = computePasswordFingerprint(newPassword, db.serverSecurityPepper);
     if (rules.enforceUniquePassword) {
-     let conflict = null;
-for (const u of db.accessUsers || []) {
-  if (
-    u.id === ctx.userRecord.id ||
-    u.username.toLowerCase() === ctx.userRecord.username.toLowerCase()
-  ) {
-    continue;
-  }
-  const isMatch = u.passwordFingerprint
-    ? u.passwordFingerprint === fp
-    : await verifyUserCredentials(u, newPassword);
-  if (isMatch) {
-    conflict = u;
-    break;
-  }
-}
+      let conflict = null;
+      for (const u of db.accessUsers || []) {
+        if (
+          u.id === ctx.userRecord.id ||
+          u.username.toLowerCase() === ctx.userRecord.username.toLowerCase()
+        ) {
+          continue;
+        }
+        const isMatch = u.passwordFingerprint
+          ? u.passwordFingerprint === fp
+          : await verifyUserCredentials(u, newPassword);
+        if (isMatch) {
+          conflict = u;
+          break;
+        }
+      }
       if (conflict) {
         return res.status(409).json({
           ok: false,
@@ -1143,11 +1193,13 @@ for (const u of db.accessUsers || []) {
     }
 
     const now = new Date().toISOString();
+    const nextUserTokenVersion = (Number(ctx.userRecord.tokenVersion) || 0) + 1;
     const updatedUser = {
       ...ctx.userRecord,
       passwordHash: await hashSecret(newPassword),
       passwordFingerprint: fp,
       mustChangePassword: false,
+      tokenVersion: nextUserTokenVersion,
       resetRequestStatus: ctx.userRecord.resetRequestStatus === 'RESET_ISSUED' ? 'COMPLETED' : ctx.userRecord.resetRequestStatus,
       passwordUpdatedAt: now,
       passwordChangeHistory: [
@@ -1174,8 +1226,24 @@ for (const u of db.accessUsers || []) {
     });
     await writeDb(db);
 
+    const rotatedSession = signSessionToken(
+      {
+        sub: updatedUser.id,
+        username: updatedUser.username,
+        namaLengkap: updatedUser.namaLengkap,
+        role: updatedUser.role,
+        sessionType: 'staff',
+        tv: nextUserTokenVersion
+      },
+      undefined,
+      db.serverSecurityPepper
+    );
+    setSessionCookie(res, rotatedSession.token);
+
     return res.status(200).json({
       ok: true,
+      token: rotatedSession.token,
+      expiresAt: rotatedSession.expiresAt,
       user: sanitizeAccessUserForClient(updatedUser),
       message: `Sandi baru untuk "@${updatedUser.username}" berhasil disimpan dan tercatat di Admin.`
     });
@@ -2198,6 +2266,253 @@ export async function handleStaffSelfSave(req, res) {
 // 4. ADMIN AUTH, DATABASE MANAGEMENT, CAPACITY, BACKUP, MIGRATION
 // =====================================================================
 
+function buildAdminSecurityStatus(db) {
+  const envPass = getAdminPasscodeEnv();
+  const sessionSecretEnv = (process.env.SESSION_SECRET || '').trim();
+  const sessionSecretEnvConfigured = sessionSecretEnv.length >= 16;
+  const persistentPepperConfigured =
+    typeof db?.serverSecurityPepper === 'string' && db.serverSecurityPepper.trim().length >= 16;
+  const hasDefaultAdminCredentials = Boolean(db?.adminAccount?.isDefaultCredentials && !envPass);
+  const accessRules = { ...DEFAULT_ACCESS_RULES, ...(db?.accessRules || {}) };
+  const storageInfo = getStorageInfo();
+  const mailStatus = getMailProviderStatus();
+  const recoveryEmail = resolveConfiguredAdminRecoveryEmail(db?.adminAccount);
+  const recoveryEmailMasked = maskEmailAddress(recoveryEmail);
+
+  const users = Array.isArray(db?.accessUsers) ? db.accessUsers : [];
+  const approvedUsers = users.filter(u => u && u.status === 'APPROVED');
+  const pendingUsersCount = users.filter(u => u && u.status === 'PENDING').length;
+  const resetRequestedUsersCount = users.filter(
+    u => u && u.resetRequestStatus === 'REQUESTED'
+  ).length;
+  const mustChangePassUsersCount = users.filter(
+    u => u && u.mustChangePassword === true
+  ).length;
+  const usersMissingHash = users.filter(u => u && !u.passwordHash).length;
+
+  const auditLogs = Array.isArray(db?.auditLogs) ? db.auditLogs : [];
+  const nowMs = Date.now();
+  const last24hMs = 24 * 60 * 60 * 1000;
+
+  let failedLogins24h = 0;
+  let deniedActionsTotal = 0;
+  let blockedNonAdminDeletes = 0;
+  let unauthorizedAdminAttempts = 0;
+  let failedTotal = 0;
+
+  const securityEventActions = new Set([
+    'ADMIN_LOGIN_FAILED',
+    'LOGIN_FAILED',
+    'ADMIN_RESET_VERIFY_FAILED',
+    'UNAUTHORIZED_ADMIN_ATTEMPT',
+    'BLOCKED_NON_ADMIN_DELETE',
+    'ADMIN_LOGIN_SUCCESS',
+    'ADMIN_CHANGE_PASSWORD',
+    'ADMIN_UPDATE_PROFILE',
+    'ADMIN_PASSWORD_RESET_VIA_EMAIL',
+    'USER_CHANGE_PASSWORD',
+    'ISSUE_RESET_PASSWORD',
+    'UPDATE_SECURITY_RULES'
+  ]);
+
+  const recentSecurityEvents = [];
+  for (const log of auditLogs) {
+    if (!log || typeof log !== 'object') continue;
+    const tsMs = Date.parse(log.timestamp || '');
+    const isWithin24h = Number.isFinite(tsMs) && nowMs - tsMs <= last24hMs;
+    if (
+      (log.action === 'LOGIN_FAILED' || log.action === 'ADMIN_LOGIN_FAILED') &&
+      isWithin24h
+    ) {
+      failedLogins24h += 1;
+    }
+    if (log.status === 'DENIED') deniedActionsTotal += 1;
+    if (log.status === 'FAILED') failedTotal += 1;
+    if (log.action === 'BLOCKED_NON_ADMIN_DELETE') blockedNonAdminDeletes += 1;
+    if (log.action === 'UNAUTHORIZED_ADMIN_ATTEMPT') unauthorizedAdminAttempts += 1;
+
+    if (
+      recentSecurityEvents.length < 20 &&
+      (log.status === 'DENIED' || log.status === 'FAILED' || securityEventActions.has(log.action))
+    ) {
+      recentSecurityEvents.push({
+        id: log.id,
+        timestamp: log.timestamp,
+        actor: log.actor,
+        actorRole: log.actorRole,
+        action: log.action,
+        targetDatabase: log.targetDatabase,
+        status: log.status,
+        detail: log.detail
+      });
+    }
+  }
+
+  const backups = Array.isArray(db?.backups) ? db.backups : [];
+  const lastBackupAt =
+    db?.backupSchedule?.lastBackupAt || (backups[0] ? backups[0].createdAt : '') || '';
+
+  const checks = [
+    {
+      id: 'admin_credentials',
+      category: 'Autentikasi Admin',
+      title: 'Kredensial Admin Utama',
+      status: hasDefaultAdminCredentials ? 'FAIL' : 'PASS',
+      detail: envPass
+        ? 'Sandi Admin dikunci menggunakan environment variable server (ADMIN_PASSCODE).'
+        : hasDefaultAdminCredentials
+        ? 'Akun Admin masih menggunakan username/sandi bawaan (admin / admin123). Risiko pembobolan tinggi jika dipublikasikan.'
+        : `Kredensial Admin sudah dikustomisasi (@${db?.adminAccount?.username || 'admin'}) dengan hash scrypt.`,
+      recommendation: hasDefaultAdminCredentials
+        ? 'Segera ubah username dan sandi Admin di tab Profil Admin, atau atur ADMIN_PASSCODE di Secrets/Environment.'
+        : 'Pertahankan sandi minimal 10+ karakter unik dan hindari membagikannya.'
+    },
+    {
+      id: 'session_signing',
+      category: 'Sesi & Token',
+      title: 'Penandatanganan Token & Kunci Sesi',
+      status: sessionSecretEnvConfigured ? 'PASS' : persistentPepperConfigured ? 'WARN' : 'FAIL',
+      detail: sessionSecretEnvConfigured
+        ? 'Token sesi ditandatangani HMAC-SHA256 menggunakan SESSION_SECRET khusus dari Environment server.'
+        : persistentPepperConfigured
+        ? 'SESSION_SECRET belum diatur di Environment; server memakai pepper acak 256-bit tersimpan di database.'
+        : 'Kunci sesi belum dikonfigurasi secara permanen.',
+      recommendation: sessionSecretEnvConfigured
+        ? 'Cookie sesi aktif memakai HttpOnly + SameSite=Lax (Secure di produksi) dan rotasi token saat ganti sandi.'
+        : 'Tambahkan SESSION_SECRET (minimal 32 karakter acak) pada Environment Variables / Vercel Secrets.'
+    },
+    {
+      id: 'password_hashing',
+      category: 'Penyimpanan Sandi',
+      title: 'Enkripsi Sandi Pengguna (scrypt)',
+      status: usersMissingHash === 0 ? 'PASS' : 'WARN',
+      detail:
+        usersMissingHash === 0
+          ? `Seluruh ${users.length} akun operator dan akun Admin dienkripsi dengan salt acak 16-byte + scrypt 64-byte (zero plaintext).`
+          : `${usersMissingHash} akun lama belum terenkripsi penuh ke hash scrypt.`,
+      recommendation:
+        usersMissingHash === 0
+          ? 'Sandi tidak pernah dikirim ke browser dan tidak ikut diekspor pada file cadangan.'
+          : 'Minta pengguna terkait masuk ulang agar sistem meng-upgrade hash secara otomatis.'
+    },
+    {
+      id: 'token_revocation',
+      category: 'Sesi & Token',
+      title: 'Pembatalan Token Otomatis (Token Versioning)',
+      status: 'PASS',
+      detail:
+        'Setiap perubahan sandi, reset sandi, atau penolakan akun otomatis menaikkan tokenVersion sehingga sesi lama langsung hangus.',
+      recommendation: 'Token yang dicuri sebelum penggantian sandi tidak dapat dipakai kembali.'
+    },
+    {
+      id: 'cors_csrf',
+      category: 'Jaringan & API',
+      title: 'Isolasi CORS & Validasi Origin Mutasi',
+      status: 'PASS',
+      detail:
+        'Domain eksternal acak (termasuk situs lain di *.vercel.app / *.run.app) diblokir dari permintaan berkredensial dan mutasi lintas-origin.',
+      recommendation:
+        'Hanya origin domain aplikasi ini, localhost, atau ALLOWED_ORIGINS/APP_URL resmi yang diizinkan.'
+    },
+    {
+      id: 'reset_protection',
+      category: 'Kontrol Akses',
+      title: 'Proteksi Kode Reset & Informasi Publik',
+      status: 'PASS',
+      detail:
+        'Endpoint pengecekan status akun publik tidak lagi membocorkan kode reset sementara ataupun identitas sekolah privat.',
+      recommendation:
+        'Pastikan kode reset sementara (RST-xxxx) hanya diberikan langsung oleh Admin kepada operator bersangkutan.'
+    },
+    {
+      id: 'rbac_approval',
+      category: 'Kontrol Akses',
+      title: 'Persetujuan Admin & Pembatasan Hapus',
+      status: accessRules.requireAdminApproval ? 'PASS' : 'WARN',
+      detail: accessRules.requireAdminApproval
+        ? 'Pendaftaran operator baru wajib disetujui Admin; penghapusan langsung oleh non-admin ke database inti diblokir server.'
+        : 'Persetujuan otomatis aktif (requireAdminApproval = false); akun baru langsung aktif tanpa tinjauan Admin.',
+      recommendation: accessRules.requireAdminApproval
+        ? 'Pertahankan aturan persetujuan Admin agar pihak asing tidak bisa masuk otomatis.'
+        : 'Aktifkan "Wajib Persetujuan Admin" di tab Akun & Audit untuk mencegah registrasi liar.'
+    },
+    {
+      id: 'rate_limiting',
+      category: 'Anti Brute-Force',
+      title: 'Pembatasan Percobaan (Rate Limiter) & Proxy IP',
+      status: 'PASS',
+      detail:
+        'Login Admin/Operator, pendaftaran, cek status, dan permintaan reset sandi dibatasi per IP dengan pembacaan IP proxy terpercaya.',
+      recommendation:
+        'Pantau daftar kejadian DENIED/FAILED di bawah untuk mendeteksi percobaan tebak sandi berulang.'
+    },
+    {
+      id: 'backup_persistence',
+      category: 'Ketahanan Data',
+      title: 'Persistensi Cloud, Soft-Delete & Backup',
+      status: storageInfo.cloudPersistent && !storageInfo.fallbackActive ? 'PASS' : 'WARN',
+      detail:
+        storageInfo.cloudPersistent && !storageInfo.fallbackActive
+          ? `Penyimpanan permanen aktif (${storageInfo.provider}) dengan ${backups.length} snapshot cadangan tersedia.`
+          : `Penyimpanan berjalan pada mode fallback/sementara (${storageInfo.label}).`,
+      recommendation:
+        storageInfo.cloudPersistent && !storageInfo.fallbackActive
+          ? 'Backup berkala dan Soft-Delete melindungi data dari penghapusan tidak disengaja.'
+          : 'Hubungkan Upstash Redis atau Supabase pada Environment Variables agar data tahan restart/deploy.'
+    }
+  ];
+
+  // Score calculation out of 100
+  let earnedPoints = 0;
+  const maxPoints = checks.length * 10;
+  for (const chk of checks) {
+    if (chk.status === 'PASS') earnedPoints += 10;
+    else if (chk.status === 'WARN') earnedPoints += 6;
+  }
+  const overallScore = Math.max(0, Math.min(100, Math.round((earnedPoints / maxPoints) * 100)));
+  const overallGrade = hasDefaultAdminCredentials
+    ? 'KRITIS'
+    : overallScore >= 85
+    ? 'KUAT'
+    : overallScore >= 65
+    ? 'CUKUP'
+    : 'PERLU PERBAIKAN';
+
+  return {
+    checkedAt: new Date().toISOString(),
+    overallScore,
+    overallGrade,
+    checks,
+    metrics: {
+      totalUsersCount: users.length,
+      approvedUsersCount: approvedUsers.length,
+      pendingUsersCount,
+      resetRequestedUsersCount,
+      mustChangePassUsersCount,
+      failedLogins24h,
+      deniedActionsTotal,
+      failedTotal,
+      blockedNonAdminDeletes,
+      unauthorizedAdminAttempts,
+      auditLogCount: auditLogs.length,
+      backupCount: backups.length,
+      lastBackupAt,
+      hasDefaultAdminCredentials,
+      envAdminPasscodeActive: Boolean(envPass),
+      sessionSecretEnvConfigured,
+      recoveryEmailMasked,
+      emailDeliveryConfigured: mailStatus.configured,
+      requireAdminApproval: Boolean(accessRules.requireAdminApproval),
+      enforceUniquePassword: Boolean(accessRules.enforceUniquePassword),
+      enforceSingleServicePerUser: Boolean(accessRules.enforceSingleServicePerUser),
+      storageMode: storageInfo.storageMode,
+      cloudPersistent: Boolean(storageInfo.cloudPersistent),
+      fallbackActive: Boolean(storageInfo.fallbackActive)
+    },
+    recentSecurityEvents
+  };
+}
+
 export async function handleAdminRoute(segments, req, res) {
   const runInner = async () => {
   const pathJoined = segments.join('/');
@@ -2343,12 +2658,13 @@ export async function handleAdminRoute(segments, req, res) {
         username: activeAdminUsername,
         namaLengkap: activeAdminName,
         role: 'ADMIN',
-        sessionType: 'admin'
+        sessionType: 'admin',
+        tv: Number(adminAcc?.tokenVersion || 0)
       },
       undefined,
       db.serverSecurityPepper
     );
-setSessionCookie(res, issued.token);
+    setSessionCookie(res, issued.token);
 
     return res.status(200).json({
       ok: true,
@@ -2363,6 +2679,13 @@ setSessionCookie(res, issued.token);
   const adminCtx = await requireAdminOrReject(req, res, db, `admin/${pathJoined}`);
   if (!adminCtx) return;
 
+  if (pathJoined === 'security-status' && req.method === 'GET') {
+    return res.status(200).json({
+      ok: true,
+      security: buildAdminSecurityStatus(db)
+    });
+  }
+
   if (pathJoined === 'auth/refresh' && req.method === 'POST') {
     const adminAcc = db.adminAccount;
     const issued = signSessionToken(
@@ -2371,7 +2694,8 @@ setSessionCookie(res, issued.token);
         username: adminAcc?.username || 'admin',
         namaLengkap: adminAcc?.namaLengkap || 'Administrator Utama',
         role: 'ADMIN',
-        sessionType: 'admin'
+        sessionType: 'admin',
+        tv: Number(adminAcc?.tokenVersion || 0)
       },
       undefined,
       db.serverSecurityPepper
@@ -2460,6 +2784,11 @@ setSessionCookie(res, issued.token);
       ? await hashSecret(newPassword)
       : adminAcc?.passwordHash || db.adminCredentialHash;
 
+    const nextAdminTv =
+      usernameChanged || passwordChanged
+        ? (Number(adminAcc?.tokenVersion) || 0) + 1
+        : Number(adminAcc?.tokenVersion || 0);
+
     db.adminAccount = {
       ...(adminAcc || { id: 'admin-root', role: 'ADMIN', status: 'ACTIVE', createdAt: now }),
       username: newUsername,
@@ -2469,6 +2798,7 @@ setSessionCookie(res, issued.token);
       role: 'ADMIN',
       status: 'ACTIVE',
       passwordHash: updatedHash,
+      tokenVersion: nextAdminTv,
       isDefaultCredentials:
         usernameChanged || passwordChanged ? false : Boolean(adminAcc?.isDefaultCredentials),
       updatedAt: now
@@ -2491,12 +2821,13 @@ setSessionCookie(res, issued.token);
         username: db.adminAccount.username,
         namaLengkap: db.adminAccount.namaLengkap,
         role: 'ADMIN',
-        sessionType: 'admin'
+        sessionType: 'admin',
+        tv: nextAdminTv
       },
       undefined,
       db.serverSecurityPepper
     );
-setSessionCookie(res, issued.token);
+    setSessionCookie(res, issued.token);
 
     return res.status(200).json({
       ok: true,
@@ -2522,12 +2853,14 @@ setSessionCookie(res, issued.token);
       return res.status(400).json({ ok: false, error: 'Sandi Admin baru minimal 6 karakter.' });
     }
     const nextHash = await hashSecret(newPassword);
+    const nextAdminTv = (Number(db.adminAccount?.tokenVersion) || 0) + 1;
     db.adminCredentialHash = nextHash;
     if (db.adminAccount) {
       db.adminAccount = {
         ...db.adminAccount,
         passwordHash: nextHash,
         isDefaultCredentials: false,
+        tokenVersion: nextAdminTv,
         updatedAt: new Date().toISOString()
       };
     }
@@ -2540,7 +2873,27 @@ setSessionCookie(res, issued.token);
       detail: 'Sandi Admin Utama diperbarui (scrypt hash).'
     });
     await writeDb(db);
-    return res.status(200).json({ ok: true, message: 'Sandi Admin berhasil diperbarui dan dienkripsi di server.' });
+
+    const issued = signSessionToken(
+      {
+        sub: db.adminAccount?.id || 'admin-root',
+        username: db.adminAccount?.username || 'admin',
+        namaLengkap: db.adminAccount?.namaLengkap || 'Administrator Utama',
+        role: 'ADMIN',
+        sessionType: 'admin',
+        tv: nextAdminTv
+      },
+      undefined,
+      db.serverSecurityPepper
+    );
+    setSessionCookie(res, issued.token);
+
+    return res.status(200).json({
+      ok: true,
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      message: 'Sandi Admin berhasil diperbarui dan dienkripsi di server.'
+    });
   }
 
   if (pathJoined === 'dashboard' && req.method === 'GET') {
@@ -3421,7 +3774,12 @@ setSessionCookie(res, issued.token);
     }
 
     if (subAction === 'reject') {
-      const updatedUser = { ...target, status: 'REJECTED', rejectedAt: now };
+      const updatedUser = {
+        ...target,
+        status: 'REJECTED',
+        rejectedAt: now,
+        tokenVersion: (Number(target.tokenVersion) || 0) + 1
+      };
       db.accessUsers = db.accessUsers.map(u => (u.id === userId ? updatedUser : u));
       appendAuditLog(db, {
         actor: 'ADMIN_UTAMA',
@@ -3458,6 +3816,7 @@ setSessionCookie(res, issued.token);
         passwordHash: await hashSecret(newPass),
         passwordFingerprint: fp,
         mustChangePassword: isReset,
+        tokenVersion: (Number(target.tokenVersion) || 0) + 1,
         resetRequestStatus: isReset ? 'RESET_ISSUED' : target.resetRequestStatus,
         resetIssuedAt: isReset ? now : target.resetIssuedAt,
         ...(isReset ? { tempResetCode: newPass } : {}),

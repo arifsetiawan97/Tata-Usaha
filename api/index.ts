@@ -21,6 +21,7 @@ import {
   requireStaffForAdminOrReject
 } from '../src/server/adminApiHandlers.mjs';
 import { sanitizeAndInspectPayload } from '../src/server/dbValidator.mjs';
+import { isTrustedMutationOrigin } from '../src/server/authSecurity.mjs';
 import {
   handleAnalyzeAnnual,
   handleAnalyzeInventory,
@@ -68,6 +69,12 @@ export default async function handler(req: any, res: any) {
   applyCorsHeaders(req, res);
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
+  }
+  if (!isTrustedMutationOrigin(req)) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Permintaan lintas origin tidak diizinkan untuk operasi perubahan data.'
+    });
   }
 
   const segments = extractApiSegments(req);
