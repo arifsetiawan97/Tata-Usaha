@@ -7,6 +7,18 @@ export interface CompressImageOptions {
   skipIfUnderBytes?: number;
 }
 
+export interface CompressedUploadResult {
+  dataUrl: string;
+  mimeType: string;
+  extension: string;
+  width: number;
+  height: number;
+  compressedBytes: number;
+}
+
+export const SUPABASE_UPLOAD_MAX_WIDTH = 1000;
+export const SUPABASE_UPLOAD_QUALITY = 0.75;
+
 const RASTER_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i;
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -28,6 +40,46 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function encodeCanvasSingleQuality(
+  img: HTMLImageElement,
+  w: number,
+  h: number,
+  quality: number,
+  preserveTransparency: boolean
+): { dataUrl: string; mimeType: string; extension: string } {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Konteks Canvas HTML5 tidak tersedia di browser.');
+  }
+
+  ctx.clearRect(0, 0, w, h);
+  if (!preserveTransparency) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const webp = canvas.toDataURL('image/webp', quality);
+  if (webp.startsWith('data:image/webp')) {
+    return { dataUrl: webp, mimeType: 'image/webp', extension: 'webp' };
+  }
+  if (preserveTransparency) {
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      mimeType: 'image/png',
+      extension: 'png'
+    };
+  }
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', quality),
+    mimeType: 'image/jpeg',
+    extension: 'jpg'
+  };
+}
+
 function encodeCanvasAdaptive(
   img: HTMLImageElement,
   initialW: number,
@@ -45,29 +97,10 @@ function encodeCanvasAdaptive(
   for (const dimScale of dimensionScales) {
     const w = Math.max(24, Math.round(initialW * dimScale));
     const h = Math.max(24, Math.round(initialH * dimScale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return bestCandidate;
-
-    ctx.clearRect(0, 0, w, h);
-    if (!preserveTransparency) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.drawImage(img, 0, 0, w, h);
 
     for (const q of qualities) {
-      const webp = canvas.toDataURL('image/webp', q);
-      let candidate = '';
-      if (webp.startsWith('data:image/webp')) {
-        candidate = webp;
-      } else if (preserveTransparency) {
-        candidate = canvas.toDataURL('image/png');
-      } else {
-        candidate = canvas.toDataURL('image/jpeg', q);
-      }
+      const encoded = encodeCanvasSingleQuality(img, w, h, q, preserveTransparency);
+      const candidate = encoded.dataUrl;
 
       if (!bestCandidate || candidate.length < bestCandidate.length) {
         bestCandidate = candidate;
@@ -75,14 +108,77 @@ function encodeCanvasAdaptive(
       if (candidate.length <= maxBytes) {
         return candidate;
       }
-      // If browser fell back to lossless PNG, varying quality parameter does not reduce size further; break to scale down.
-      if (!webp.startsWith('data:image/webp') && preserveTransparency) {
+      if (encoded.mimeType === 'image/png') {
         break;
       }
     }
   }
 
   return bestCandidate;
+}
+
+/**
+ * Compress any image File or data:image/... URL using HTML5 Canvas:
+ * - Max width 1000px (keeps aspect ratio proportionally)
+ * - Format WebP (or JPEG fallback) at quality 0.75
+ */
+export async function compressImageForSupabaseUpload(
+  input: File | string,
+  options: {
+    maxWidth?: number;
+    maxHeight?: number;
+    quality?: number;
+    preserveTransparency?: boolean;
+  } = {}
+): Promise<CompressedUploadResult> {
+  const maxWidth = options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH;
+  const maxHeight = options.maxHeight;
+  const quality = options.quality ?? SUPABASE_UPLOAD_QUALITY;
+  const preserveTransparency = Boolean(options.preserveTransparency);
+
+  let rawDataUrl = '';
+  if (typeof input === 'string') {
+    rawDataUrl = input.trim();
+    if (!RASTER_DATA_URL_REGEX.test(rawDataUrl)) {
+      throw new Error('Sumber gambar tidak valid untuk kompresi Canvas.');
+    }
+  } else {
+    if (!input || typeof input.type !== 'string' || !input.type.startsWith('image/')) {
+      throw new Error('Berkas harus berupa gambar (JPG, PNG, WEBP, atau GIF).');
+    }
+    if (input.type === 'image/svg+xml') {
+      throw new Error('Format SVG tidak diizinkan demi keamanan. Gunakan JPG, PNG, atau WEBP.');
+    }
+    if (input.size > 25 * 1024 * 1024) {
+      throw new Error('Ukuran berkas gambar terlalu besar (maksimal 25 MB).');
+    }
+    rawDataUrl = await readFileAsDataUrl(input);
+  }
+
+  const img = await loadImageElement(rawDataUrl);
+  const natW = img.naturalWidth || img.width || maxWidth;
+  const natH = img.naturalHeight || img.height || Math.round(maxWidth * 0.75);
+
+  let scale = natW > maxWidth ? maxWidth / natW : 1;
+  if (typeof maxHeight === 'number' && maxHeight > 0 && natH * scale > maxHeight) {
+    scale = maxHeight / natH;
+  }
+  const targetW = Math.max(24, Math.round(natW * scale));
+  const targetH = Math.max(24, Math.round(natH * scale));
+
+  const encoded = encodeCanvasSingleQuality(img, targetW, targetH, quality, preserveTransparency);
+  const commaIdx = encoded.dataUrl.indexOf(',');
+  const base64Len = commaIdx >= 0 ? encoded.dataUrl.length - commaIdx - 1 : encoded.dataUrl.length;
+  const compressedBytes = Math.round((base64Len * 3) / 4);
+
+  return {
+    dataUrl: encoded.dataUrl,
+    mimeType: encoded.mimeType,
+    extension: encoded.extension,
+    width: targetW,
+    height: targetH,
+    compressedBytes
+  };
 }
 
 export async function compressDataUrlImage(
@@ -95,11 +191,11 @@ export async function compressDataUrlImage(
     return dataUrl;
   }
 
-  const maxWidth = options.maxWidth ?? 1280;
-  const maxHeight = options.maxHeight ?? 960;
+  const maxWidth = options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH;
+  const maxHeight = options.maxHeight ?? 1000;
   const maxBytes = options.maxBytes ?? 160_000;
   const preserveTransparency = Boolean(options.preserveTransparency);
-  const qualities = options.qualities ?? [0.84, 0.72, 0.6, 0.48, 0.38];
+  const qualities = options.qualities ?? [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55, 0.45];
   const skipIfUnderBytes = options.skipIfUnderBytes ?? maxBytes;
 
   if (trimmed.length <= skipIfUnderBytes) {
@@ -147,11 +243,11 @@ export async function compressImageFileToDataUrl(
     throw new Error('Ukuran berkas foto terlalu besar (maksimal 25 MB).');
   }
 
-  const maxWidth = options.maxWidth ?? 1600;
+  const maxWidth = options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH;
   const maxHeight = options.maxHeight ?? 1000;
   const maxBytes = options.maxBytes ?? 350_000;
   const preserveTransparency = Boolean(options.preserveTransparency);
-  const qualities = options.qualities ?? [0.84, 0.72, 0.58, 0.46, 0.36];
+  const qualities = options.qualities ?? [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55, 0.45];
 
   const rawDataUrl = await readFileAsDataUrl(file);
 
@@ -160,8 +256,8 @@ export async function compressImageFileToDataUrl(
   }
 
   const img = await loadImageElement(rawDataUrl);
-  const natW = img.naturalWidth || img.width || 1280;
-  const natH = img.naturalHeight || img.height || 720;
+  const natW = img.naturalWidth || img.width || maxWidth;
+  const natH = img.naturalHeight || img.height || 750;
   const scale = Math.min(1, maxWidth / natW, maxHeight / natH);
   const targetW = Math.max(24, Math.round(natW * scale));
   const targetH = Math.max(24, Math.round(natH * scale));
@@ -185,20 +281,22 @@ export async function compressImageFileToDataUrl(
 
 export function compressTaskPhotoFile(file: File): Promise<string> {
   return compressImageFileToDataUrl(file, {
-    maxWidth: 1280,
-    maxHeight: 960,
-    maxBytes: 140_000,
-    preserveTransparency: false
+    maxWidth: SUPABASE_UPLOAD_MAX_WIDTH,
+    maxHeight: 1000,
+    maxBytes: 180_000,
+    preserveTransparency: false,
+    qualities: [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55]
   });
 }
 
 export function compressTaskPhotoDataUrl(dataUrl: string): Promise<string> {
   return compressDataUrlImage(dataUrl, {
-    maxWidth: 1280,
-    maxHeight: 960,
-    maxBytes: 140_000,
+    maxWidth: SUPABASE_UPLOAD_MAX_WIDTH,
+    maxHeight: 1000,
+    maxBytes: 180_000,
     preserveTransparency: false,
-    skipIfUnderBytes: 140_000
+    qualities: [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55],
+    skipIfUnderBytes: 180_000
   });
 }
 
@@ -207,7 +305,8 @@ export function compressLogoFile(file: File): Promise<string> {
     maxWidth: 420,
     maxHeight: 420,
     maxBytes: 75_000,
-    preserveTransparency: true
+    preserveTransparency: true,
+    qualities: [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55]
   });
 }
 
@@ -217,15 +316,17 @@ export function compressLogoDataUrl(dataUrl: string): Promise<string> {
     maxHeight: 420,
     maxBytes: 75_000,
     preserveTransparency: true,
+    qualities: [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55],
     skipIfUnderBytes: 75_000
   });
 }
 
 export function compressDocumentImageFile(file: File): Promise<string> {
   return compressImageFileToDataUrl(file, {
-    maxWidth: 1400,
-    maxHeight: 1800,
-    maxBytes: 180_000,
-    preserveTransparency: false
+    maxWidth: SUPABASE_UPLOAD_MAX_WIDTH,
+    maxHeight: 1400,
+    maxBytes: 220_000,
+    preserveTransparency: false,
+    qualities: [SUPABASE_UPLOAD_QUALITY, 0.65, 0.55]
   });
 }

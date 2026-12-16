@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
 import { ArchiveDocument, RoleType } from '../../types';
+import { triggerAttachmentDownload, uploadFileToSupabase } from '../../services/supabaseStorageService';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { KopSurat } from '../common/KopSurat';
 import { FullScreenFormModal } from '../common/FullScreenFormModal';
@@ -32,7 +33,10 @@ import {
   Check,
   ChevronRight,
   ExternalLink,
-  ClipboardList
+  ClipboardList,
+  Upload,
+  Loader2,
+  Paperclip
 } from 'lucide-react';
 
 interface DocumentArchiveViewProps {
@@ -67,10 +71,61 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
   const [notification, setNotification] = useState<string | null>(null);
   const [isBapModalOpen, setIsBapModalOpen] = useState(false);
   const [inspectingDoc, setInspectingDoc] = useState<ArchiveDocument | null>(null);
+  const [isUploadingLampiran, setIsUploadingLampiran] = useState(false);
+  const [lampiranUploadError, setLampiranUploadError] = useState<string | null>(null);
   const [docToDelete, setDocToDelete] = useState<ArchiveDocument | null>(null);
   const [inspectorName, setInspectorName] = useState('Drs. H. AHMAD FAUZI, M.Pd.');
   const [inspectorNip, setInspectorNip] = useState('NIP. 19681120 199403 1 004');
   const [inspectorInstitution, setInspectorInstitution] = useState('Pengawas Satuan Pendidikan Disdik');
+
+  const handleUploadArchiveLampiran = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !inspectingDoc) return;
+    setLampiranUploadError(null);
+    setIsUploadingLampiran(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'kearsipan', {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setLampiranUploadError(
+          uploaded.error ||
+            'Gagal mengunggah lampiran arsip ke Supabase Storage. Catatan verifikasi Anda tetap aman.'
+        );
+        return;
+      }
+      const patch = {
+        lampiranUrl: uploaded.url,
+        lampiranName: file.name,
+        lampiranMimeType: uploaded.mimeType || file.type || 'application/pdf'
+      };
+      setInspectingDoc(prev => (prev ? { ...prev, ...patch } : null));
+      updateArchive(inspectingDoc.id, patch);
+      showNotification(`Lampiran "${file.name}" berhasil diunggah ke Supabase Storage (kearsipan/).`);
+    } catch (err: any) {
+      setLampiranUploadError(
+        err?.message ||
+          'Gagal mengunggah lampiran arsip ke Supabase Storage. Catatan verifikasi Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingLampiran(false);
+    }
+  };
+
+  const handleRemoveArchiveLampiran = () => {
+    if (!inspectingDoc) return;
+    setLampiranUploadError(null);
+    const patch = {
+      lampiranUrl: '',
+      lampiranName: '',
+      lampiranMimeType: ''
+    };
+    setInspectingDoc(prev => (prev ? { ...prev, ...patch } : null));
+    updateArchive(inspectingDoc.id, patch);
+    showNotification('Lampiran arsip dilepas dan dibersihkan.');
+  };
 
   // AI Document Audit State
   const [isAuditingDoc, setIsAuditingDoc] = useState(false);
@@ -602,6 +657,17 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
                     ) : (
                       <span className="text-slate-400">Tanpa Foto</span>
                     )}
+                    {doc.lampiranUrl && (
+                      <button
+                        type="button"
+                        onClick={() => triggerAttachmentDownload(doc.lampiranUrl!, doc.lampiranName || `${doc.regNumber}_lampiran`)}
+                        className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-semibold cursor-pointer"
+                        title="Unduh / buka lampiran PDF atau scan dokumen"
+                      >
+                        <Paperclip className="w-3 h-3" />
+                        <span>{doc.lampiranName || 'Lampiran Berkas'}</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 text-slate-400">
@@ -802,7 +868,10 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
       {inspectingDoc && (
         <FullScreenFormModal
           isOpen={Boolean(inspectingDoc)}
-          onClose={() => setInspectingDoc(null)}
+          onClose={() => {
+            setLampiranUploadError(null);
+            setInspectingDoc(null);
+          }}
           title="Detail Verifikasi Arsip Dokumen"
           subtitle={`${inspectingDoc.regNumber} · ${inspectingDoc.title}`}
           headerClassName="bg-slate-900 text-white border-b border-slate-800"
@@ -820,7 +889,10 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
 
               <button
                 type="button"
-                onClick={() => setInspectingDoc(null)}
+                onClick={() => {
+                  setLampiranUploadError(null);
+                  setInspectingDoc(null);
+                }}
                 className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm cursor-pointer ml-auto"
               >
                 Selesai
@@ -867,6 +939,109 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
                 <option value="diajukan">Diajukan (Menunggu Tinjauan)</option>
                 <option value="draft">Konsep (Draft)</option>
               </select>
+            </div>
+
+            {/* Lampiran Scan / PDF Arsip (Supabase Storage: kearsipan/) */}
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-slate-800">
+                  <Paperclip className="w-4 h-4 text-indigo-600" />
+                  <span>Lampiran Berkas Fisik / Scan Dokumen Resmi (PDF / Gambar)</span>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Tersimpan ringan di Supabase Storage (kearsipan/)
+                </span>
+              </div>
+
+              {lampiranUploadError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-800">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Gagal mengunggah lampiran arsip</p>
+                    <p>{lampiranUploadError}</p>
+                  </div>
+                </div>
+              )}
+
+              {inspectingDoc.lampiranUrl && (
+                <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {(inspectingDoc.lampiranMimeType?.startsWith('image/') ||
+                      inspectingDoc.lampiranUrl.startsWith('data:image/')) ? (
+                      <img
+                        src={inspectingDoc.lampiranUrl}
+                        alt={inspectingDoc.lampiranName || 'Lampiran arsip'}
+                        className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
+                        <FileText className="w-6 h-6 text-indigo-600" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">
+                        {inspectingDoc.lampiranName || 'Lampiran Dokumen Arsip'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {inspectingDoc.lampiranUrl.startsWith('data:')
+                          ? 'Format Arsip Lama (Base64) · Tetap didukung penuh'
+                          : 'Tersimpan di Supabase Storage (siops-attachments/kearsipan)'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerAttachmentDownload(
+                          inspectingDoc.lampiranUrl!,
+                          inspectingDoc.lampiranName || `${inspectingDoc.regNumber}_lampiran`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg font-semibold cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh / Lihat</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemoveArchiveLampiran}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Hapus</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <label
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  isUploadingLampiran
+                    ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-wait'
+                    : 'bg-white hover:bg-indigo-50 border-slate-300 text-slate-800'
+                }`}
+              >
+                {isUploadingLampiran ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5 text-indigo-600" />
+                )}
+                <span>
+                  {isUploadingLampiran
+                    ? 'Mengunggah ke Supabase...'
+                    : inspectingDoc.lampiranUrl
+                    ? 'Ganti Lampiran (PDF / Gambar)'
+                    : 'Unggah Scan Pengesahan / PDF Arsip'}
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,image/*"
+                  disabled={isUploadingLampiran}
+                  onChange={handleUploadArchiveLampiran}
+                  className="hidden"
+                />
+              </label>
             </div>
           </div>
         </FullScreenFormModal>

@@ -1217,6 +1217,46 @@ class StorageService {
     }
   }
 
+  async uploadStorageAttachment(payload: {
+    folder: string;
+    fileName: string;
+    mimeType: string;
+    dataUrl: string;
+  }): Promise<ApiResponse<{
+    ok: boolean;
+    bucket: string;
+    folder: string;
+    objectPath: string;
+    url: string;
+    mimeType: string;
+    bytes: number;
+  }>> {
+    return this.requestJson('/api/storage/upload', {
+      method: 'POST',
+      tokenType: 'auto',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      retries: 0,
+      timeoutMs: 30000
+    });
+  }
+
+  async deleteStorageAttachments(urls: string[]): Promise<ApiResponse<{
+    ok: boolean;
+    deleted: string[];
+    skippedReferenced: string[];
+    failed: string[];
+  }>> {
+    return this.requestJson('/api/storage/delete', {
+      method: 'POST',
+      tokenType: 'auto',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls }),
+      retries: 0,
+      timeoutMs: 12000
+    });
+  }
+
   async callGemini<T = any>(action: string, payload: unknown): Promise<ApiResponse<T>> {
     return this.requestJson<T>(`/api/gemini/${encodeURIComponent(action)}`, {
       method: 'POST',

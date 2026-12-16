@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
+import { deleteSupabaseFiles, uploadFileToSupabase } from '../../services/supabaseStorageService';
 import { InventoryItem, RoleType } from '../../types';
 import { exportInventoryToCsv, parseInventoryCsv } from '../../data/taskPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
@@ -28,7 +29,10 @@ import {
   Bot,
   Calendar,
   Edit3,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Loader2,
+  Image as ImageIcon,
+  ZoomIn
 } from 'lucide-react';
 
 interface InventoryTableProps {
@@ -137,8 +141,13 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
     tanggalPengadaan: getTodayIso(),
     bulanPengadaan: new Date().getMonth() + 1,
     tahunPengadaan: new Date().getFullYear(),
-    keterangan: ''
+    keterangan: '',
+    photoUrl: ''
   });
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const [zoomedPhotoUrl, setZoomedPhotoUrl] = useState<string | null>(null);
+  const tempPhotoUrlsRef = useRef<Set<string>>(new Set());
 
   const isMatchingRole = (r?: string) => (r || '').trim().toUpperCase() === effectiveRole.trim().toUpperCase();
 
@@ -165,6 +174,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
   const handleOpenAdd = () => {
     const now = new Date();
     setEditingItem(null);
+    setPhotoUploadError(null);
+    tempPhotoUrlsRef.current.clear();
     setFormData({
       kodeBarang: `INV-${effectiveRole}-${String(totalBarang + 1).padStart(2, '0')}`,
       namaBarang: '',
@@ -177,7 +188,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
       tanggalPengadaan: getTodayIso(),
       bulanPengadaan: now.getMonth() + 1,
       tahunPengadaan: now.getFullYear(),
-      keterangan: ''
+      keterangan: '',
+      photoUrl: ''
     });
     setIsModalOpen(true);
   };
@@ -189,6 +201,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
       if (m) derivedMonth = parseInt(m[1], 10);
     }
     setEditingItem(item);
+    setPhotoUploadError(null);
+    tempPhotoUrlsRef.current.clear();
     setFormData({
       kodeBarang: item.kodeBarang,
       namaBarang: item.namaBarang,
@@ -201,9 +215,65 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
       tanggalPengadaan: item.tanggalPengadaan || '',
       bulanPengadaan: derivedMonth,
       tahunPengadaan: item.tahunPengadaan,
-      keterangan: item.keterangan
+      keterangan: item.keterangan,
+      photoUrl: item.photoUrl || ''
     });
     setIsModalOpen(true);
+  };
+
+  const handleCloseInventoryModal = () => {
+    if (tempPhotoUrlsRef.current.size > 0) {
+      void deleteSupabaseFiles(Array.from(tempPhotoUrlsRef.current));
+      tempPhotoUrlsRef.current.clear();
+    }
+    setPhotoUploadError(null);
+    setIsModalOpen(false);
+  };
+
+  const handleInventoryPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPhotoUploadError(null);
+    setIsUploadingPhoto(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'sarpras', {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setPhotoUploadError(
+          uploaded.error ||
+            'Gagal mengunggah foto bukti sarpras ke Supabase Storage. Data formulir tetap aman dan tidak hilang.'
+        );
+        return;
+      }
+      const prevUrl = formData.photoUrl;
+      tempPhotoUrlsRef.current.add(uploaded.url);
+      if (prevUrl && prevUrl !== uploaded.url && tempPhotoUrlsRef.current.has(prevUrl)) {
+        tempPhotoUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setFormData(prev => ({ ...prev, photoUrl: uploaded.url }));
+    } catch (err: any) {
+      setPhotoUploadError(
+        err?.message ||
+          'Gagal mengunggah foto bukti sarpras ke Supabase Storage. Data formulir tetap aman dan tidak hilang.'
+      );
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
+  const handleRemoveInventoryPhoto = () => {
+    const prevUrl = formData.photoUrl;
+    if (prevUrl && tempPhotoUrlsRef.current.has(prevUrl)) {
+      tempPhotoUrlsRef.current.delete(prevUrl);
+      void deleteSupabaseFiles([prevUrl]);
+    }
+    setPhotoUploadError(null);
+    setFormData(prev => ({ ...prev, photoUrl: '' }));
   };
 
   const handleFullDateChange = (dateStr: string) => {
@@ -268,14 +338,22 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.namaBarang.trim()) return;
+    if (!formData.namaBarang.trim() || isUploadingPhoto) return;
 
+    const finalPhotoUrl = formData.photoUrl?.trim() || undefined;
     const payload: Omit<InventoryItem, 'id' | 'role'> = {
       ...formData,
+      photoUrl: finalPhotoUrl,
       tanggalPengadaan: formData.tanggalPengadaan?.trim() || undefined,
       bulanPengadaan: formData.bulanPengadaan ? Number(formData.bulanPengadaan) : undefined,
       tahunPengadaan: Number(formData.tahunPengadaan) || new Date().getFullYear()
     };
+
+    const unusedTemps = Array.from(tempPhotoUrlsRef.current).filter(u => u !== finalPhotoUrl);
+    if (unusedTemps.length > 0) {
+      void deleteSupabaseFiles(unusedTemps);
+    }
+    tempPhotoUrlsRef.current.clear();
 
     if (editingItem) {
       updateInventory(editingItem.id, payload);
@@ -670,8 +748,26 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                     {item.kodeBarang}
                   </td>
                   <td className="py-2 px-3 border-r border-slate-200 print:border-black">
-                    <p className="font-semibold text-slate-900 print:text-black">{item.namaBarang}</p>
-                    <p className="text-[10px] text-slate-500 print:text-slate-800">{item.merkModel}</p>
+                    <div className="flex items-start gap-2.5">
+                      {item.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setZoomedPhotoUrl(item.photoUrl || null)}
+                          className="shrink-0 w-10 h-10 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 hover:border-blue-400 transition cursor-pointer print:border-black"
+                          title="Lihat foto bukti fisik barang"
+                        >
+                          <img
+                            src={item.photoUrl}
+                            alt={item.namaBarang}
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 print:text-black">{item.namaBarang}</p>
+                        <p className="text-[10px] text-slate-500 print:text-slate-800">{item.merkModel}</p>
+                      </div>
+                    </div>
                   </td>
                   <td className="py-2 px-2.5 text-slate-600 text-[11px] border-r border-slate-200 print:border-black print:text-black">
                     {item.kategori}
@@ -751,7 +847,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
         return (
           <FullScreenFormModal
             isOpen={isModalOpen}
-            onClose={() => setIsModalOpen(false)}
+            onClose={handleCloseInventoryModal}
             title={editingItem ? 'Edit Inventaris Barang Sarpras' : 'Tambah Inventaris Barang Sarpras Baru'}
             subtitle={
               <>
@@ -771,7 +867,7 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                 <div className="flex items-center gap-3 ml-auto">
                   <button
                     type="button"
-                    onClick={() => setIsModalOpen(false)}
+                    onClick={handleCloseInventoryModal}
                     className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                   >
                     Batal
@@ -779,9 +875,14 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                   <button
                     type="submit"
                     form={formId}
-                    className="px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors shadow-sm cursor-pointer"
+                    disabled={isUploadingPhoto}
+                    className="px-6 py-2.5 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-colors shadow-sm cursor-pointer"
                   >
-                    {editingItem ? 'Simpan Perubahan Barang' : 'Tambahkan ke Inventaris'}
+                    {isUploadingPhoto
+                      ? 'Mengunggah Foto...'
+                      : editingItem
+                      ? 'Simpan Perubahan Barang'
+                      : 'Tambahkan ke Inventaris'}
                   </button>
                 </div>
               </div>
@@ -984,6 +1085,97 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                     placeholder="Catatan kondisi barang, sumber dana, nomor register, atau peruntukan operasional"
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
                   />
+                </div>
+              </div>
+
+              {/* Section 4: Foto Bukti Fisik Sarpras (Supabase Storage) */}
+              <div className="p-4 sm:p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                  <div className="flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-sm font-bold text-slate-900">
+                      4. Foto Bukti Fisik Barang (Opsional)
+                    </h4>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Otomatis dikompres (&le;1000px WebP/JPEG 0.75) &amp; disimpan ke Supabase Storage (sarpras/)
+                  </span>
+                </div>
+
+                {photoUploadError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs text-rose-800">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Gagal mengunggah foto bukti fisik</p>
+                      <p>{photoUploadError}</p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                  {formData.photoUrl ? (
+                    <div className="relative group w-32 h-24 rounded-xl overflow-hidden border border-slate-300 bg-white shrink-0">
+                      <img
+                        src={formData.photoUrl}
+                        alt="Bukti fisik barang"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setZoomedPhotoUrl(formData.photoUrl || null)}
+                        className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white cursor-pointer"
+                        title="Perbesar foto"
+                      >
+                        <ZoomIn className="w-5 h-5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-32 h-24 rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center text-slate-400 text-[11px] shrink-0">
+                      <ImageIcon className="w-5 h-5 mb-1 opacity-60" />
+                      <span>Belum ada foto</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        isUploadingPhoto
+                          ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-wait'
+                          : 'bg-white hover:bg-blue-50 border-slate-300 text-slate-800'
+                      }`}
+                    >
+                      {isUploadingPhoto ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 text-blue-600" />
+                      )}
+                      <span>
+                        {isUploadingPhoto
+                          ? 'Mengompres & Mengunggah...'
+                          : formData.photoUrl
+                          ? 'Ganti Foto Barang'
+                          : 'Unggah Foto Barang'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={isUploadingPhoto}
+                        onChange={handleInventoryPhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {formData.photoUrl && !isUploadingPhoto && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveInventoryPhoto}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus Foto</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </form>
@@ -1695,6 +1887,37 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                   <span>Tutup</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Lightbox Preview Modal */}
+      {zoomedPhotoUrl && (
+        <div
+          onClick={() => setZoomedPhotoUrl(null)}
+          className="no-print fixed inset-0 z-[70] bg-slate-900/85 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
+              <span className="text-xs font-bold text-slate-800">Pratinjau Bukti Fisik Sarpras</span>
+              <button
+                type="button"
+                onClick={() => setZoomedPhotoUrl(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-100 flex items-center justify-center max-h-[80vh]">
+              <img
+                src={zoomedPhotoUrl}
+                alt="Bukti fisik sarpras"
+                className="max-w-full max-h-[72vh] object-contain rounded-lg shadow"
+              />
             </div>
           </div>
         </div>

@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
+import {
+  triggerAttachmentDownload,
+  uploadFileToSupabase
+} from '../../services/supabaseStorageService';
 import { RoleType, AnnualReport } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
 import { ROLE_OPERATIONAL_SPECS } from '../../data/roleOperationalSpecs';
@@ -44,7 +48,8 @@ import {
   Minus,
   Percent,
   Target,
-  FileCheck2
+  FileCheck2,
+  Paperclip
 } from 'lucide-react';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
@@ -587,6 +592,61 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
     clearDirty();
     saveAnnualReport(reportState);
     showNotification('Laporan tahunan tersimpan permanen untuk akun Anda dan siap dicetak!');
+  };
+
+  const [isUploadingLampiran, setIsUploadingLampiran] = useState(false);
+  const [lampiranUploadError, setLampiranUploadError] = useState<string | null>(null);
+
+  const handleUploadAnnualLampiran = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLampiranUploadError(null);
+    setIsUploadingLampiran(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'pelaporan', {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setLampiranUploadError(
+          uploaded.error ||
+            'Gagal mengunggah lampiran laporan tahunan ke Supabase Storage. Narasi & capaian Anda tetap aman.'
+        );
+        return;
+      }
+      const updated: AnnualReport = {
+        ...reportState,
+        lampiranUrl: uploaded.url,
+        lampiranName: file.name,
+        lampiranMimeType: uploaded.mimeType || file.type || 'application/pdf'
+      };
+      clearDirty();
+      setReportState(updated);
+      saveAnnualReport(updated);
+      showNotification(`Lampiran "${file.name}" diunggah ke Supabase Storage (pelaporan/) & tersimpan!`);
+    } catch (err: any) {
+      setLampiranUploadError(
+        err?.message ||
+          'Gagal mengunggah lampiran laporan tahunan ke Supabase Storage. Narasi & capaian Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingLampiran(false);
+    }
+  };
+
+  const handleRemoveAnnualLampiran = () => {
+    setLampiranUploadError(null);
+    const updated: AnnualReport = {
+      ...reportState,
+      lampiranUrl: '',
+      lampiranName: '',
+      lampiranMimeType: ''
+    };
+    clearDirty();
+    setReportState(updated);
+    saveAnnualReport(updated);
+    showNotification('Lampiran dokumen laporan tahunan dilepas dan dibersihkan.');
   };
 
   const handleExportTemplateJson = () => {
@@ -2132,6 +2192,116 @@ export const AnnualReportView: React.FC<AnnualReportViewProps> = ({
           </span>
         </div>
         <InventoryTable role={effectiveRole} />
+      </div>
+
+      {/* Lampiran Dokumen Resmi / Scan Laporan Tahunan (Supabase Storage: pelaporan/) */}
+      <div className="p-5 bg-white border border-slate-200 rounded-xl space-y-3 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Paperclip className="w-4 h-4 text-amber-600" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Lampiran Dokumen Resmi / Scan Pengesahan Tahunan (PDF / Gambar)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Unggah scan pengesahan tahunan, berita acara audit, atau dokumen pendukung ke Supabase Storage (pelaporan/)
+              </p>
+            </div>
+          </div>
+          <label
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              isUploadingLampiran
+                ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-wait'
+                : 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900'
+            }`}
+          >
+            {isUploadingLampiran ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+            ) : (
+              <Upload className="w-3.5 h-3.5 text-amber-700" />
+            )}
+            <span>
+              {isUploadingLampiran
+                ? 'Mengunggah ke Supabase...'
+                : reportState.lampiranUrl
+                ? 'Ganti Lampiran'
+                : 'Unggah PDF / Gambar'}
+            </span>
+            <input
+              type="file"
+              accept=".pdf,image/*"
+              disabled={isUploadingLampiran}
+              onChange={handleUploadAnnualLampiran}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {lampiranUploadError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs text-rose-800">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Gagal mengunggah lampiran laporan tahunan</p>
+              <p>{lampiranUploadError}</p>
+            </div>
+          </div>
+        )}
+
+        {reportState.lampiranUrl ? (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {(reportState.lampiranMimeType?.startsWith('image/') ||
+                reportState.lampiranUrl.startsWith('data:image/')) ? (
+                <img
+                  src={reportState.lampiranUrl}
+                  alt={reportState.lampiranName || 'Lampiran laporan tahunan'}
+                  className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                  <FileText className="w-6 h-6 text-amber-700" />
+                </div>
+              )}
+              <div className="min-w-0 text-xs">
+                <div className="font-bold text-slate-900 truncate">
+                  {reportState.lampiranName || `Lampiran Laporan Tahun ${selectedYear}`}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {reportState.lampiranUrl.startsWith('data:')
+                    ? 'Format Arsip Lama (Base64) · Tetap didukung penuh'
+                    : 'Tersimpan aman di Supabase Storage (siops-attachments/pelaporan)'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerAttachmentDownload(
+                    reportState.lampiranUrl!,
+                    reportState.lampiranName || `lampiran_tahunan_${effectiveRole}_${selectedYear}`
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-amber-50 text-amber-900 border border-amber-200 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Lihat / Unduh</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveAnnualLampiran}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400 italic">
+            Belum ada file PDF atau scan gambar yang dilampirkan untuk tahun {selectedYear}.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
+import {
+  deleteSupabaseFiles,
+  triggerAttachmentDownload,
+  uploadFileToSupabase
+} from '../../services/supabaseStorageService';
 import { RoleType, MonthlyReport, OperationalKPI, TuAdminModuleType } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
 import { FullScreenFormModal } from '../common/FullScreenFormModal';
@@ -57,7 +62,8 @@ import {
   Edit3,
   Check,
   X,
-  RotateCcw
+  RotateCcw,
+  Paperclip
 } from 'lucide-react';
 import { SecretAiGeneratorModal } from '../common/SecretAiGeneratorModal';
 import { generateOfficialDocumentWord, downloadWordBlob } from '../../utils/wordExport';
@@ -694,6 +700,61 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
     clearDirty();
     saveMonthlyReport(reportState);
     showNotification('Laporan bulanan tersimpan permanen untuk akun Anda!');
+  };
+
+  const [isUploadingLampiran, setIsUploadingLampiran] = useState(false);
+  const [lampiranUploadError, setLampiranUploadError] = useState<string | null>(null);
+
+  const handleUploadMonthlyLampiran = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLampiranUploadError(null);
+    setIsUploadingLampiran(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'pelaporan', {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setLampiranUploadError(
+          uploaded.error ||
+            'Gagal mengunggah lampiran laporan bulanan ke Supabase Storage. Isi laporan Anda tetap aman dan tidak hilang.'
+        );
+        return;
+      }
+      const updated: MonthlyReport = {
+        ...reportState,
+        lampiranUrl: uploaded.url,
+        lampiranName: file.name,
+        lampiranMimeType: uploaded.mimeType || file.type || 'application/pdf'
+      };
+      clearDirty();
+      setReportState(updated);
+      saveMonthlyReport(updated);
+      showNotification(`Lampiran "${file.name}" diunggah ke Supabase Storage (pelaporan/) & tersimpan!`);
+    } catch (err: any) {
+      setLampiranUploadError(
+        err?.message ||
+          'Gagal mengunggah lampiran laporan bulanan ke Supabase Storage. Isi laporan Anda tetap aman dan tidak hilang.'
+      );
+    } finally {
+      setIsUploadingLampiran(false);
+    }
+  };
+
+  const handleRemoveMonthlyLampiran = () => {
+    setLampiranUploadError(null);
+    const updated: MonthlyReport = {
+      ...reportState,
+      lampiranUrl: '',
+      lampiranName: '',
+      lampiranMimeType: ''
+    };
+    clearDirty();
+    setReportState(updated);
+    saveMonthlyReport(updated);
+    showNotification('Lampiran dokumen laporan bulanan dilepas dan dibersihkan.');
   };
 
   const handleExportTemplateJson = () => {
@@ -2203,6 +2264,116 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
           </div>
           <InventoryTable role={effectiveRole} title={`Daftar Sarpras Keseluruhan (${roleTitle})`} />
         </div>
+      </div>
+
+      {/* Lampiran Dokumen Pendukung / Scan PDF Laporan Bulanan (Supabase Storage: pelaporan/) */}
+      <div className="p-5 bg-white border border-slate-200 rounded-xl space-y-3 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-2">
+            <Paperclip className="w-4 h-4 text-indigo-600" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Lampiran Dokumen Resmi / Scan Laporan Bulanan (PDF / Gambar)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Unggah scan pengesahan kepala sekolah, rekap presensi, atau lampiran pendukung ke Supabase Storage (pelaporan/)
+              </p>
+            </div>
+          </div>
+          <label
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              isUploadingLampiran
+                ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-wait'
+                : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800'
+            }`}
+          >
+            {isUploadingLampiran ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+            ) : (
+              <Upload className="w-3.5 h-3.5 text-indigo-600" />
+            )}
+            <span>
+              {isUploadingLampiran
+                ? 'Mengunggah ke Supabase...'
+                : reportState.lampiranUrl
+                ? 'Ganti Lampiran'
+                : 'Unggah PDF / Gambar'}
+            </span>
+            <input
+              type="file"
+              accept=".pdf,image/*"
+              disabled={isUploadingLampiran}
+              onChange={handleUploadMonthlyLampiran}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {lampiranUploadError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs text-rose-800">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Gagal mengunggah lampiran laporan bulanan</p>
+              <p>{lampiranUploadError}</p>
+            </div>
+          </div>
+        )}
+
+        {reportState.lampiranUrl ? (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              {(reportState.lampiranMimeType?.startsWith('image/') ||
+                reportState.lampiranUrl.startsWith('data:image/')) ? (
+                <img
+                  src={reportState.lampiranUrl}
+                  alt={reportState.lampiranName || 'Lampiran laporan bulanan'}
+                  className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
+                  <FileText className="w-6 h-6 text-indigo-600" />
+                </div>
+              )}
+              <div className="min-w-0 text-xs">
+                <div className="font-bold text-slate-900 truncate">
+                  {reportState.lampiranName || `Lampiran Laporan Bulan ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {reportState.lampiranUrl.startsWith('data:')
+                    ? 'Format Arsip Lama (Base64) · Tetap didukung penuh'
+                    : 'Tersimpan aman di Supabase Storage (siops-attachments/pelaporan)'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerAttachmentDownload(
+                    reportState.lampiranUrl!,
+                    reportState.lampiranName || `lampiran_bulanan_${effectiveRole}_${selectedYear}_${selectedMonth}`
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Lihat / Unduh</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveMonthlyLampiran}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400 italic">
+            Belum ada file PDF atau scan gambar yang dilampirkan untuk periode ini.
+          </p>
+        )}
       </div>
 
       {/* MODAL EDIT MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}

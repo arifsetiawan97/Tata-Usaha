@@ -5,7 +5,7 @@ import { KopSurat } from '../common/KopSurat';
 import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { KOP_BORDER_OPTIONS, extractBaseLetterhead, getUserIsolationKey } from '../../utils/letterheadHelper';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
-import { compressLogoFile } from '../../utils/imageCompression';
+import { uploadFileToSupabase, deleteSupabaseFiles } from '../../services/supabaseStorageService';
 import {
   X,
   Save,
@@ -19,7 +19,9 @@ import {
   PenTool,
   Eye,
   CheckCircle2,
-  Sliders
+  Sliders,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 
 interface SchoolConfigModalProps {
@@ -103,7 +105,9 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
   const [activeTab, setActiveTab] = useState<'kop' | 'pengesahan' | 'aplikasi' | 'backup'>('kop');
   const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [restoreFeedback, setRestoreFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const wasOpenKeyRef = useRef<string | null>(null);
+  const tempUploadedUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!isOpen) {
@@ -175,6 +179,7 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     setLogoAplikasiUrl(effectiveSchoolConfig.logoAplikasiUrl || schoolConfig.logoAplikasiUrl || '');
     setSaveFeedback(null);
     setRestoreFeedback(null);
+    tempUploadedUrlsRef.current.clear();
   }, [isOpen, effectiveSchoolConfig, schoolConfig.logoAplikasiUrl, activeOperatorRole, currentUser]);
 
   const previewKopConfig: SchoolConfig = useMemo(
@@ -192,8 +197,29 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     setTimeout(() => setSaveFeedback(null), 4000);
   };
 
+  const cleanupTempLogoUrls = (keepUrls: string[]) => {
+    const keep = new Set(keepUrls.filter(Boolean));
+    const toDelete = Array.from(tempUploadedUrlsRef.current).filter((u) => !keep.has(u));
+    if (toDelete.length > 0) {
+      void deleteSupabaseFiles(toDelete);
+    }
+    tempUploadedUrlsRef.current.clear();
+  };
+
+  const handleCloseModal = () => {
+    cleanupTempLogoUrls([]);
+    onClose();
+  };
+
   const handleSaveKopMandiri = () => {
     saveUserLetterhead(kopForm);
+    cleanupTempLogoUrls([
+      kopForm.logoKabupatenUrl,
+      kopForm.logoSekolahUrl,
+      kopForm.logoKopKiri,
+      kopForm.logoKopKanan,
+      logoAplikasiUrl
+    ]);
     showTempFeedback(
       currentUser
         ? `Kop surat pribadi akun @${currentUser.username} tersimpan permanen tanpa memengaruhi pengguna lain.`
@@ -266,6 +292,13 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
 
   const handleSaveLogoAplikasi = () => {
     updateSchoolConfig({ logoAplikasiUrl });
+    cleanupTempLogoUrls([
+      kopForm.logoKabupatenUrl,
+      kopForm.logoSekolahUrl,
+      kopForm.logoKopKiri,
+      kopForm.logoKopKanan,
+      logoAplikasiUrl
+    ]);
     showTempFeedback(
       currentUser
         ? `Logo aplikasi untuk akun @${currentUser.username} tersimpan permanen.`
@@ -275,6 +308,7 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingLogo) return;
     if (activeTab === 'kop') {
       saveUserLetterhead(kopForm);
     } else if (activeTab === 'pengesahan') {
@@ -286,6 +320,13 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     } else if (activeTab === 'aplikasi') {
       updateSchoolConfig({ logoAplikasiUrl });
     }
+    cleanupTempLogoUrls([
+      kopForm.logoKabupatenUrl,
+      kopForm.logoSekolahUrl,
+      kopForm.logoKopKiri,
+      kopForm.logoKopKanan,
+      logoAplikasiUrl
+    ]);
     onClose();
   };
 
@@ -293,11 +334,36 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setIsUploadingLogo(true);
     try {
-      const val = await compressLogoFile(file);
-      setKopForm((prev) => ({ ...prev, logoKabupatenUrl: val, logoKopKiri: val }));
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showTempFeedback(
+          uploaded.error || 'Gagal mengunggah logo kiri ke Supabase Storage. Data teks kop surat Anda tetap aman.',
+          false
+        );
+        return;
+      }
+      const prevUrl = kopForm.logoKopKiri || kopForm.logoKabupatenUrl;
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setKopForm((prev) => ({ ...prev, logoKabupatenUrl: uploadedUrl, logoKopKiri: uploadedUrl }));
+      showTempFeedback('Logo kiri berhasil diunggah ke Supabase Storage. Klik Simpan untuk menerapkan.');
     } catch (err: any) {
-      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo kiri.' });
+      showTempFeedback(
+        err?.message || 'Gagal mengunggah logo kiri ke Supabase Storage. Data teks kop surat Anda tetap aman.',
+        false
+      );
+    } finally {
+      setIsUploadingLogo(false);
     }
   };
 
@@ -305,11 +371,36 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setIsUploadingLogo(true);
     try {
-      const val = await compressLogoFile(file);
-      setKopForm((prev) => ({ ...prev, logoSekolahUrl: val, logoKopKanan: val }));
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showTempFeedback(
+          uploaded.error || 'Gagal mengunggah logo kanan ke Supabase Storage. Data teks kop surat Anda tetap aman.',
+          false
+        );
+        return;
+      }
+      const prevUrl = kopForm.logoKopKanan || kopForm.logoSekolahUrl;
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setKopForm((prev) => ({ ...prev, logoSekolahUrl: uploadedUrl, logoKopKanan: uploadedUrl }));
+      showTempFeedback('Logo kanan berhasil diunggah ke Supabase Storage. Klik Simpan untuk menerapkan.');
     } catch (err: any) {
-      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo kanan.' });
+      showTempFeedback(
+        err?.message || 'Gagal mengunggah logo kanan ke Supabase Storage. Data teks kop surat Anda tetap aman.',
+        false
+      );
+    } finally {
+      setIsUploadingLogo(false);
     }
   };
 
@@ -317,11 +408,36 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setIsUploadingLogo(true);
     try {
-      const val = await compressLogoFile(file);
-      setLogoAplikasiUrl(val);
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showTempFeedback(
+          uploaded.error || 'Gagal mengunggah logo aplikasi ke Supabase Storage. Pengaturan lain tetap aman.',
+          false
+        );
+        return;
+      }
+      const prevUrl = logoAplikasiUrl;
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setLogoAplikasiUrl(uploadedUrl);
+      showTempFeedback('Logo aplikasi berhasil diunggah ke Supabase Storage. Klik Simpan untuk menerapkan.');
     } catch (err: any) {
-      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo aplikasi.' });
+      showTempFeedback(
+        err?.message || 'Gagal mengunggah logo aplikasi ke Supabase Storage. Pengaturan lain tetap aman.',
+        false
+      );
+    } finally {
+      setIsUploadingLogo(false);
     }
   };
 
@@ -367,7 +483,7 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
   return (
     <FullScreenFormModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleCloseModal}
       title="Manajemen Kop Surat & Lembar Pengesahan Mandiri"
       subtitle={
         currentUser
@@ -440,7 +556,7 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseModal}
               className="px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
             >
               Tutup
@@ -449,10 +565,11 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
               <button
                 type="submit"
                 form="school-config-fullscreen-form"
-                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer shadow-sm"
+                disabled={isUploadingLogo}
+                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-xl transition-colors cursor-pointer shadow-sm"
               >
                 <Save className="w-4 h-4" />
-                <span>Simpan &amp; Tutup</span>
+                <span>{isUploadingLogo ? 'Mengunggah Logo...' : 'Simpan & Tutup'}</span>
               </button>
             )}
           </div>
@@ -468,7 +585,11 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                   : 'bg-rose-50 border-rose-200 text-rose-900'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              {saveFeedback.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              )}
               <span>{saveFeedback.text}</span>
             </div>
           )}
@@ -524,10 +645,10 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <label className="flex-1 cursor-pointer flex items-center justify-center gap-1 px-2 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold">
-                      <Upload className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Unggah Logo Kiri</span>
-                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" onChange={handleUploadLogoKiri} className="hidden" />
+                    <label className={`flex-1 cursor-pointer flex items-center justify-center gap-1 px-2 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{isUploadingLogo ? 'Mengunggah...' : 'Unggah Logo Kiri'}</span>
+                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={handleUploadLogoKiri} className="hidden" />
                     </label>
                     {(kopForm.logoKopKiri || kopForm.logoKabupatenUrl) && (
                       <button
@@ -560,10 +681,10 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <label className="flex-1 cursor-pointer flex items-center justify-center gap-1 px-2 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold">
-                      <Upload className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Unggah Logo Kanan</span>
-                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" onChange={handleUploadLogoKanan} className="hidden" />
+                    <label className={`flex-1 cursor-pointer flex items-center justify-center gap-1 px-2 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{isUploadingLogo ? 'Mengunggah...' : 'Unggah Logo Kanan'}</span>
+                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={handleUploadLogoKanan} className="hidden" />
                     </label>
                     {(kopForm.logoKopKanan || kopForm.logoSekolahUrl) && (
                       <button
@@ -1038,10 +1159,10 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Unggah Logo Aplikasi (PNG/JPEG)</span>
-                    <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" onChange={handleUploadLogoAplikasi} className="hidden" />
+                  <label className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                    {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{isUploadingLogo ? 'Mengunggah...' : 'Unggah Logo Aplikasi (PNG/JPEG)'}</span>
+                    <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={handleUploadLogoAplikasi} className="hidden" />
                   </label>
                   {logoAplikasiUrl && (
                     <button

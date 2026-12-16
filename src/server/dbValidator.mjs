@@ -298,6 +298,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           ...(rawTanggal ? { tanggalPengadaan: rawTanggal } : {}),
           ...(validBulan !== undefined ? { bulanPengadaan: validBulan } : {}),
           tahunPengadaan: validTahun,
+          ...(typeof record.photoUrl === 'string' && record.photoUrl.trim()
+            ? { photoUrl: asTrimmedString(record.photoUrl, 1_900_000) }
+            : { photoUrl: '' }),
           keterangan: asTrimmedString(record.keterangan, 1000)
         }
       };
@@ -380,7 +383,14 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           solutions: Array.isArray(record.solutions) ? record.solutions.map(String) : [],
           approvalStatus: ['draft', 'diajukan', 'disetujui_kasubag', 'disahkan_kepsek'].includes(record.approvalStatus)
             ? record.approvalStatus
-            : 'draft'
+            : 'draft',
+          ...(typeof record.lampiranUrl === 'string' && record.lampiranUrl.trim()
+            ? {
+                lampiranUrl: asTrimmedString(record.lampiranUrl, 1_900_000),
+                lampiranName: asTrimmedString(record.lampiranName, 240),
+                lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
+              }
+            : {})
         }
       };
     }
@@ -406,7 +416,14 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
             : [],
           approvalStatus: ['draft', 'diajukan', 'disetujui_kasubag', 'disahkan_kepsek'].includes(record.approvalStatus)
             ? record.approvalStatus
-            : 'draft'
+            : 'draft',
+          ...(typeof record.lampiranUrl === 'string' && record.lampiranUrl.trim()
+            ? {
+                lampiranUrl: asTrimmedString(record.lampiranUrl, 1_900_000),
+                lampiranName: asTrimmedString(record.lampiranName, 240),
+                lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
+              }
+            : {})
         }
       };
     }
@@ -425,7 +442,14 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           title,
           regNumber: asTrimmedString(record.regNumber, 120) || `ARS/${new Date().getFullYear()}`,
           nomorSurat: asTrimmedString(record.nomorSurat, 120) || '-',
-          dateArchived: asTrimmedString(record.dateArchived, 40) || new Date().toISOString()
+          dateArchived: asTrimmedString(record.dateArchived, 40) || new Date().toISOString(),
+          ...(typeof record.lampiranUrl === 'string' && record.lampiranUrl.trim()
+            ? {
+                lampiranUrl: asTrimmedString(record.lampiranUrl, 1_900_000),
+                lampiranName: asTrimmedString(record.lampiranName, 240),
+                lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
+              }
+            : {})
         }
       };
     }
@@ -510,6 +534,13 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           tanggal,
           keterangan: asTrimmedString(record.keterangan, 500),
           petugas: asTrimmedString(record.petugas, 160),
+          ...(typeof record.lampiranUrl === 'string' && record.lampiranUrl.trim()
+            ? {
+                lampiranUrl: asTrimmedString(record.lampiranUrl, 1_900_000),
+                lampiranName: asTrimmedString(record.lampiranName, 240),
+                lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
+              }
+            : {}),
           createdAt: asTrimmedString(record.createdAt, 40) || new Date().toISOString(),
           updatedAt: new Date().toISOString()
         }

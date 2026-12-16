@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
   FileCheck2,
   FileText,
   FileUp,
+  Loader2,
   Plus,
   RotateCcw,
   Save,
@@ -15,11 +16,11 @@ import {
 import { useApp } from '../../context/AppContext';
 import { AdminLetterFormatTemplate, AdminLetterLayoutMode } from '../../types';
 import { storageService } from '../../services/storageService';
+import { deleteSupabaseFiles, uploadFileToSupabase } from '../../services/supabaseStorageService';
 import {
   DEFAULT_ADMIN_LETTER_TEMPLATES,
   resolveEffectiveLetterTemplates
 } from '../../utils/suratResmiHelper';
-import { compressDocumentImageFile } from '../../utils/imageCompression';
 
 interface AdminLetterFormatsTabProps {
   onNotice: (ok: boolean, text: string) => void;
@@ -27,7 +28,7 @@ interface AdminLetterFormatsTabProps {
 }
 
 const BUILTIN_IDS = new Set(DEFAULT_ADMIN_LETTER_TEMPLATES.map(t => t.id));
-const MAX_UPLOAD_BYTES = 1_200_000; // ~1.2 MB binary -> <= 1.65 MB base64 DataURL (under 1.8 MB server limit)
+const MAX_UPLOAD_BYTES = 10_000_000; // 10 MB cap in Supabase Storage (siops-attachments)
 
 const TAG_CHIPS = [
   '{{nama_sekolah}}',
@@ -75,8 +76,10 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
     'introParagraph'
   );
   const [saving, setSaving] = useState(false);
+  const [uploadingAsset, setUploadingAsset] = useState(false);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const tempUploadedUrlsRef = useRef<Set<string>>(new Set());
 
   // Sync only when external siteSettings updates and Admin doesn't have unsaved local edits
   useEffect(() => {
@@ -154,69 +157,86 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
     onNotice(true, 'Seluruh jenis surat dipulihkan ke standar bawaan. Tekan Simpan untuk menerapkan.');
   };
 
-  const handleUploadDocxForTemplate = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadDocxForTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !activeTemplate) return;
     if (!/\.docx$/i.test(file.name)) {
       onNotice(false, 'Unggah file berformat .docx (Microsoft Word).');
-      e.target.value = '';
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
       onNotice(
         false,
-        `Ukuran file "${file.name}" melebihi batas 1,2 MB. Kompres gambar/logo di dalam Word lalu unggah kembali.`
+        `Ukuran file "${file.name}" melebihi batas 10 MB.`
       );
-      e.target.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
+    setUploadingAsset(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah');
+      if (!uploaded.ok || !uploaded.url) {
+        onNotice(false, uploaded.error || `Gagal mengunggah file Word "${file.name}" ke Supabase Storage. Draft format tetap aman.`);
+        return;
+      }
+      const prevUrl = activeTemplate.docxTemplateBase64;
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
       updateActiveTemplate({
-        docxTemplateBase64: String(reader.result || ''),
+        docxTemplateBase64: uploadedUrl,
         docxTemplateFileName: file.name
       });
-      onNotice(true, `File Word "${file.name}" dipasang untuk ${activeTemplate.label}. Jangan lupa klik Simpan.`);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      onNotice(true, `File Word "${file.name}" diunggah ke Supabase Storage untuk ${activeTemplate.label}. Jangan lupa klik Simpan.`);
+    } catch (err: any) {
+      onNotice(false, err?.message || `Gagal mengunggah file Word "${file.name}" ke Supabase Storage. Draft format tetap aman.`);
+    } finally {
+      setUploadingAsset(false);
+    }
   };
 
   const handleUploadVisualRef = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !activeTemplate) return;
-    if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
-      try {
-        const compressed = await compressDocumentImageFile(file);
-        updateActiveTemplate({
-          visualRefBase64: compressed,
-          visualRefFileName: file.name,
-          visualRefMimeType: compressed.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg'
-        });
-        onNotice(true, `Gambar referensi "${file.name}" dikompres otomatis & dipasang untuk ${activeTemplate.label}. Klik Simpan untuk menerapkan.`);
-      } catch (err: any) {
-        onNotice(false, err?.message || `Gagal memproses gambar contoh "${file.name}".`);
-      }
-      return;
-    }
     if (file.size > MAX_UPLOAD_BYTES) {
       onNotice(
         false,
-        `Ukuran file contoh "${file.name}" melebihi batas 1,2 MB agar database tetap ringan.`
+        `Ukuran file contoh "${file.name}" melebihi batas 10 MB.`
       );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      updateActiveTemplate({
-        visualRefBase64: String(reader.result || ''),
-        visualRefFileName: file.name,
-        visualRefMimeType: file.type || 'application/pdf'
+    setUploadingAsset(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        maxWidth: 1000,
+        quality: 0.75
       });
-      onNotice(true, `Contoh referensi "${file.name}" dipasang untuk ${activeTemplate.label}. Klik Simpan untuk menerapkan.`);
-    };
-    reader.readAsDataURL(file);
+      if (!uploaded.ok || !uploaded.url) {
+        onNotice(false, uploaded.error || `Gagal mengunggah contoh referensi "${file.name}" ke Supabase Storage. Draft format tetap aman.`);
+        return;
+      }
+      const prevUrl = activeTemplate.visualRefBase64;
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      updateActiveTemplate({
+        visualRefBase64: uploadedUrl,
+        visualRefFileName: file.name,
+        visualRefMimeType: uploaded.mimeType || file.type || 'application/pdf'
+      });
+      onNotice(true, `Contoh referensi "${file.name}" diunggah ke Supabase Storage untuk ${activeTemplate.label}. Klik Simpan untuk menerapkan.`);
+    } catch (err: any) {
+      onNotice(false, err?.message || `Gagal mengunggah contoh referensi "${file.name}" ke Supabase Storage. Draft format tetap aman.`);
+    } finally {
+      setUploadingAsset(false);
+    }
   };
 
   const handleInsertTag = (tag: string) => {
@@ -227,7 +247,7 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
   };
 
   const handleSaveAll = async () => {
-    if (saving) return;
+    if (saving || uploadingAsset) return;
     setSaving(true);
     try {
       const sanitized = draftTemplates.map(t => ({
@@ -236,10 +256,20 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
         heading: (t.heading || t.label).trim().toUpperCase(),
         nomorPrefix: (t.nomorPrefix || '421.3').trim()
       }));
+      const keepUrls = new Set<string>();
+      for (const item of sanitized) {
+        if (item.docxTemplateBase64) keepUrls.add(item.docxTemplateBase64);
+        if (item.visualRefBase64) keepUrls.add(item.visualRefBase64);
+      }
       const res = await storageService.adminUpdateSiteSettings({
         officialLetterTemplates: sanitized
       });
       if (res.ok) {
+        const unusedTemps = Array.from(tempUploadedUrlsRef.current).filter(u => !keepUrls.has(u));
+        if (unusedTemps.length > 0) {
+          void deleteSupabaseFiles(unusedTemps);
+        }
+        tempUploadedUrlsRef.current.clear();
         setDirty(false);
         await Promise.all([onRefreshDashboard(), refreshAccessState(true)]);
         onNotice(
@@ -708,15 +738,16 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
               <p className="text-[10.5px] text-slate-400 leading-snug">
                 {activeTemplate.docxTemplateFileName
                   ? `Terpasang: ${activeTemplate.docxTemplateFileName}`
-                  : 'Opsional (maks 1,2 MB): unggah format Word sekolah Anda untuk dipakai semua operator saat mengunduh .docx.'}
+                  : 'Opsional (maks 10 MB): unggah format Word sekolah Anda ke Supabase Storage untuk dipakai semua operator saat mengunduh .docx.'}
               </p>
               <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-[11px] cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{activeTemplate.docxTemplateBase64 ? 'Ganti .docx' : 'Unggah .docx'}</span>
+                <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-[11px] cursor-pointer ${uploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                  {uploadingAsset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  <span>{uploadingAsset ? 'Mengunggah...' : activeTemplate.docxTemplateBase64 ? 'Ganti .docx' : 'Unggah .docx'}</span>
                   <input
                     type="file"
                     accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    disabled={uploadingAsset}
                     onChange={handleUploadDocxForTemplate}
                     className="hidden"
                   />
@@ -724,12 +755,17 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
                 {activeTemplate.docxTemplateBase64 && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const prevUrl = activeTemplate.docxTemplateBase64;
+                      if (prevUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+                        tempUploadedUrlsRef.current.delete(prevUrl);
+                        void deleteSupabaseFiles([prevUrl]);
+                      }
                       updateActiveTemplate({
                         docxTemplateBase64: undefined,
                         docxTemplateFileName: undefined
-                      })
-                    }
+                      });
+                    }}
                     className="px-2 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 text-[11px] font-semibold cursor-pointer"
                   >
                     Hapus
@@ -746,15 +782,16 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
               <p className="text-[10.5px] text-slate-400 leading-snug">
                 {activeTemplate.visualRefFileName
                   ? `Terpasang: ${activeTemplate.visualRefFileName}`
-                  : 'Opsional (maks 1,2 MB): unggah contoh PDF atau foto surat resmi jenis ini sebagai acuan operator.'}
+                  : 'Opsional (maks 10 MB): unggah contoh PDF atau foto surat resmi (dikompres <=1000px) ke Supabase Storage.'}
               </p>
               <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-[11px] cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{activeTemplate.visualRefBase64 ? 'Ganti Contoh' : 'Unggah PDF/Gambar'}</span>
+                <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-[11px] cursor-pointer ${uploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                  {uploadingAsset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  <span>{uploadingAsset ? 'Mengunggah...' : activeTemplate.visualRefBase64 ? 'Ganti Contoh' : 'Unggah PDF/Gambar'}</span>
                   <input
                     type="file"
                     accept=".pdf,image/*"
+                    disabled={uploadingAsset}
                     onChange={handleUploadVisualRef}
                     className="hidden"
                   />
@@ -762,13 +799,18 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
                 {activeTemplate.visualRefBase64 && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const prevUrl = activeTemplate.visualRefBase64;
+                      if (prevUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+                        tempUploadedUrlsRef.current.delete(prevUrl);
+                        void deleteSupabaseFiles([prevUrl]);
+                      }
                       updateActiveTemplate({
                         visualRefBase64: undefined,
                         visualRefFileName: undefined,
                         visualRefMimeType: undefined
-                      })
-                    }
+                      });
+                    }}
                     className="px-2 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 text-[11px] font-semibold cursor-pointer"
                   >
                     Hapus

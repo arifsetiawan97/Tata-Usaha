@@ -15,12 +15,15 @@ import {
 import { BackgroundConfig, BackgroundMode } from '../../types';
 import {
   BackgroundPresetOption,
-  compressImageFileToDataUrl,
   isSafeBackgroundImageUrl,
   MAIN_BACKGROUND_PRESETS,
   resolveBackgroundPresentation,
   SERVICE_BACKGROUND_PRESETS
 } from '../../utils/backgroundHelper';
+import {
+  deleteSupabaseFiles,
+  uploadFileToSupabase
+} from '../../services/supabaseStorageService';
 import { FullScreenFormModal } from './FullScreenFormModal';
 
 interface BackgroundCustomizerPanelProps {
@@ -91,6 +94,7 @@ export const BackgroundCustomizerPanel: React.FC<BackgroundCustomizerPanelProps>
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tempUploadedBgUrlsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const mode = normalizeInitialMode(initialConfig);
@@ -173,11 +177,31 @@ export const BackgroundCustomizerPanel: React.FC<BackgroundCustomizerPanelProps>
     setLocalError(null);
     setIsProcessingImage(true);
     try {
-      const compressed = await compressImageFileToDataUrl(file);
-      setImageUrl(compressed);
+      const uploadRes = await uploadFileToSupabase(file, 'profil-sekolah', {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploadRes.ok || !uploadRes.url) {
+        setLocalError(
+          uploadRes.error ||
+            'Gagal mengunggah foto latar belakang ke Supabase Storage. Pengaturan lain tetap dipertahankan.'
+        );
+        return;
+      }
+      const uploadedUrl = uploadRes.url;
+      tempUploadedBgUrlsRef.current.add(uploadedUrl);
+      setImageUrl(prevUrl => {
+        if (prevUrl && tempUploadedBgUrlsRef.current.has(prevUrl) && prevUrl !== uploadedUrl) {
+          tempUploadedBgUrlsRef.current.delete(prevUrl);
+          void deleteSupabaseFiles([prevUrl]);
+        }
+        return uploadedUrl;
+      });
       setActiveTab('image');
     } catch (err: any) {
-      setLocalError(err?.message || 'Gagal memproses berkas foto.');
+      setLocalError(
+        err?.message || 'Gagal mengunggah berkas foto ke Supabase Storage. Pengaturan saat ini tetap aman.'
+      );
     } finally {
       setIsProcessingImage(false);
     }
@@ -196,7 +220,25 @@ export const BackgroundCustomizerPanel: React.FC<BackgroundCustomizerPanelProps>
         return;
       }
     }
+    const discarded = Array.from(tempUploadedBgUrlsRef.current).filter(
+      u => u !== draftConfig.imageUrl
+    );
+    tempUploadedBgUrlsRef.current.clear();
+    if (discarded.length > 0) {
+      void deleteSupabaseFiles(discarded);
+    }
     await onSave(draftConfig);
+  };
+
+  const handleCancelWithCleanup = () => {
+    const discarded = Array.from(tempUploadedBgUrlsRef.current).filter(
+      u => u !== initialConfig?.imageUrl
+    );
+    tempUploadedBgUrlsRef.current.clear();
+    if (discarded.length > 0) {
+      void deleteSupabaseFiles(discarded);
+    }
+    onCancel?.();
   };
 
   return (
@@ -592,7 +634,7 @@ export const BackgroundCustomizerPanel: React.FC<BackgroundCustomizerPanelProps>
         {onCancel && (
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleCancelWithCleanup}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
               isDarkUi
                 ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'

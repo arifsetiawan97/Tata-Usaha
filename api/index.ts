@@ -32,6 +32,7 @@ import {
   handleGenerateTaskDescription,
   handleSuggestCategories
 } from '../src/server/geminiHandlers.mjs';
+import { handleStorageDelete, handleStorageUpload } from '../src/server/supabaseStorage.mjs';
 
 function safeDecode(part: string): string {
   try {
@@ -155,6 +156,13 @@ export default async function handler(req: any, res: any) {
         return res.status(405).json({ error: 'Method not allowed' });
       }
       return await handleProtectedDeleteAccessUser(segments[1] || '', req, res);
+    }
+
+    if (head === 'storage') {
+      const action = segments[1] || '';
+      if (action === 'upload') return await handleStorageUpload(req, res);
+      if (action === 'delete') return await handleStorageDelete(req, res);
+      return res.status(404).json({ ok: false, error: `Endpoint storage tidak ditemukan: ${action}` });
     }
 
     if (head === 'gemini') {

@@ -1,5 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import {
+  deleteSupabaseFiles,
+  triggerAttachmentDownload,
+  uploadFileToSupabase
+} from '../../services/supabaseStorageService';
 import { RoleType, TaskLog, TuAdminModuleType, TuAdminRecord } from '../../types';
 import {
   buildAutoTaskPayloadForTuRecord,
@@ -38,7 +43,12 @@ import {
   UserCheck,
   Users,
   X,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Paperclip,
+  Upload,
+  Download,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
 
 interface TuAdministrationManagerProps {
@@ -123,6 +133,10 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
   const [recordToJournal, setRecordToJournal] = useState<boolean>(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState<boolean>(false);
+  const [isUploadingLampiran, setIsUploadingLampiran] = useState<boolean>(false);
+  const [lampiranUploadError, setLampiranUploadError] = useState<string | null>(null);
+  const tempLampiranUrlsRef = useRef<Set<string>>(new Set());
+  const storageFolder = isPerpusMode ? 'perpustakaan' : 'tata-usaha';
 
   // Unified form state across the 4 TU administration books
   const [formState, setFormState] = useState<Partial<TuAdminRecord>>({});
@@ -329,12 +343,16 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
       });
     }
 
+    setLampiranUploadError(null);
+    tempLampiranUrlsRef.current.clear();
     setIsFormOpen(true);
   };
 
   const openEditModal = (rec: TuAdminRecord) => {
     setEditingRecord(rec);
     setRecordToJournal(Boolean(rec.linkedTaskId));
+    setLampiranUploadError(null);
+    tempLampiranUrlsRef.current.clear();
     setFormState({
       ...rec,
       ...(rec.moduleType === 'surat_agenda' ? { tanggalSurat: rec.tanggalSurat || rec.tanggal } : {}),
@@ -343,9 +361,73 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
     setIsFormOpen(true);
   };
 
+  const handleCloseFormModal = () => {
+    if (tempLampiranUrlsRef.current.size > 0) {
+      void deleteSupabaseFiles(Array.from(tempLampiranUrlsRef.current));
+      tempLampiranUrlsRef.current.clear();
+    }
+    setLampiranUploadError(null);
+    setIsFormOpen(false);
+  };
+
+  const handleUploadTuLampiran = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLampiranUploadError(null);
+    setIsUploadingLampiran(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, storageFolder, {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        setLampiranUploadError(
+          uploaded.error ||
+            'Gagal mengunggah lampiran berkas ke Supabase Storage. Data formulir Anda tetap aman.'
+        );
+        return;
+      }
+      const prevUrl = formState.lampiranUrl;
+      tempLampiranUrlsRef.current.add(uploaded.url);
+      if (prevUrl && prevUrl !== uploaded.url && tempLampiranUrlsRef.current.has(prevUrl)) {
+        tempLampiranUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setFormState(p => ({
+        ...p,
+        lampiranUrl: uploaded.url,
+        lampiranName: file.name,
+        lampiranMimeType: uploaded.mimeType || file.type || 'application/pdf'
+      }));
+    } catch (err: any) {
+      setLampiranUploadError(
+        err?.message ||
+          'Gagal mengunggah lampiran berkas ke Supabase Storage. Data formulir Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingLampiran(false);
+    }
+  };
+
+  const handleRemoveTuLampiran = () => {
+    const prevUrl = formState.lampiranUrl;
+    if (prevUrl && tempLampiranUrlsRef.current.has(prevUrl)) {
+      tempLampiranUrlsRef.current.delete(prevUrl);
+      void deleteSupabaseFiles([prevUrl]);
+    }
+    setLampiranUploadError(null);
+    setFormState(p => ({
+      ...p,
+      lampiranUrl: '',
+      lampiranName: '',
+      lampiranMimeType: ''
+    }));
+  };
+
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (isSaving || isUploadingLampiran) return;
 
     const cleanTanggal = (formState.tanggal || todayStr).trim();
     const resolvedSourceRole: RoleType = editingRecord?.sourceRole || activeRole;
@@ -428,6 +510,12 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
         }
       }
 
+      const keptUrl = payloadBase.lampiranUrl || '';
+      const unusedTemps = Array.from(tempLampiranUrlsRef.current).filter(u => u !== keptUrl);
+      if (unusedTemps.length > 0) {
+        void deleteSupabaseFiles(unusedTemps);
+      }
+      tempLampiranUrlsRef.current.clear();
       setIsFormOpen(false);
       setEditingRecord(null);
       showLocalNotice(
@@ -1260,6 +1348,22 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
 
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        {rec.lampiranUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerAttachmentDownload(
+                                rec.lampiranUrl!,
+                                rec.lampiranName || `${rec.moduleType}_${rec.id}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10.5px] font-bold cursor-pointer"
+                            title={rec.lampiranName || 'Unduh / lihat lampiran berkas'}
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            <span>Lampiran</span>
+                          </button>
+                        )}
                         {syncedToMyJournalIds.has(rec.id) ? (
                           <span
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold"
@@ -1309,7 +1413,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
       {isFormOpen && (
         <FullScreenFormModal
           isOpen={isFormOpen}
-          onClose={() => setIsFormOpen(false)}
+          onClose={handleCloseFormModal}
           title={
             <>
               {editingRecord ? 'Perbarui' : 'Tambah'}{' '}
@@ -1333,7 +1437,7 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
               <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setIsFormOpen(false)}
+                  onClick={handleCloseFormModal}
                   className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold cursor-pointer"
                 >
                   Batal
@@ -1341,10 +1445,16 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                 <button
                   type="submit"
                   form="tu-admin-fullscreen-form"
-                  disabled={isSaving}
+                  disabled={isSaving || isUploadingLampiran}
                   className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
                 >
-                  {isSaving ? 'Menyimpan...' : editingRecord ? 'Simpan Perubahan' : 'Simpan Catatan'}
+                  {isUploadingLampiran
+                    ? 'Mengunggah Berkas...'
+                    : isSaving
+                    ? 'Menyimpan...'
+                    : editingRecord
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Catatan'}
                 </button>
               </div>
             </div>
@@ -2119,6 +2229,109 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                   placeholder="Catatan verifikasi, map arsip, atau informasi tambahan..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-900"
                 />
+              </div>
+
+              {/* Lampiran Dokumen / Scan Berkas (Supabase Storage) */}
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-slate-800">
+                    <Paperclip className="w-4 h-4 text-sky-700" />
+                    <span>Lampiran Scan Berkas / Dokumen PDF (Opsional)</span>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Disimpan ke Supabase Storage ({storageFolder}/)
+                  </span>
+                </div>
+
+                {lampiranUploadError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-800">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Gagal mengunggah lampiran berkas</p>
+                      <p>{lampiranUploadError}</p>
+                    </div>
+                  </div>
+                )}
+
+                {formState.lampiranUrl && (
+                  <div className="p-2.5 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {(formState.lampiranMimeType?.startsWith('image/') ||
+                        formState.lampiranUrl.startsWith('data:image/')) ? (
+                        <img
+                          src={formState.lampiranUrl}
+                          alt={formState.lampiranName || 'Lampiran'}
+                          className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
+                          <FileText className="w-5 h-5 text-sky-700" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">
+                          {formState.lampiranName || 'Berkas Lampiran'}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500">
+                          {formState.lampiranUrl.startsWith('data:')
+                            ? 'Format Lama (Base64) · Tetap kompatibel'
+                            : 'Tersimpan aman di Supabase Storage'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerAttachmentDownload(
+                            formState.lampiranUrl!,
+                            formState.lampiranName || 'lampiran_tu'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-lg font-semibold cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Lihat / Unduh</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveTuLampiran}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    isUploadingLampiran
+                      ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-wait'
+                      : 'bg-white hover:bg-sky-50 border-slate-300 text-slate-800'
+                  }`}
+                >
+                  {isUploadingLampiran ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-700" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5 text-sky-700" />
+                  )}
+                  <span>
+                    {isUploadingLampiran
+                      ? 'Mengompres & Mengunggah...'
+                      : formState.lampiranUrl
+                      ? 'Ganti Lampiran (PDF / Gambar)'
+                      : 'Unggah Scan / PDF Berkas'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*"
+                    disabled={isUploadingLampiran}
+                    onChange={handleUploadTuLampiran}
+                    className="hidden"
+                  />
+                </label>
               </div>
 
               <label className="flex items-start gap-2.5 p-3 rounded-xl border border-sky-200 bg-sky-50/70 cursor-pointer">

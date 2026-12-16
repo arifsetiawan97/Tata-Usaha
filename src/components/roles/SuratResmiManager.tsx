@@ -17,10 +17,13 @@ import {
 } from '../../types';
 import { getLocalTodayStr } from '../../utils/taskClassification';
 import {
-  compressDocumentImageFile,
-  compressLogoDataUrl,
-  compressLogoFile
+  compressLogoDataUrl
 } from '../../utils/imageCompression';
+import {
+  deleteSupabaseFiles,
+  isLegacyDataUrl,
+  uploadFileToSupabase
+} from '../../services/supabaseStorageService';
 import {
   OfficialLetterData,
   OfficialLetterKind,
@@ -52,7 +55,8 @@ import {
   Settings2,
   X,
   Plus,
-  FileCheck2
+  FileCheck2,
+  Loader2
 } from 'lucide-react';
 
 interface SuratResmiManagerProps {
@@ -282,7 +286,9 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
   const [isReferencePdfOpen, setIsReferencePdfOpen] = useState<boolean>(false);
   const [isExportingDocx, setIsExportingDocx] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isUploadingAsset, setIsUploadingAsset] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const storageFolder = role === 'PERPUS' ? 'perpustakaan' : 'tata-usaha';
 
   const [formState, setFormState] = useState<OfficialLetterData>(() => ({
     jenisSurat: activeTemplate.label,
@@ -784,8 +790,12 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         : `${activeTemplate.label}: ${shortRecipient} — ${formState.keterangan.trim()}`;
 
       const [compactLogoKiri, compactLogoKanan] = await Promise.all([
-        formState.kop.logoKiri ? compressLogoDataUrl(formState.kop.logoKiri) : Promise.resolve(''),
-        formState.kop.logoKanan ? compressLogoDataUrl(formState.kop.logoKanan) : Promise.resolve('')
+        formState.kop.logoKiri && isLegacyDataUrl(formState.kop.logoKiri)
+          ? compressLogoDataUrl(formState.kop.logoKiri)
+          : Promise.resolve(formState.kop.logoKiri || ''),
+        formState.kop.logoKanan && isLegacyDataUrl(formState.kop.logoKanan)
+          ? compressLogoDataUrl(formState.kop.logoKanan)
+          : Promise.resolve(formState.kop.logoKanan || '')
       ]);
 
       const record: SavedBeritaAcaraRecord = {
@@ -945,76 +955,104 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     }
   };
 
-  const handleUploadCustomDocx = (
+  const handleUploadCustomDocx = async (
     e: React.ChangeEvent<HTMLInputElement>,
     tpl: AdminLetterFormatTemplate
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!/\.docx$/i.test(file.name)) {
       showToast('Untuk isi otomatis ke file Word, unggah file berformat .docx.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
+    setIsUploadingAsset(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, storageFolder);
+      if (!uploaded.ok || !uploaded.url) {
+        showToast(uploaded.error || 'Gagal mengunggah template Word (.docx) ke Supabase Storage. Data surat tetap aman.');
+        return;
+      }
+      const uploadedUrl = uploaded.url;
+      const prevUrl = customDocxTemplates[tpl.id]?.dataUrl || customDocxTemplates[tpl.label]?.dataUrl;
+      if (prevUrl && prevUrl !== uploadedUrl) {
+        void deleteSupabaseFiles([prevUrl]);
+      }
       setCustomDocxTemplates(prev => ({
         ...prev,
         [tpl.id]: {
           kind: tpl.label,
           fileName: file.name,
-          dataUrl,
+          dataUrl: uploadedUrl,
           uploadedAt: new Date().toISOString()
         }
       }));
-      showToast(`Template Word lokal "${file.name}" berhasil dipasang untuk ${tpl.label}.`);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      showToast(`Template Word "${file.name}" diunggah ke Supabase Storage (${storageFolder}/) untuk ${tpl.label}.`);
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengunggah template Word (.docx) ke Supabase Storage. Data surat tetap aman.');
+    } finally {
+      setIsUploadingAsset(false);
+    }
   };
 
   const handleUploadVisualRef = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
     e.target.value = '';
-    if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
-      try {
-        const compressedUrl = await compressDocumentImageFile(file);
-        setVisualTemplateRef({
-          fileName: file.name,
-          mimeType: compressedUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg',
-          dataUrl: compressedUrl,
-          uploadedAt: new Date().toISOString()
-        });
-        showToast(`Gambar referensi "${file.name}" dikompres otomatis & disimpan.`);
-      } catch (err: any) {
-        showToast(err?.message || 'Gagal mengompresi gambar referensi.');
+    if (!file) return;
+    setIsUploadingAsset(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, storageFolder, {
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showToast(uploaded.error || 'Gagal mengunggah file referensi ke Supabase Storage. Data formulir tetap aman.');
+        return;
       }
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
+      const uploadedUrl = uploaded.url;
+      const prevUrl = visualTemplateRef?.dataUrl;
+      if (prevUrl && prevUrl !== uploadedUrl) {
+        void deleteSupabaseFiles([prevUrl]);
+      }
       setVisualTemplateRef({
         fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        dataUrl: String(reader.result || ''),
+        mimeType: uploaded.mimeType || file.type || 'application/octet-stream',
+        dataUrl: uploadedUrl,
         uploadedAt: new Date().toISOString()
       });
-      showToast(`File referensi format "${file.name}" berhasil disimpan.`);
-    };
-    reader.readAsDataURL(file);
+      showToast(`File referensi "${file.name}" diunggah ke Supabase Storage (${storageFolder}/).`);
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengunggah file referensi ke Supabase Storage. Data formulir tetap aman.');
+    } finally {
+      setIsUploadingAsset(false);
+    }
   };
 
   const handleUploadKopLogo = async (side: 'logoKiri' | 'logoKanan', e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
     e.target.value = '';
+    if (!file) return;
+    setIsUploadingAsset(true);
     try {
-      const compressedLogo = await compressLogoFile(file);
-      updateKopField(side, compressedLogo);
-      showToast(`Logo ${side === 'logoKiri' ? 'Kiri' : 'Kanan'} dikompres otomatis & diperbarui.`);
+      const prevUrl = formState.kop[side];
+      const uploaded = await uploadFileToSupabase(file, storageFolder, {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showToast(uploaded.error || 'Gagal mengunggah logo Kop Surat ke Supabase Storage. Teks surat Anda tetap aman.');
+        return;
+      }
+      if (prevUrl && prevUrl !== uploaded.url) {
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      updateKopField(side, uploaded.url);
+      showToast(`Logo ${side === 'logoKiri' ? 'Kiri' : 'Kanan'} diunggah ke Supabase Storage (${storageFolder}/).`);
     } catch (err: any) {
-      showToast(err?.message || 'Gagal memproses gambar logo Kop Surat.');
+      showToast(err?.message || 'Gagal mengunggah logo Kop Surat ke Supabase Storage. Teks surat Anda tetap aman.');
+    } finally {
+      setIsUploadingAsset(false);
     }
   };
 
@@ -2820,12 +2858,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap">
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{entry ? 'Ganti .docx' : 'Unggah .docx'}</span>
+                      <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${isUploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                        {isUploadingAsset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                        <span>{isUploadingAsset ? 'Mengunggah...' : entry ? 'Ganti .docx' : 'Unggah .docx'}</span>
                         <input
                           type="file"
                           accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                          disabled={isUploadingAsset}
                           onChange={e => handleUploadCustomDocx(e, tpl)}
                           className="hidden"
                         />
@@ -2834,16 +2873,23 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                         <button
                           type="button"
                           onClick={() => {
+                            const urlsToDelete = [
+                              customDocxTemplates[tpl.id]?.dataUrl,
+                              customDocxTemplates[tpl.label]?.dataUrl
+                            ].filter((u): u is string => Boolean(u));
+                            if (urlsToDelete.length > 0) {
+                              void deleteSupabaseFiles(urlsToDelete);
+                            }
                             setCustomDocxTemplates(prev => {
                               const next = { ...prev };
                               delete next[tpl.id];
                               delete next[tpl.label];
                               return next;
                             });
-                            showToast(`Template lokal ${tpl.label} dihapus, kembali ke format Admin/bawaan.`);
+                            showToast(`Template ${tpl.label} dihapus, kembali ke format Admin/bawaan.`);
                           }}
                           className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                          title="Hapus template unggahan lokal"
+                          title="Hapus template unggahan"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2884,12 +2930,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Unggah Contoh</span>
+                  <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${isUploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                    {isUploadingAsset ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>{isUploadingAsset ? 'Mengunggah...' : 'Unggah Contoh'}</span>
                     <input
                       type="file"
                       accept=".pdf,image/*"
+                      disabled={isUploadingAsset}
                       onChange={handleUploadVisualRef}
                       className="hidden"
                     />
@@ -2897,7 +2944,12 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                   {visualTemplateRef && (
                     <button
                       type="button"
-                      onClick={() => setVisualTemplateRef(null)}
+                      onClick={() => {
+                        if (visualTemplateRef.dataUrl) {
+                          void deleteSupabaseFiles([visualTemplateRef.dataUrl]);
+                        }
+                        setVisualTemplateRef(null);
+                      }}
                       className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
                       title="Hapus referensi"
                     >
@@ -2981,12 +3033,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <div className="text-xs font-semibold text-slate-800">Logo Kop Kiri</div>
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-semibold cursor-pointer">
-                      <Upload className="w-3 h-3" />
-                      <span>Unggah Logo</span>
+                    <label className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-semibold cursor-pointer ${isUploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingAsset ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                      <span>{isUploadingAsset ? 'Mengunggah...' : 'Unggah Logo'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        disabled={isUploadingAsset}
                         onChange={e => handleUploadKopLogo('logoKiri', e)}
                         className="hidden"
                       />
@@ -2994,7 +3047,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     {formState.kop.logoKiri && (
                       <button
                         type="button"
-                        onClick={() => updateKopField('logoKiri', '')}
+                        onClick={() => {
+                          void deleteSupabaseFiles([formState.kop.logoKiri || '']);
+                          updateKopField('logoKiri', '');
+                        }}
                         className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
                       >
                         Reset
@@ -3006,12 +3062,13 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <div className="text-xs font-semibold text-slate-800">Logo Kop Kanan</div>
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-semibold cursor-pointer">
-                      <Upload className="w-3 h-3" />
-                      <span>Unggah Logo</span>
+                    <label className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-semibold cursor-pointer ${isUploadingAsset ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingAsset ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
+                      <span>{isUploadingAsset ? 'Mengunggah...' : 'Unggah Logo'}</span>
                       <input
                         type="file"
                         accept="image/*"
+                        disabled={isUploadingAsset}
                         onChange={e => handleUploadKopLogo('logoKanan', e)}
                         className="hidden"
                       />
@@ -3019,7 +3076,10 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     {formState.kop.logoKanan && (
                       <button
                         type="button"
-                        onClick={() => updateKopField('logoKanan', '')}
+                        onClick={() => {
+                          void deleteSupabaseFiles([formState.kop.logoKanan || '']);
+                          updateKopField('logoKanan', '');
+                        }}
                         className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
                       >
                         Reset

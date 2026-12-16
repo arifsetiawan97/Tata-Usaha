@@ -27,6 +27,11 @@ import {
   compressTaskPhotoFile
 } from '../../utils/imageCompression';
 import {
+  deleteSupabaseFiles,
+  resolveStorageFolderForRole,
+  uploadDataUrlToSupabase
+} from '../../services/supabaseStorageService';
+import {
   formatFixedLetterNumber,
   getRunningMonthYearFromDate,
   parseFixedLetterNumber
@@ -47,7 +52,8 @@ import {
   Calendar,
   Briefcase,
   Info,
-  FileText
+  FileText,
+  AlertTriangle
 } from 'lucide-react';
 
 export type JenisSuratChoice =
@@ -223,6 +229,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setScheduleNotice(null);
+      setPhotoUploadError(null);
+      setIsUploadingPhoto(false);
+      tempUploadedUrlsRef.current.clear();
       setDateMode('single');
       setScheduleMonth(Number(todayStr.split('-')[1]) || (new Date().getMonth() + 1));
       setScheduleYear(Number(todayStr.split('-')[0]) || new Date().getFullYear());
@@ -374,6 +383,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   const [applyWatermark, setApplyWatermark] = useState<boolean>(true);
   const [isPhotoZoomed, setIsPhotoZoomed] = useState<boolean>(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState<boolean>(false);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
+  const tempUploadedUrlsRef = useRef<Set<string>>(new Set());
 
   // Live Camera state
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState<boolean>(false);
@@ -442,18 +454,50 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     });
   };
 
+  const uploadPreparedPhotoToStorage = async (preparedDataUrl: string, prefixName: string) => {
+    setPhotoUploadError(null);
+    setIsUploadingPhoto(true);
+    try {
+      const storageFolder = resolveStorageFolderForRole(role);
+      const res = await uploadDataUrlToSupabase(preparedDataUrl, storageFolder, prefixName);
+      if (!res.ok || !res.url) {
+        setPhotoUploadError(
+          res.error ||
+            'Gagal mengunggah foto ke Supabase Storage (siops-attachments). Data formulir Anda tetap aman dan tidak hilang.'
+        );
+        return;
+      }
+      const nextUrl = res.url;
+      tempUploadedUrlsRef.current.add(nextUrl);
+      setFormData(prev => {
+        if (prev.photoUrl && tempUploadedUrlsRef.current.has(prev.photoUrl) && prev.photoUrl !== nextUrl) {
+          const oldTemp = prev.photoUrl;
+          tempUploadedUrlsRef.current.delete(oldTemp);
+          void deleteSupabaseFiles([oldTemp]);
+        }
+        return { ...prev, photoUrl: nextUrl };
+      });
+    } catch (err: any) {
+      setPhotoUploadError(
+        err?.message ||
+          'Terjadi gangguan saat mengunggah foto ke Supabase Storage. Data formulir Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
   const processUploadedImage = async (file: File) => {
+    setPhotoUploadError(null);
     try {
       const compressedUrl = await compressTaskPhotoFile(file);
-      if (applyWatermark) {
-        const stampedUrl = await applyOfficialWatermark(compressedUrl);
-        setFormData(prev => ({ ...prev, photoUrl: stampedUrl }));
-      } else {
-        setFormData(prev => ({ ...prev, photoUrl: compressedUrl }));
-      }
+      const prepared = applyWatermark ? await applyOfficialWatermark(compressedUrl) : compressedUrl;
+      const baseName = file.name.replace(/\.[a-zA-Z0-9]+$/, '') || 'bukti-kegiatan';
+      await uploadPreparedPhotoToStorage(prepared, baseName);
     } catch (err: any) {
-      setCategoryNotice(err?.message || 'Gagal mengompresi foto bukti dokumentasi.');
-      setTimeout(() => setCategoryNotice(null), 4000);
+      setPhotoUploadError(
+        err?.message || 'Gagal mengompresi atau mengunggah foto bukti dokumentasi. Data formulir tetap tersimpan.'
+      );
     }
   };
 
@@ -509,13 +553,27 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     const rawUrl = canvas.toDataURL('image/jpeg', 0.82);
     stopLiveCamera();
 
-    if (applyWatermark) {
-      const stampedUrl = await applyOfficialWatermark(rawUrl);
-      setFormData(prev => ({ ...prev, photoUrl: stampedUrl }));
-    } else {
-      const compressedUrl = await compressTaskPhotoDataUrl(rawUrl);
-      setFormData(prev => ({ ...prev, photoUrl: compressedUrl }));
+    try {
+      const prepared = applyWatermark
+        ? await applyOfficialWatermark(rawUrl)
+        : await compressTaskPhotoDataUrl(rawUrl);
+      await uploadPreparedPhotoToStorage(prepared, `kamera-${role.toLowerCase()}-${Date.now()}`);
+    } catch (err: any) {
+      setPhotoUploadError(
+        err?.message || 'Gagal mengunggah hasil foto kamera ke Supabase Storage. Data formulir tetap aman.'
+      );
     }
+  };
+
+  const handleCancelClose = () => {
+    const discarded = Array.from(tempUploadedUrlsRef.current).filter(
+      url => url && url !== editingTask?.photoUrl
+    );
+    tempUploadedUrlsRef.current.clear();
+    if (discarded.length > 0) {
+      void deleteSupabaseFiles(discarded);
+    }
+    onClose();
   };
 
   useEffect(() => {
@@ -677,6 +735,10 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingPhoto) {
+      setPhotoUploadError('Tunggu sebentar, unggahan foto ke Supabase Storage masih berlangsung...');
+      return;
+    }
 
     const normalizedPetugas = formData.petugas.trim() || operator.nama;
     const resolvedJenisSurat =
@@ -855,6 +917,13 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       } else {
         updateTask(editingTask.id, payload);
       }
+      const discardedEditTemps = Array.from(tempUploadedUrlsRef.current).filter(
+        url => url !== payload.photoUrl
+      );
+      tempUploadedUrlsRef.current.clear();
+      if (discardedEditTemps.length > 0) {
+        void deleteSupabaseFiles(discardedEditTemps);
+      }
       onClose();
       return;
     }
@@ -936,6 +1005,13 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
       if (canSyncPerpusLetterToTu && tuRecordsToImport.length > 0) {
         await importTuAdminRecords(tuRecordsToImport);
       }
+    }
+    const discardedNewTemps = Array.from(tempUploadedUrlsRef.current).filter(
+      url => url !== payload.photoUrl
+    );
+    tempUploadedUrlsRef.current.clear();
+    if (discardedNewTemps.length > 0) {
+      void deleteSupabaseFiles(discardedNewTemps);
     }
     onClose();
   };
@@ -1043,7 +1119,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     <>
       <FullScreenFormModal
         isOpen={true}
-        onClose={onClose}
+        onClose={handleCancelClose}
         title={
           <span className="flex flex-wrap items-center gap-2">
             <span>{editingTask ? 'Edit Tugas Operasional' : 'Catat & Upload Tugas Operasional'}</span>
@@ -1061,7 +1137,7 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
             <div className="flex items-center gap-2.5 ml-auto">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCancelClose}
                 className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
               >
                 Batal
@@ -1069,11 +1145,14 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               <button
                 type="submit"
                 form="daily-task-fullscreen-form"
-                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl transition-all shadow-md cursor-pointer"
+                disabled={isUploadingPhoto}
+                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-95 rounded-xl transition-all shadow-md cursor-pointer"
               >
-                <Check className="w-4 h-4" />
+                {isUploadingPhoto ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 <span>
-                  {editingTask
+                  {isUploadingPhoto
+                    ? 'Mengunggah Foto...'
+                    : editingTask
                     ? 'Simpan Perubahan Tugas'
                     : computedTargetDates.length > 1
                     ? `Simpan ke ${computedTargetDates.length} Tanggal (Otomatis Lapor Bulanan)`
@@ -2194,14 +2273,45 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                     {formData.photoUrl && (
                       <button
                         type="button"
-                        onClick={() => setFormData(prev => ({ ...prev, photoUrl: '' }))}
-                        className="flex items-center gap-1 px-2.5 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold transition-colors"
+                        onClick={() => {
+                          const curUrl = formData.photoUrl;
+                          if (curUrl && tempUploadedUrlsRef.current.has(curUrl)) {
+                            tempUploadedUrlsRef.current.delete(curUrl);
+                            void deleteSupabaseFiles([curUrl]);
+                          }
+                          setPhotoUploadError(null);
+                          setFormData(prev => ({ ...prev, photoUrl: '' }));
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-2 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                         <span>Hapus Foto</span>
                       </button>
                     )}
                   </div>
+
+                  {isUploadingPhoto && (
+                    <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg flex items-center gap-2 text-xs font-semibold text-blue-900">
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                      <span>Mengompresi gambar (maks 1000px WebP/JPEG) &amp; mengunggah ke Supabase Storage...</span>
+                    </div>
+                  )}
+
+                  {photoUploadError && (
+                    <div className="p-2.5 bg-rose-50 border border-rose-300 rounded-lg flex items-start gap-2 text-xs font-semibold text-rose-800">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div className="flex-1">
+                        <p>{photoUploadError}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoUploadError(null)}
+                        className="text-rose-500 hover:text-rose-800 px-1 font-bold cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
 
                   {formData.photoUrl && (
                     <div className="mt-2 p-2 bg-white border border-slate-300 rounded-lg flex items-center justify-between gap-3 shadow-2xs">
@@ -2226,12 +2336,14 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
                             <span>Foto Bukti Dokumentasi Terlampir</span>
                           </p>
                           <p className="text-[11px] text-slate-500 truncate">
-                            Tersimpan dan siap dicetak dalam lampiran laporan kinerja kedinasan.
+                            {formData.photoUrl.startsWith('http')
+                              ? 'Tersimpan aman di Supabase Storage (siops-attachments).'
+                              : 'Tersimpan dan siap dicetak dalam lampiran laporan kinerja kedinasan.'}
                           </p>
                           <button
                             type="button"
                             onClick={() => setIsPhotoZoomed(true)}
-                            className="text-[11px] font-semibold text-blue-600 hover:underline mt-0.5 inline-block"
+                            className="text-[11px] font-semibold text-blue-600 hover:underline mt-0.5 inline-block cursor-pointer"
                           >
                             Klik untuk memperbesar foto
                           </button>

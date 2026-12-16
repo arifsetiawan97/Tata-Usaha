@@ -245,6 +245,7 @@ export interface InventoryItem {
   tanggalPengadaan?: string; // YYYY-MM-DD
   bulanPengadaan?: number; // 1-12
   tahunPengadaan: number;
+  photoUrl?: string;
   keterangan: string;
   ownerUserId?: string;
   ownerUsername?: string;
@@ -264,6 +265,9 @@ export interface MonthlyReport {
   obstacles: string[];
   solutions: string[];
   customKPIs?: OperationalKPI[];
+  lampiranUrl?: string;
+  lampiranName?: string;
+  lampiranMimeType?: string;
   approvalStatus: 'draft' | 'diajukan' | 'disetujui_kasubag' | 'disahkan_kepsek';
   ownerUserId?: string;
   ownerUsername?: string;
@@ -282,6 +286,9 @@ export interface AnnualReport {
   strategicRecommendations: string[];
   obstacles?: string[];
   solutions?: string[];
+  lampiranUrl?: string;
+  lampiranName?: string;
+  lampiranMimeType?: string;
   approvalStatus: 'draft' | 'diajukan' | 'disetujui_kasubag' | 'disahkan_kepsek';
   approvedByKepsekDate?: string;
   ownerUserId?: string;
@@ -408,6 +415,9 @@ export interface ArchiveDocument {
     photoCount: number;
   };
   reportData: any; // Complete snapshot for inspection preview/print
+  lampiranUrl?: string;
+  lampiranName?: string;
+  lampiranMimeType?: string;
   ownerUserId?: string;
   ownerUsername?: string;
   forkedFromId?: string;
@@ -796,6 +806,9 @@ export interface TuAdminRecord {
   sourceRole?: RoleType;
   sourceLabel?: string;
   sourceSuratResmiId?: string;
+  lampiranUrl?: string;
+  lampiranName?: string;
+  lampiranMimeType?: string;
   createdAt?: string;
   updatedAt?: string;
   ownerUserId?: string;

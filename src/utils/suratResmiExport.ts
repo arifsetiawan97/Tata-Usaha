@@ -1435,21 +1435,32 @@ function replacePlaceholdersInXmlString(
  * while keeping 100% of the uploaded Word file's exact styling, tables, and logos.
  */
 export async function fillUploadedDocxAndDownload(
-  templateBase64DataUrl: string,
+  templateSource: string,
   data: OfficialLetterData,
   formatTemplate?: AdminLetterFormatTemplate
 ): Promise<void> {
-  const base64Part = templateBase64DataUrl.includes(',')
-    ? templateBase64DataUrl.split(',')[1]
-    : templateBase64DataUrl;
-  const binaryStr = atob(base64Part);
-  const bytes = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) {
-    bytes[i] = binaryStr.charCodeAt(i);
+  const trimmedSource = String(templateSource || '').trim();
+  let zipInput: ArrayBuffer | Uint8Array;
+  if (/^https?:\/\//i.test(trimmedSource)) {
+    const resp = await fetch(trimmedSource);
+    if (!resp.ok) {
+      throw new Error(`Gagal mengunduh template Word (.docx) dari server (${resp.status}).`);
+    }
+    zipInput = await resp.arrayBuffer();
+  } else {
+    const base64Part = trimmedSource.includes(',')
+      ? trimmedSource.split(',')[1]
+      : trimmedSource;
+    const binaryStr = atob(base64Part);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+    zipInput = bytes;
   }
 
   const { default: JSZip } = await import('jszip');
-  const zip = await JSZip.loadAsync(bytes);
+  const zip = await JSZip.loadAsync(zipInput);
   const displayNomor = resolveDisplayNomorSurat(data);
   const hariTanggal =
     data.jenisSurat === 'Surat Izin'

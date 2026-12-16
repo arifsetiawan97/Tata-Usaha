@@ -30,7 +30,7 @@ import { LibraryBookItem, LibraryBookCategory, LibraryProcurementSource } from '
 import { DDC_CATEGORIES } from '../../data/bookPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
 import { KopSurat } from '../common/KopSurat';
-import { compressLogoFile } from '../../utils/imageCompression';
+import { uploadFileToSupabase } from '../../services/supabaseStorageService';
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -306,6 +306,8 @@ export const LibraryBookManager: React.FC = () => {
   // Logo upload state for Berita Acara Kop Surat
   const fileInputKiriRef = useRef<HTMLInputElement>(null);
   const fileInputKananRef = useRef<HTMLInputElement>(null);
+  const [isUploadingKopLogo, setIsUploadingKopLogo] = useState(false);
+  const [kopLogoError, setKopLogoError] = useState<string | null>(null);
 
   // Helper to normalize month key "YYYY-MM"
   const getBookMonthKey = (book: LibraryBookItem): string => {
@@ -681,14 +683,32 @@ export const LibraryBookManager: React.FC = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setKopLogoError(null);
+    setIsUploadingKopLogo(true);
     try {
-      const base64 = await compressLogoFile(file);
-      saveUserLetterhead({
-        logoKopKiri: base64,
-        logoKabupatenUrl: base64
+      const uploaded = await uploadFileToSupabase(file, 'perpustakaan', {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
       });
-    } catch {
-      // Ignore invalid non-image uploads
+      if (!uploaded.ok || !uploaded.url) {
+        setKopLogoError(
+          uploaded.error ||
+            'Gagal mengunggah Logo Kop Kiri ke Supabase Storage. Data buku Anda tetap aman.'
+        );
+        return;
+      }
+      saveUserLetterhead({
+        logoKopKiri: uploaded.url,
+        logoKabupatenUrl: uploaded.url
+      });
+    } catch (err: any) {
+      setKopLogoError(
+        err?.message ||
+          'Gagal mengunggah Logo Kop Kiri ke Supabase Storage. Data buku Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingKopLogo(false);
     }
   };
 
@@ -697,14 +717,32 @@ export const LibraryBookManager: React.FC = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setKopLogoError(null);
+    setIsUploadingKopLogo(true);
     try {
-      const base64 = await compressLogoFile(file);
-      saveUserLetterhead({
-        logoKopKanan: base64,
-        logoSekolahUrl: base64
+      const uploaded = await uploadFileToSupabase(file, 'perpustakaan', {
+        preserveTransparency: true,
+        maxWidth: 1000,
+        quality: 0.75
       });
-    } catch {
-      // Ignore invalid non-image uploads
+      if (!uploaded.ok || !uploaded.url) {
+        setKopLogoError(
+          uploaded.error ||
+            'Gagal mengunggah Logo Kop Kanan ke Supabase Storage. Data buku Anda tetap aman.'
+        );
+        return;
+      }
+      saveUserLetterhead({
+        logoKopKanan: uploaded.url,
+        logoSekolahUrl: uploaded.url
+      });
+    } catch (err: any) {
+      setKopLogoError(
+        err?.message ||
+          'Gagal mengunggah Logo Kop Kanan ke Supabase Storage. Data buku Anda tetap aman.'
+      );
+    } finally {
+      setIsUploadingKopLogo(false);
     }
   };
 
@@ -1318,6 +1356,7 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
         ref={fileInputKiriRef} 
         onChange={handleLogoKiriChange} 
         accept="image/*" 
+        disabled={isUploadingKopLogo}
         className="hidden" 
       />
       <input 
@@ -1325,8 +1364,25 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
         ref={fileInputKananRef} 
         onChange={handleLogoKananChange} 
         accept="image/*" 
+        disabled={isUploadingKopLogo}
         className="hidden" 
       />
+
+      {kopLogoError && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-xs text-rose-800 no-print">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{kopLogoError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setKopLogoError(null)}
+            className="text-rose-600 hover:text-rose-800 font-bold px-2 py-0.5 cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* Top Banner & Quick Controls */}
       <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">

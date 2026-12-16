@@ -37,6 +37,7 @@ import {
 } from './src/server/geminiHandlers.mjs';
 
 import { isTrustedMutationOrigin } from './src/server/authSecurity.mjs';
+import { handleStorageDelete, handleStorageUpload } from './src/server/supabaseStorage.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -197,6 +198,25 @@ app.get('/api/backup', async (req, res) => {
   }
 });
 
+// Centralized Supabase Storage Upload & Delete (bucket: siops-attachments)
+app.post('/api/storage/upload', async (req, res) => {
+  try {
+    await handleStorageUpload(req, res);
+  } catch (err) {
+    console.error('POST /api/storage/upload error:', err);
+    res.status(500).json({ ok: false, error: 'Gagal memproses unggahan ke Supabase Storage.' });
+  }
+});
+
+app.all('/api/storage/delete', async (req, res) => {
+  try {
+    await handleStorageDelete(req, res);
+  } catch (err) {
+    console.error('ALL /api/storage/delete error:', err);
+    res.status(500).json({ ok: false, error: 'Gagal menghapus lampiran di Supabase Storage.' });
+  }
+});
+
 // Unified /api/index dispatcher parity for Express & fallback ?__path= requests
 app.all('/api/index', async (req, res) => {
   try {
@@ -246,6 +266,12 @@ app.all('/api/index', async (req, res) => {
     if (head === 'access-users') {
       if (req.method !== 'DELETE') return res.status(405).json({ error: 'Method not allowed' });
       return await handleProtectedDeleteAccessUser(segments[1] || '', req, res);
+    }
+    if (head === 'storage') {
+      const action = segments[1] || '';
+      if (action === 'upload') return await handleStorageUpload(req, res);
+      if (action === 'delete') return await handleStorageDelete(req, res);
+      return res.status(404).json({ ok: false, error: `Endpoint storage tidak ditemukan: ${action}` });
     }
     if (head === 'gemini') {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

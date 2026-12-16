@@ -1,12 +1,14 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Pen, RotateCcw, Check, X } from 'lucide-react';
+import { Pen, RotateCcw, Check, X, Loader2, AlertTriangle } from 'lucide-react';
+import { uploadDataUrlToSupabase } from '../../services/supabaseStorageService';
 
 interface DigitalSignaturePadProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (dataUrl: string) => void;
+  onSave: (signatureUrl: string) => void;
   title?: string;
   signerName?: string;
+  uploadToStorage?: boolean;
 }
 
 export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
@@ -14,14 +16,19 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
   onClose,
   onSave,
   title = 'Bubuhi Tanda Tangan Digital',
-  signerName = ''
+  signerName = '',
+  uploadToStorage = true
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen && canvasRef.current) {
+      setUploadError(null);
+      setIsUploading(false);
       const canvas = canvasRef.current;
       const ctx = canvas.getContext('2d');
       if (ctx) {
@@ -38,10 +45,11 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || isUploading) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    setUploadError(null);
     setIsDrawing(true);
     setHasDrawn(true);
     const rect = canvas.getBoundingClientRect();
@@ -53,7 +61,7 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
   };
 
   const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+    if (!isDrawing || isUploading) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -78,14 +86,45 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasDrawn(false);
+    setUploadError(null);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || isUploading) return;
     const dataUrl = canvas.toDataURL('image/png');
-    onSave(dataUrl);
-    onClose();
+    if (!uploadToStorage) {
+      onSave(dataUrl);
+      onClose();
+      return;
+    }
+
+    setUploadError(null);
+    setIsUploading(true);
+    try {
+      const res = await uploadDataUrlToSupabase(
+        dataUrl,
+        'profil-sekolah',
+        `ttd-${signerName || 'pejabat'}-${Date.now()}`,
+        { preserveTransparency: true, maxWidth: 1000, quality: 0.75 }
+      );
+      if (!res.ok || !res.url) {
+        setUploadError(
+          res.error ||
+            'Gagal mengunggah tanda tangan ke Supabase Storage. Goresan tanda tangan Anda tetap aman—silakan coba lagi.'
+        );
+        return;
+      }
+      onSave(res.url);
+      onClose();
+    } catch (err: any) {
+      setUploadError(
+        err?.message ||
+          'Terjadi gangguan saat menyimpan tanda tangan ke Supabase Storage. Coretan tetap tersimpan di kanvas.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   return (
@@ -96,9 +135,11 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
             <Pen className="w-5 h-5 text-blue-700" />
             <h3 className="font-semibold text-slate-800 text-sm sm:text-base">{title}</h3>
           </div>
-          <button 
-            onClick={onClose} 
-            className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-colors"
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isUploading}
+            className="p-1 rounded-lg hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -134,11 +175,19 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
             <div className="absolute bottom-2 left-4 right-4 border-b border-slate-300 pointer-events-none" />
           </div>
 
+          {uploadError && (
+            <div className="mt-3 p-2.5 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-2 text-xs text-rose-800 font-medium">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{uploadError}</span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between mt-4">
             <button
               type="button"
               onClick={clearCanvas}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+              disabled={isUploading}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Bersihkan
@@ -148,20 +197,23 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-800 rounded-lg transition-colors"
+                disabled={isUploading}
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-800 rounded-lg transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={!hasDrawn}
+                disabled={!hasDrawn || isUploading}
                 className={`flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium rounded-lg text-white transition-colors ${
-                  hasDrawn ? 'bg-blue-600 hover:bg-blue-700 shadow-sm' : 'bg-slate-300 cursor-not-allowed'
+                  hasDrawn && !isUploading
+                    ? 'bg-blue-600 hover:bg-blue-700 shadow-sm cursor-pointer'
+                    : 'bg-slate-300 cursor-not-allowed'
                 }`}
               >
-                <Check className="w-3.5 h-3.5" />
-                Gunakan Tanda Tangan
+                {isUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{isUploading ? 'Mengunggah...' : 'Gunakan Tanda Tangan'}</span>
               </button>
             </div>
           </div>

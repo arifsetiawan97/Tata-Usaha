@@ -58,6 +58,7 @@ import {
   sanitizeAndInspectPayload,
   validateRecordForCollection
 } from './dbValidator.mjs';
+import { cleanupOrphanStorageFromRemovedValues } from './supabaseStorage.mjs';
 
 const VALID_ROLES = ['TU', 'PENJAGA', 'SERVICE', 'PERPUS', 'LAB_IPA'];
 
@@ -1478,6 +1479,7 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
 
   let savedRecord;
   let replacedId = null;
+  let previousSnapshot = null;
 
   if (targetIdx !== -1) {
     const existing = list[targetIdx];
@@ -1489,6 +1491,7 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
       actorRole === 'TU';
 
     if (sameOwner || isCollaborativeTuRecord || (isAdminRoot && !hasOwner)) {
+      previousSnapshot = existing;
       savedRecord = {
         ...existing,
         ...candidate,
@@ -1513,6 +1516,7 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
         return { ok: true, savedRecord: candidate, replacedId: null, skippedDeleted: true };
       }
       const forkIdx = list.findIndex(item => item && item.id === forkId);
+      previousSnapshot = forkIdx !== -1 ? list[forkIdx] : null;
       savedRecord = {
         ...candidate,
         id: forkId,
@@ -1556,7 +1560,7 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
     list.unshift(savedRecord);
   }
 
-  return { ok: true, savedRecord, replacedId };
+  return { ok: true, savedRecord, replacedId, previousSnapshot };
 }
 
 function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorName, actorRole, isAdminRoot }) {
@@ -1615,7 +1619,7 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
         markHiddenForCaller(directItem.forkedFromId);
       }
     }
-    return { ok: true, mode: 'soft-delete', deletedId: cleanId };
+    return { ok: true, mode: 'soft-delete', deletedId: cleanId, removedSnapshots: [directItem] };
   }
 
   // Case 2: Caller owns forked copy(s) of this base ID
@@ -1636,7 +1640,7 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
     if (!isAdminRoot) {
       markHiddenForCaller(cleanId);
     }
-    return { ok: true, mode: 'soft-delete', deletedId: cleanId };
+    return { ok: true, mode: 'soft-delete', deletedId: cleanId, removedSnapshots: callerForks };
   }
 
   // Case 3 & 4: Shared unowned base record (hide only for this caller), foreign record, or already deleted
@@ -1646,7 +1650,8 @@ function deleteUserIsolatedRecord(db, collection, rawId, { isolationKey, actorNa
   return {
     ok: true,
     mode: directItem ? 'hide-shared' : 'not-found-idempotent',
-    deletedId: cleanId
+    deletedId: cleanId,
+    removedSnapshots: []
   };
 }
 
@@ -1737,6 +1742,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Menyimpan Kop Surat pribadi secara permanen & terisolasi untuk @${actorName}.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -1749,6 +1757,7 @@ export async function handleStaffSelfSave(req, res) {
   if (actionType === 'RESET_LETTERHEAD') {
     db.schoolConfig = db.schoolConfig || {};
     db.schoolConfig.userLetterheads = db.schoolConfig.userLetterheads || {};
+    const prevEntry = db.schoolConfig.userLetterheads[isolationKey];
     const entry = {
       userId: isolationKey,
       username: actorName,
@@ -1766,6 +1775,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Mengembalikan Kop Surat pribadi @${actorName} ke Template Bawaan Sistem.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -1825,6 +1837,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Menyimpan Lembar Pengesahan pribadi secara permanen & terisolasi untuk @${actorName}.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -1837,6 +1852,7 @@ export async function handleStaffSelfSave(req, res) {
   if (actionType === 'RESET_SIGNATURE') {
     db.schoolConfig = db.schoolConfig || {};
     db.schoolConfig.userSignatures = db.schoolConfig.userSignatures || {};
+    const prevEntry = db.schoolConfig.userSignatures[isolationKey];
     const sigRole = VALID_ROLES.includes(actorRole) ? actorRole : 'TU';
     const entry = {
       role: sigRole,
@@ -1856,6 +1872,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Mengembalikan Lembar Pengesahan pribadi @${actorName} ke Template Bawaan Sistem.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -1996,6 +2015,9 @@ export async function handleStaffSelfSave(req, res) {
     if (!writeOk) {
       return res.status(500).json({ ok: false, error: 'Gagal menyimpan data ke database server.' });
     }
+    if (result.previousSnapshot) {
+      void cleanupOrphanStorageFromRemovedValues([result.previousSnapshot], db);
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -2014,6 +2036,7 @@ export async function handleStaffSelfSave(req, res) {
       return res.status(400).json({ ok: false, error: 'Koleksi atau daftar data impor tidak valid.' });
     }
     const savedRecords = [];
+    const replacedSnapshots = [];
     for (const rec of records) {
       const result = upsertUserIsolatedRecord(db, collection, rec, {
         isolationKey,
@@ -2028,6 +2051,9 @@ export async function handleStaffSelfSave(req, res) {
       }
       if (!result.skippedDeleted) {
         savedRecords.push(result.savedRecord);
+        if (result.previousSnapshot) {
+          replacedSnapshots.push(result.previousSnapshot);
+        }
       }
     }
 
@@ -2043,6 +2069,9 @@ export async function handleStaffSelfSave(req, res) {
     const writeOk = await writeDb(db);
     if (!writeOk) {
       return res.status(500).json({ ok: false, error: 'Gagal menyimpan daftar data impor ke database server.' });
+    }
+    if (replacedSnapshots.length > 0) {
+      void cleanupOrphanStorageFromRemovedValues(replacedSnapshots, db);
     }
     return res.status(200).json({
       ok: true,
@@ -2087,6 +2116,7 @@ export async function handleStaffSelfSave(req, res) {
     if (!db.userServiceBackgrounds || typeof db.userServiceBackgrounds !== 'object') {
       db.userServiceBackgrounds = {};
     }
+    const prevEntry = db.userServiceBackgrounds[storageKey];
 
     const savedEntry = {
       ...bgCheck.config,
@@ -2108,6 +2138,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Menyimpan background menu layanan ${targetRole} secara permanen untuk @${actorName}.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -2132,6 +2165,7 @@ export async function handleStaffSelfSave(req, res) {
     if (!db.userServiceBackgrounds || typeof db.userServiceBackgrounds !== 'object') {
       db.userServiceBackgrounds = {};
     }
+    const prevEntry = db.userServiceBackgrounds[storageKey];
     const deletedEntry = {
       mode: 'default',
       presetId: 'default',
@@ -2153,6 +2187,9 @@ export async function handleStaffSelfSave(req, res) {
       detail: `Mengembalikan background menu layanan ${targetRole} milik @${actorName} ke tampilan standar.`
     });
     await writeDb(db);
+    if (prevEntry) {
+      void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -2194,6 +2231,9 @@ export async function handleStaffSelfSave(req, res) {
     if (!writeOk) {
       return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan data ke database server.' });
     }
+    if (Array.isArray(result.removedSnapshots) && result.removedSnapshots.length > 0) {
+      void cleanupOrphanStorageFromRemovedValues(result.removedSnapshots, db);
+    }
     return res.status(200).json({
       ok: true,
       collection,
@@ -2223,6 +2263,7 @@ export async function handleStaffSelfSave(req, res) {
       return res.status(400).json({ ok: false, error: 'Daftar ID data yang akan dihapus kosong.' });
     }
 
+    const allRemovedSnapshots = [];
     for (const targetId of uniqueIds) {
       const result = deleteUserIsolatedRecord(db, collection, targetId, {
         isolationKey,
@@ -2232,6 +2273,9 @@ export async function handleStaffSelfSave(req, res) {
       });
       if (!result.ok) {
         return res.status(result.status || 400).json({ ok: false, error: result.error });
+      }
+      if (Array.isArray(result.removedSnapshots)) {
+        allRemovedSnapshots.push(...result.removedSnapshots);
       }
     }
 
@@ -2247,6 +2291,9 @@ export async function handleStaffSelfSave(req, res) {
     const writeOk = await writeDb(db);
     if (!writeOk) {
       return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan massal ke database server.' });
+    }
+    if (allRemovedSnapshots.length > 0) {
+      void cleanupOrphanStorageFromRemovedValues(allRemovedSnapshots, db);
     }
     return res.status(200).json({
       ok: true,
@@ -2984,15 +3031,17 @@ export async function handleAdminRoute(segments, req, res) {
           defaultLampiran: String(obj.defaultLampiran || '').slice(0, 120),
           keteranganLabel: String(obj.keteranganLabel || '').slice(0, 120),
           jabatanPenandaTangan: String(obj.jabatanPenandaTangan || 'Kepala sekolah').slice(0, 120),
-          ...(docxStr.startsWith('data:') && docxStr.length <= 1_800_000
+          ...((docxStr.startsWith('data:') && docxStr.length <= 1_800_000) ||
+          (/^https?:\/\/[^\s<>'"]{6,2048}$/i.test(docxStr.trim()))
             ? {
-                docxTemplateBase64: docxStr,
+                docxTemplateBase64: docxStr.trim(),
                 docxTemplateFileName: String(obj.docxTemplateFileName || 'template.docx').slice(0, 160)
               }
             : {}),
-          ...(visualStr.startsWith('data:') && visualStr.length <= 1_800_000
+          ...((visualStr.startsWith('data:') && visualStr.length <= 1_800_000) ||
+          (/^https?:\/\/[^\s<>'"]{6,2048}$/i.test(visualStr.trim()))
             ? {
-                visualRefBase64: visualStr,
+                visualRefBase64: visualStr.trim(),
                 visualRefFileName: String(obj.visualRefFileName || 'contoh_format').slice(0, 160),
                 visualRefMimeType: String(obj.visualRefMimeType || 'application/pdf').slice(0, 120)
               }
@@ -3002,6 +3051,7 @@ export async function handleAdminRoute(segments, req, res) {
       });
     }
 
+    const prevSiteSettings = db.siteSettings ? { ...db.siteSettings } : null;
     db.siteSettings = {
       welcomeHeadline: headline,
       welcomeSubheadline: subheadline,
@@ -3027,6 +3077,9 @@ export async function handleAdminRoute(segments, req, res) {
         : `Kalimat pembuka diperbarui menjadi "${headline}".`
     });
     await writeDb(db);
+    if (prevSiteSettings) {
+      void cleanupOrphanStorageFromRemovedValues([prevSiteSettings], db);
+    }
     return res.status(200).json({
       ok: true,
       siteSettings: db.siteSettings,
@@ -3334,6 +3387,7 @@ export async function handleAdminRoute(segments, req, res) {
         return res.status(400).json({ ok: false, error: validation.error });
       }
 
+      const prevAdminRecord = idx !== -1 ? list[idx] : null;
       const nextList = [...list];
       if (idx === -1) nextList.unshift(validation.record);
       else nextList[idx] = validation.record;
@@ -3351,6 +3405,9 @@ export async function handleAdminRoute(segments, req, res) {
         detail: `Memperbarui data ID ${recordId} di ${collection}.`
       });
       await writeDb(db);
+      if (prevAdminRecord) {
+        void cleanupOrphanStorageFromRemovedValues([prevAdminRecord], db);
+      }
       return res.status(200).json({
         ok: true,
         updated: validation.record,
@@ -3369,6 +3426,9 @@ export async function handleAdminRoute(segments, req, res) {
         return res.status(result.status || 404).json({ ok: false, error: result.error });
       }
       await writeDb(db);
+      if (result.trashEntry?.itemSnapshot) {
+        void cleanupOrphanStorageFromRemovedValues([result.trashEntry.itemSnapshot], db);
+      }
       return res.status(200).json({
         ok: true,
         softDeleted: result.trashEntry,
@@ -3398,9 +3458,13 @@ export async function handleAdminRoute(segments, req, res) {
         error: 'Konfirmasi berlapis diperlukan untuk penghapusan permanen.'
       });
     }
+    const targetTrashEntry = (db.softDeletedItems || []).find(t => t.trashId === segments[1]);
     const result = purgeSoftDeletedRecord(db, { trashId: segments[1], actor: 'ADMIN_UTAMA' });
     if (!result.ok) return res.status(result.status || 404).json({ ok: false, error: result.error });
     await writeDb(db);
+    if (targetTrashEntry?.itemSnapshot) {
+      void cleanupOrphanStorageFromRemovedValues([targetTrashEntry.itemSnapshot], db);
+    }
     return res.status(200).json({
       ok: true,
       purgedId: result.purgedId,

@@ -220,16 +220,33 @@ export async function imageSourceToPngBytes(
 
   if (!effectiveSrc) return null;
 
+  let blobObjectUrl = '';
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const imageEl = new Image();
-      if (!effectiveSrc.startsWith('data:') && !effectiveSrc.startsWith('blob:')) {
-        imageEl.crossOrigin = 'anonymous';
+    const loadViaImgTag = (targetUrl: string) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const imageEl = new Image();
+        if (!targetUrl.startsWith('data:') && !targetUrl.startsWith('blob:')) {
+          imageEl.crossOrigin = 'anonymous';
+        }
+        imageEl.onload = () => resolve(imageEl);
+        imageEl.onerror = (err) => reject(err);
+        imageEl.src = targetUrl;
+      });
+
+    let img: HTMLImageElement;
+    try {
+      img = await loadViaImgTag(effectiveSrc);
+    } catch (imgErr) {
+      if (/^https?:\/\//i.test(effectiveSrc)) {
+        const resp = await fetch(effectiveSrc, { mode: 'cors' });
+        if (!resp.ok) throw imgErr;
+        const fetchedBlob = await resp.blob();
+        blobObjectUrl = URL.createObjectURL(fetchedBlob);
+        img = await loadViaImgTag(blobObjectUrl);
+      } else {
+        throw imgErr;
       }
-      imageEl.onload = () => resolve(imageEl);
-      imageEl.onerror = (err) => reject(err);
-      imageEl.src = effectiveSrc;
-    });
+    }
 
     const natW = img.naturalWidth || img.width || 120;
     const natH = img.naturalHeight || img.height || 120;
@@ -264,6 +281,10 @@ export async function imageSourceToPngBytes(
       return imageSourceToPngBytes(undefined, fallbackKind, targetSize);
     }
     return null;
+  } finally {
+    if (blobObjectUrl) {
+      URL.revokeObjectURL(blobObjectUrl);
+    }
   }
 }
 
