@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
 import { RoleType, MonthlyReport, OperationalKPI, TuAdminModuleType } from '../../types';
 import { InventoryTable } from '../common/InventoryTable';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { 
   getTaskClassification, 
   getClassificationInfo, 
@@ -2206,35 +2207,20 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
 
       {/* MODAL EDIT MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}
       {isEditKpiModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="px-5 py-4 bg-gradient-to-r from-indigo-900 to-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
-                  <Target className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold tracking-tight">
-                    Edit & Sesuaikan Matriks Target Operasional & KPI
-                  </h3>
-                  <p className="text-[11px] text-indigo-200">
-                    Bidang: {roleTitle} · Periode {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditKpiModalOpen(false)}
-                className="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+        <FullScreenFormModal
+          isOpen={isEditKpiModalOpen}
+          onClose={() => setIsEditKpiModalOpen(false)}
+          title="Edit & Sesuaikan Matriks Target Operasional & KPI"
+          subtitle={`Bidang: ${roleTitle} · Periode ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`}
+          headerClassName="bg-gradient-to-r from-indigo-900 to-slate-900 text-white border-b border-indigo-950"
+          icon={
+            <div className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+              <Target className="w-4 h-4" />
             </div>
-
-            {/* Presets Helper */}
-            {isPerpus && (
-              <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          }
+          headerExtra={
+            isPerpus ? (
+              <div className="px-4 sm:px-6 lg:px-8 py-3 bg-indigo-50/70 border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-indigo-950 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Pilih Preset Standar Cepat:</span>
@@ -2256,14 +2242,46 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                   ))}
                 </div>
               </div>
-            )}
+            ) : undefined
+          }
+          bodyClassName="bg-slate-50/60"
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleResetKpisToDefault}
+                className="flex items-center gap-1 px-3 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                title="Kembalikan indikator ke pengaturan standar awal"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                <span>Reset ke Standar Bawaan</span>
+              </button>
 
-            {/* KPI Items List */}
-            <div className="p-5 overflow-y-auto space-y-3 flex-1 bg-slate-50/50">
-              <div className="flex items-center justify-between text-xs text-slate-500 font-semibold px-1">
-                <span>Daftar Indikator Kinerja Kunci ({editingKpis.length} indikator)</span>
-                <span>Target & Realisasi Lapangan</span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsEditKpiModalOpen(false)}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveKpiChanges}
+                  className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-indigo-700 hover:bg-indigo-800 rounded-xl shadow-sm transition-colors cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Simpan Perubahan Matriks KPI</span>
+                </button>
               </div>
+            </div>
+          }
+        >
+          <div className="w-full space-y-3">
+            <div className="flex items-center justify-between text-xs text-slate-500 font-semibold px-1">
+              <span>Daftar Indikator Kinerja Kunci ({editingKpis.length} indikator)</span>
+              <span>Target &amp; Realisasi Lapangan</span>
+            </div>
 
               {editingKpis.map((kpi, idx) => (
                 <div 
@@ -2382,40 +2400,8 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
                 <Plus className="w-4 h-4" />
                 <span>Tambah Indikator KPI Baru</span>
               </button>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 py-3.5 bg-slate-100 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleResetKpisToDefault}
-                className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
-                title="Kembalikan indikator ke pengaturan standar awal"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                <span>Reset ke Standar Bawaan</span>
-              </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditKpiModalOpen(false)}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveKpiChanges}
-                  className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg shadow-sm transition-colors cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Simpan Perubahan Matriks KPI</span>
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
+        </FullScreenFormModal>
       )}
 
       {/* Secret AI Generator Modal (Otorisasi: ARIF SETIAWAN) */}

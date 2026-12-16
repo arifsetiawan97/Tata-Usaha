@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { 
   Users, 
   GraduationCap, 
@@ -1584,22 +1585,38 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
 
       {/* MODAL 1: PERBARUI MASTER JUMLAH ANGGOTA (REKAP AGREGAT) */}
       {isStatsModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden flex flex-col">
-            <div className="p-5 bg-blue-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-5 h-5 text-blue-300" />
-                <h3 className="font-bold text-base">Perbarui Jumlah Anggota Sekolah</h3>
+        <FullScreenFormModal
+          isOpen={isStatsModalOpen}
+          onClose={() => setIsStatsModalOpen(false)}
+          title="Perbarui Jumlah Anggota Sekolah"
+          subtitle="Sesuaikan angka agregat total anggota perpustakaan sesuai data Dapodik / buku induk"
+          headerClassName="bg-blue-900 text-white border-b border-blue-950"
+          icon={<SlidersHorizontal className="w-5 h-5 text-blue-300" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Angka rekap pemustaka langsung tersinkron ke Lapor Bulanan &amp; Lapor Tahunan.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsStatsModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  form="library-member-stats-form"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
+                >
+                  Simpan Perubahan
+                </button>
               </div>
-              <button 
-                onClick={() => setIsStatsModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveStats} className="p-6 space-y-4 text-xs">
+          }
+        >
+          <form id="library-member-stats-form" onSubmit={handleSaveStats} className="w-full space-y-4 text-xs">
               <p className="text-slate-600">
                 Sesuaikan angka agregat total anggota perpustakaan sekolah sesuai data Dapodik / buku induk terkini:
               </p>
@@ -1753,44 +1770,44 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
                 </button>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200">
+          </form>
+        </FullScreenFormModal>
+      )}
+
+      {/* MODAL 2: DAFTARKAN ANGGOTA BARU */}
+      {isAddModalOpen && (
+        <FullScreenFormModal
+          isOpen={isAddModalOpen}
+          onClose={() => setIsAddModalOpen(false)}
+          title="Registrasi Anggota Baru"
+          subtitle="Daftarkan siswa, guru, atau tenaga kependidikan sebagai anggota perpustakaan"
+          headerClassName="bg-blue-900 text-white border-b border-blue-950"
+          icon={<Plus className="w-5 h-5 text-blue-300" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Anggota baru yang didaftarkan akan tercatat pada penambahan anggota bulan berjalan.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setIsStatsModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-100"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md transition"
+                  form="library-member-add-form"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
                 >
-                  Simpan Perubahan
+                  Daftarkan Anggota
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: DAFTARKAN ANGGOTA BARU */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col">
-            <div className="p-5 bg-blue-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-blue-300" />
-                <h3 className="font-bold text-base">Registrasi Anggota Baru</h3>
-              </div>
-              <button 
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveNewMember} className="p-6 overflow-y-auto space-y-3.5 text-xs">
+          }
+        >
+          <form id="library-member-add-form" onSubmit={handleSaveNewMember} className="w-full space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Nomor Anggota *</label>
@@ -1901,47 +1918,44 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200">
+          </form>
+        </FullScreenFormModal>
+      )}
+
+      {/* MODAL 3: EDIT ANGGOTA (LENGKAPI EDIT SESUAI PERMINTAAN USER) */}
+      {isEditModalOpen && activeMember && (
+        <FullScreenFormModal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          title="Revisi & Edit Anggota"
+          subtitle={`Nomor Anggota: ${activeMember.nomorAnggota}`}
+          headerClassName="bg-blue-900 text-white border-b border-blue-950"
+          icon={<Edit3 className="w-5 h-5 text-blue-300" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Perubahan data anggota otomatis diperbarui di kartu &amp; direktori perpustakaan.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-100"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md transition"
+                  form="library-member-edit-form"
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
                 >
-                  Daftarkan Anggota
+                  Simpan Perubahan
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 3: EDIT ANGGOTA (LENGKAPI EDIT SESUAI PERMINTAAN USER) */}
-      {isEditModalOpen && activeMember && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-hidden flex flex-col">
-            <div className="p-5 bg-blue-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-blue-300" />
-                <div>
-                  <h3 className="font-bold text-base">Revisi & Edit Anggota</h3>
-                  <span className="text-xs text-blue-200 font-mono">{activeMember.nomorAnggota}</span>
-                </div>
-              </div>
-              <button 
-                onClick={() => setIsEditModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveEditMember} className="p-6 overflow-y-auto space-y-3.5 text-xs">
+          }
+        >
+          <form id="library-member-edit-form" onSubmit={handleSaveEditMember} className="w-full space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Nomor Anggota *</label>
@@ -2038,24 +2052,8 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md transition"
-                >
-                  Simpan Perubahan
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </FullScreenFormModal>
       )}
 
       {/* MODAL 4: HAPUS ANGGOTA (LENGKAPI HAPUS SESUAI PERMINTAAN USER) */}
@@ -2858,36 +2856,57 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
 
       {/* MODAL TEMPLAT & IMPOR DATA OTOMATIS ANGGOTA PERPUSTAKAAN */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
-            {/* Modal Header */}
-            <div className="bg-gradient-to-r from-indigo-900 via-blue-900 to-slate-900 p-5 text-white flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
-                  <FileSpreadsheet className="w-5 h-5 text-indigo-300" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold">Templat & Impor Data Anggota Perpustakaan Excel</h3>
-                  <p className="text-xs text-indigo-200">
-                    Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV untuk Guru, Staff, dan Siswa
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setParsedExcelMembers([]);
-                  setExcelFileName('');
-                  setImportStatusMsg(null);
-                }}
-                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <FullScreenFormModal
+          isOpen={isImportModalOpen}
+          onClose={() => {
+            setIsImportModalOpen(false);
+            setParsedExcelMembers([]);
+            setExcelFileName('');
+            setImportStatusMsg(null);
+          }}
+          title="Templat & Impor Data Anggota Perpustakaan Excel"
+          subtitle="Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV untuk Guru, Staff, dan Siswa"
+          headerClassName="bg-gradient-to-r from-indigo-900 via-blue-900 to-slate-900 text-white border-b border-indigo-950"
+          icon={
+            <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
+              <FileSpreadsheet className="w-5 h-5 text-indigo-300" />
             </div>
-
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+          }
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                {parsedExcelMembers.length > 0
+                  ? `${parsedExcelMembers.length} anggota terbaca dan siap disimpan`
+                  : 'Unggah berkas Excel (.xlsx/.xls) atau tempel teks CSV'}
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsImportModalOpen(false);
+                    setParsedExcelMembers([]);
+                    setExcelFileName('');
+                    setImportStatusMsg(null);
+                  }}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Tutup
+                </button>
+                {parsedExcelMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCommitParsedExcelMembers}
+                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Simpan &amp; Masukkan ke Anggota ({parsedExcelMembers.length} Orang)</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          }
+        >
+          <div className="w-full space-y-4 text-xs">
               {/* Template Download Box */}
               <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
@@ -3057,24 +3076,7 @@ ANG-SW-003,Farhan Maulana,SISWA,Kelas VIII-C,0076543210,L,2026-07-20,08133344556
                 </div>
               </details>
             </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setParsedExcelMembers([]);
-                  setExcelFileName('');
-                  setImportStatusMsg(null);
-                }}
-                className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+        </FullScreenFormModal>
       )}
 
       {/* BULK DELETE CONFIRMATION MODAL */}

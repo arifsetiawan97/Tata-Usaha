@@ -16,6 +16,7 @@ import {
 } from '../../utils/taskClassification';
 import { randomizeTaskTimeWindow } from '../../utils/timeRandomizer';
 import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import {
   enforceFixedLetterNumber,
   formatFixedLetterNumber,
@@ -1306,37 +1307,50 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
 
       {/* Create / Edit Modal */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-2xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-sky-400" />
-                <div>
-                  <h3 className="text-sm font-bold">
-                    {editingRecord ? 'Perbarui' : 'Tambah'}{' '}
-                    {activeModule === 'surat_agenda'
-                      ? 'Pembukuan Surat Masuk & Keluar'
-                      : activeModule === 'admin_guru'
-                      ? 'Pencatatan Administrasi Guru'
-                      : activeModule === 'mutasi_siswa'
-                      ? 'Mutasi Siswa (Masuk / Keluar)'
-                      : 'Pencatatan PPDB'}
-                  </h3>
-                  <p className="text-[11px] text-slate-300">
-                    Hasil pencatatan otomatis tersinkron ke Laporan Bulanan siap cetak
-                  </p>
-                </div>
+        <FullScreenFormModal
+          isOpen={isFormOpen}
+          onClose={() => setIsFormOpen(false)}
+          title={
+            <>
+              {editingRecord ? 'Perbarui' : 'Tambah'}{' '}
+              {activeModule === 'surat_agenda'
+                ? 'Pembukuan Surat Masuk & Keluar'
+                : activeModule === 'admin_guru'
+                ? 'Pencatatan Administrasi Guru'
+                : activeModule === 'mutasi_siswa'
+                ? 'Mutasi Siswa (Masuk / Keluar)'
+                : 'Pencatatan PPDB'}
+            </>
+          }
+          subtitle="Hasil pencatatan otomatis tersinkron ke Laporan Bulanan siap cetak"
+          headerClassName="bg-slate-900 text-white border-b border-slate-800"
+          icon={<Users className="w-5 h-5 text-sky-400" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Pastikan tanggal dan rincian pembukuan terisi dengan lengkap sebelum menyimpan.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsFormOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  form="tu-admin-fullscreen-form"
+                  disabled={isSaving}
+                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isSaving ? 'Menyimpan...' : editingRecord ? 'Simpan Perubahan' : 'Simpan Catatan'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveForm} className="p-5 overflow-y-auto space-y-4 text-xs">
+          }
+        >
+          <form id="tu-admin-fullscreen-form" onSubmit={handleSaveForm} className="w-full space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
@@ -2128,25 +2142,8 @@ export const TuAdministrationManager: React.FC<TuAdministrationManagerProps> = (
                 </span>
               </label>
 
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer disabled:opacity-60"
-                >
-                  {isSaving ? 'Menyimpan...' : editingRecord ? 'Simpan Perubahan' : 'Simpan Catatan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </FullScreenFormModal>
       )}
 
       {/* Delete Confirmation Modal */}

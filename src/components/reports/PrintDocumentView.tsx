@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { KopSurat } from '../common/KopSurat';
 import { OfficialApprovalSheet } from '../common/OfficialApprovalSheet';
 import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import {
   formatFixedLetterNumber,
   getCurrentRunningYear,
@@ -3198,64 +3199,57 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
           MODAL DIALOG: EDIT NOMOR SURAT KEDINASAN RESMI
           ======================================================== */}
       {isEditNomorModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs no-print animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col">
-            {/* Modal Header */}
-            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-amber-500/20 text-amber-300 rounded-lg">
-                  <Hash className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold">Sesuaikan Nomor Surat Kedinasan</h3>
-                  <p className="text-[11px] text-slate-400">Atur nomor surat resmi sesuai buku agenda dinas satuan pendidikan</p>
-                </div>
+        <FullScreenFormModal
+          isOpen={isEditNomorModalOpen}
+          onClose={() => setIsEditNomorModalOpen(false)}
+          title="Sesuaikan Nomor Surat Kedinasan"
+          subtitle="Atur nomor surat resmi sesuai buku agenda dinas satuan pendidikan"
+          headerClassName="bg-slate-900 text-white border-b border-slate-800"
+          icon={
+            <div className="p-2 bg-amber-500/20 text-amber-300 rounded-lg">
+              <Hash className="w-5 h-5" />
+            </div>
+          }
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Nomor surat akan langsung diperbarui pada dokumen cetak resmi.
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsEditNomorModalOpen(false)}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNomorSurat(tempNomorSurat);
+                    if (reportData) reportData.nomorSurat = tempNomorSurat;
+                    setIsEditNomorModalOpen(false);
+                  }}
+                  className="px-5 py-2 text-xs sm:text-sm font-bold bg-blue-600 hover:bg-blue-500 text-white rounded-xl transition-all shadow-md active:scale-95 cursor-pointer"
+                >
+                  Simpan &amp; Terapkan Nomor Surat
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsEditNomorModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            {/* Modal Body */}
-            <div className="p-5 space-y-4 text-xs">
-              <FixedLetterNumberInput
-                variant="light"
-                value={tempNomorSurat}
-                onChange={setTempNomorSurat}
-                label="Nomor Surat Dokumen Resmi:"
-              />
-              <p className="text-[10.5px] text-slate-500">
-                Nomor ini akan otomatis tercantum pada kepala surat, lembar lampiran, dan bagian pengesahan resmi.
-              </p>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditNomorModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNomorSurat(tempNomorSurat);
-                  if (reportData) reportData.nomorSurat = tempNomorSurat;
-                  setIsEditNomorModalOpen(false);
-                }}
-                className="px-4 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-all shadow-md active:scale-95 cursor-pointer"
-              >
-                Simpan & Terapkan Nomor Surat
-              </button>
-            </div>
+          }
+        >
+          <div className="w-full space-y-4 text-xs">
+            <FixedLetterNumberInput
+              variant="light"
+              value={tempNomorSurat}
+              onChange={setTempNomorSurat}
+              label="Nomor Surat Dokumen Resmi:"
+            />
+            <p className="text-xs text-slate-500">
+              Nomor ini akan otomatis tercantum pada kepala surat, lembar lampiran, dan bagian pengesahan resmi.
+            </p>
           </div>
-        </div>
+        </FullScreenFormModal>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { storageService } from '../../services/storageService';
 import { TaskLog, RoleType, TaskCategory, TuAdminRecord } from '../../types';
@@ -20,6 +21,7 @@ import {
 } from '../../utils/timeRandomizer';
 import { initialSchoolConfig } from '../../data/initialData';
 import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import {
   formatFixedLetterNumber,
   getRunningMonthYearFromDate,
@@ -1009,35 +1011,64 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
     );
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-2xl my-3 sm:my-6 overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50 shrink-0">
-          <div>
-            <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <span>{editingTask ? 'Edit Tugas Operasional' : 'Catat & Upload Tugas Operasional'}</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                {role === 'TU' ? 'Tata Usaha' : role === 'PENJAGA' ? 'Penjaga Sekolah' : role === 'PERPUS' ? 'Perpustakaan' : role === 'LAB_IPA' ? 'Laboratorium IPA' : 'Layanan Kebersihan'}
-              </span>
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Petugas: {formData.petugas} · {schoolConfig.namaSekolah}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+  const roleLabel =
+    role === 'TU'
+      ? 'Tata Usaha'
+      : role === 'PENJAGA'
+      ? 'Penjaga Sekolah'
+      : role === 'PERPUS'
+      ? 'Perpustakaan'
+      : role === 'LAB_IPA'
+      ? 'Laboratorium IPA'
+      : 'Layanan Kebersihan';
 
-        {/* CONTENT CONTAINER */}
-        <div className="overflow-y-auto p-4 sm:p-6 space-y-4">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* BARIS AKSI CEPAT: DINAS LUAR & KOSONGKAN FORM */}
+  return (
+    <>
+      <FullScreenFormModal
+        isOpen={true}
+        onClose={onClose}
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{editingTask ? 'Edit Tugas Operasional' : 'Catat & Upload Tugas Operasional'}</span>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/30 border border-blue-400/40 text-blue-100">
+              {roleLabel}
+            </span>
+          </span>
+        }
+        subtitle={`Petugas: ${formData.petugas} · ${schoolConfig.namaSekolah}`}
+        footer={
+          <div className="w-full flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-slate-500">
+              Isian tugas operasional akan otomatis masuk ke Jurnal Harian dan Lapor Bulanan periode terkait.
+            </span>
+            <div className="flex items-center gap-2.5 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="daily-task-fullscreen-form"
+                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-xl transition-all shadow-md cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {editingTask
+                    ? 'Simpan Perubahan Tugas'
+                    : computedTargetDates.length > 1
+                    ? `Simpan ke ${computedTargetDates.length} Tanggal (Otomatis Lapor Bulanan)`
+                    : 'Simpan Tugas Harian'}
+                </span>
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <form id="daily-task-fullscreen-form" onSubmit={handleSubmit} className="w-full space-y-4">
+          {/* BARIS AKSI CEPAT: DINAS LUAR & KOSONGKAN FORM */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5 text-slate-700">
                 <Info className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -2209,36 +2240,12 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               </>
             )}
 
-            {/* Form Action Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 active:scale-95 rounded-lg transition-all shadow-md cursor-pointer"
-              >
-                <Check className="w-4 h-4" />
-                <span>
-                  {editingTask
-                    ? 'Simpan Perubahan Tugas'
-                    : computedTargetDates.length > 1
-                    ? `Simpan ke ${computedTargetDates.length} Tanggal (Otomatis Lapor Bulanan)`
-                    : 'Simpan Tugas Harian'}
-                </span>
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+        </form>
+      </FullScreenFormModal>
 
       {/* LIVE CAMERA VIEWFINDER MODAL */}
-      {isLiveCameraOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+      {isLiveCameraOpen && typeof document !== 'undefined' && createPortal(
+        <div className="no-print fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden max-w-lg w-full text-white shadow-2xl">
             <div className="p-3.5 flex items-center justify-between border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -2293,14 +2300,15 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               <div className="w-12" />
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* PHOTO ZOOM POPUP MODAL */}
-      {isPhotoZoomed && formData.photoUrl && (
+      {isPhotoZoomed && formData.photoUrl && typeof document !== 'undefined' && createPortal(
         <div
           onClick={() => setIsPhotoZoomed(false)}
-          className="fixed inset-0 z-60 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer"
+          className="no-print fixed inset-0 z-[120] flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 cursor-pointer"
         >
           <div className="relative max-w-2xl max-h-[85vh] bg-slate-900 rounded-xl overflow-hidden shadow-2xl border border-slate-700">
             <button
@@ -2320,8 +2328,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
               <span className="text-slate-400 font-mono text-[11px]">{formData.date}</span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 };

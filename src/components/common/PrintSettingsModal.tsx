@@ -9,6 +9,7 @@ import {
   RoleType
 } from '../../types';
 import { Printer, X, RotateCcw, Check, FileText, Layers, SlidersHorizontal } from 'lucide-react';
+import { FullScreenFormModal } from './FullScreenFormModal';
 
 const ROLE_LABELS: Record<RoleType, string> = {
   TU: 'Tata Usaha (TU)',
@@ -68,48 +69,51 @@ export const PrintSettingsModal: React.FC = () => {
   const fontScales = [90, 95, 100, 105];
 
   return (
-    <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4"
-      onClick={() => setIsPrintSettingsOpen(false)}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="print-settings-modal-title"
-    >
-      <div
-        className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
-              <SlidersHorizontal className="w-4 h-4 text-amber-300" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="print-settings-modal-title"
-                className="text-sm font-bold text-white truncate"
-              >
-                Pengaturan Cetak Dokumen Resmi
-              </h2>
-              <p className="text-[11px] text-slate-300 truncate">
-                Aktif untuk layanan: <strong className="text-white">{activeRoleLabel}</strong>
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsPrintSettingsOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-            aria-label="Tutup pengaturan cetak"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <FullScreenFormModal
+      isOpen={isPrintSettingsOpen}
+      onClose={() => setIsPrintSettingsOpen(false)}
+      title="Pengaturan Cetak Dokumen Resmi"
+      subtitle={
+        <>
+          Aktif untuk layanan: <strong className="text-white">{activeRoleLabel}</strong>
+        </>
+      }
+      headerClassName="bg-slate-900 text-white border-b border-slate-800"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
+          <SlidersHorizontal className="w-4 h-4 text-amber-300" />
         </div>
-
-        {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-5 text-xs">
+      }
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[11px] font-mono tabular-nums text-slate-600">
+            {printSettings.paperSize} ·{' '}
+            {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'} ·{' '}
+            {printSettings.layoutMode === 'compact' ? 'Padat Penuh' : 'Per Lembar Penuh'} ·{' '}
+            {printSettings.fontScale}%
+          </p>
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={() => resetPrintSettings()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Default</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPrintSettingsOpen(false)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4 text-amber-300" />
+              <span>Terapkan &amp; Tutup</span>
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="w-full space-y-5 text-xs">
           {/* 1. Mode Tata Letak Cetak */}
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-900">
@@ -324,36 +328,7 @@ export const PrintSettingsModal: React.FC = () => {
               </label>
             </div>
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <p className="text-[11px] font-mono tabular-nums text-slate-600">
-            {printSettings.paperSize} ·{' '}
-            {printSettings.orientation === 'portrait' ? 'Potret' : 'Lanskap'} ·{' '}
-            {printSettings.layoutMode === 'compact' ? 'Padat Penuh' : 'Per Lembar Penuh'} ·{' '}
-            {printSettings.fontScale}%
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => resetPrintSettings()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Default</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPrintSettingsOpen(false)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-3.5 h-3.5 text-amber-300" />
-              <span>Terapkan &amp; Tutup</span>
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </FullScreenFormModal>
   );
 };

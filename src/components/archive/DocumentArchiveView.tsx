@@ -4,6 +4,7 @@ import { storageService } from '../../services/storageService';
 import { ArchiveDocument, RoleType } from '../../types';
 import { generateOfficialDocumentHtml } from '../../utils/htmlExport';
 import { KopSurat } from '../common/KopSurat';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { 
   Archive, 
   Search, 
@@ -799,86 +800,76 @@ export const DocumentArchiveView: React.FC<DocumentArchiveViewProps> = ({ onOpen
 
       {/* DETAIL MODAL FOR INSPECTION NOTES */}
       {inspectingDoc && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900">
-                  Detail Verifikasi Arsip Dokumen
-                </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setInspectingDoc(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1">
-                <div className="font-mono text-indigo-700 font-bold">{inspectingDoc.regNumber}</div>
-                <div className="font-bold text-slate-900">{inspectingDoc.title}</div>
-                <div className="text-slate-500">{inspectingDoc.nomorSurat}</div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Catatan Verifikator / Pengawas:</label>
-                <textarea
-                  rows={3}
-                  value={inspectingDoc.inspectionNotes || ''}
-                  onChange={(e) => {
-                    const notes = e.target.value;
-                    setInspectingDoc(prev => prev ? { ...prev, inspectionNotes: notes } : null);
-                    updateArchive(inspectingDoc.id, { inspectionNotes: notes });
-                  }}
-                  placeholder="Masukkan catatan evaluasi pemeriksaan di sini..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Status Pengesahan:</label>
-                <select
-                  value={inspectingDoc.approvalStatus}
-                  onChange={(e) => {
-                    const status = e.target.value as any;
-                    setInspectingDoc(prev => prev ? { ...prev, approvalStatus: status } : null);
-                    updateArchive(inspectingDoc.id, { approvalStatus: status });
-                    showNotification('Status dokumen berhasil diperbarui!');
-                  }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-medium bg-white"
-                >
-                  <option value="disahkan_kepsek">Disahkan Kepala Sekolah (Resmi)</option>
-                  <option value="disetujui_kasubag">Disetujui Kasubag / Tim Penilai</option>
-                  <option value="diajukan">Diajukan (Menunggu Tinjauan)</option>
-                  <option value="draft">Konsep (Draft)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+        <FullScreenFormModal
+          isOpen={Boolean(inspectingDoc)}
+          onClose={() => setInspectingDoc(null)}
+          title="Detail Verifikasi Arsip Dokumen"
+          subtitle={`${inspectingDoc.regNumber} · ${inspectingDoc.title}`}
+          headerClassName="bg-slate-900 text-white border-b border-slate-800"
+          icon={<ShieldCheck className="w-5 h-5 text-emerald-400" />}
+          footer={
+            <div className="w-full flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setDocToDelete(inspectingDoc)}
-                className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-2 py-1.5 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-2 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                <Trash2 className="w-4 h-4 text-rose-600" />
                 <span>Hapus Berkas Arsip</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setInspectingDoc(null)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-sm cursor-pointer"
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm cursor-pointer ml-auto"
               >
                 Selesai
               </button>
             </div>
+          }
+        >
+          <div className="w-full space-y-4 text-xs">
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1">
+              <div className="font-mono text-indigo-700 font-bold">{inspectingDoc.regNumber}</div>
+              <div className="font-bold text-slate-900 text-sm">{inspectingDoc.title}</div>
+              <div className="text-slate-500">{inspectingDoc.nomorSurat}</div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">Catatan Verifikator / Pengawas:</label>
+              <textarea
+                rows={5}
+                value={inspectingDoc.inspectionNotes || ''}
+                onChange={(e) => {
+                  const notes = e.target.value;
+                  setInspectingDoc(prev => prev ? { ...prev, inspectionNotes: notes } : null);
+                  updateArchive(inspectingDoc.id, { inspectionNotes: notes });
+                }}
+                placeholder="Masukkan catatan evaluasi pemeriksaan di sini..."
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-900 font-medium text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">Status Pengesahan:</label>
+              <select
+                value={inspectingDoc.approvalStatus}
+                onChange={(e) => {
+                  const status = e.target.value as any;
+                  setInspectingDoc(prev => prev ? { ...prev, approvalStatus: status } : null);
+                  updateArchive(inspectingDoc.id, { approvalStatus: status });
+                  showNotification('Status dokumen berhasil diperbarui!');
+                }}
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-slate-900 font-medium bg-white text-sm"
+              >
+                <option value="disahkan_kepsek">Disahkan Kepala Sekolah (Resmi)</option>
+                <option value="disetujui_kasubag">Disetujui Kasubag / Tim Penilai</option>
+                <option value="diajukan">Diajukan (Menunggu Tinjauan)</option>
+                <option value="draft">Konsep (Draft)</option>
+              </select>
+            </div>
           </div>
-        </div>
+        </FullScreenFormModal>
       )}
 
       {/* MODAL KONFIRMASI HAPUS BERKAS ARSIP (ANTI-GAGAL / TANPA WINDOW.CONFIRM) */}

@@ -21,6 +21,7 @@ import {
   resolveBackgroundPresentation,
   SERVICE_BACKGROUND_PRESETS
 } from '../../utils/backgroundHelper';
+import { FullScreenFormModal } from './FullScreenFormModal';
 
 interface BackgroundCustomizerPanelProps {
   variant: 'main' | 'service';
@@ -646,28 +647,34 @@ export const ServiceBackgroundModal: React.FC<ServiceBackgroundModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-slate-50 rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
-          <div>
-            <h2 className="text-base font-extrabold text-slate-900">
-              Kustomisasi Background · {serviceLabel}
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              {usernameLabel
-                ? `Tersimpan permanen khusus akun @${usernameLabel} dan tidak memengaruhi pengguna lain.`
-                : 'Tersimpan permanen khusus untuk akun layanan Anda.'}
-            </p>
-          </div>
+    <FullScreenFormModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`Kustomisasi Background · ${serviceLabel}`}
+      subtitle={
+        usernameLabel
+          ? `Tersimpan permanen khusus akun @${usernameLabel} dan tidak memengaruhi pengguna lain.`
+          : 'Tersimpan permanen khusus untuk akun layanan Anda.'
+      }
+      headerClassName="bg-slate-900 text-white border-b border-slate-800"
+      icon={<Palette className="w-5 h-5 text-sky-300" />}
+      bodyClassName="bg-slate-50"
+      footer={
+        <div className="w-full flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500">
+            Gunakan tombol Simpan di panel pengaturan di atas untuk menerapkan perubahan latar.
+          </span>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer"
+            className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer ml-auto"
           >
-            <X className="w-4 h-4" />
+            Tutup
           </button>
         </div>
-
+      }
+    >
+      <div className="w-full space-y-4">
         {feedback && (
           <div
             className={`p-3 rounded-xl border text-xs font-semibold ${
@@ -706,6 +713,6 @@ export const ServiceBackgroundModal: React.FC<ServiceBackgroundModalProps> = ({
           }}
         />
       </div>
-    </div>
+    </FullScreenFormModal>
   );
 };

@@ -8,6 +8,7 @@ import { formatInventoryDateDisplay, MONTH_NAMES } from '../../utils/inventorySt
 import { generateInventoryKirWord, downloadWordBlob } from '../../utils/wordExport';
 import { generateInventoryKirHtml } from '../../utils/htmlExport';
 import { KopSurat } from './KopSurat';
+import { FullScreenFormModal } from './FullScreenFormModal';
 import { 
   Plus, 
   Edit2, 
@@ -748,239 +749,22 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
         const formId = 'sarpras-full-modal-form';
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-50 flex flex-col w-full h-full animate-fadeIn">
-            {/* Sticky Full-Width Top Bar */}
-            <div className="shrink-0 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white px-4 sm:px-8 py-4 flex items-center justify-between shadow-md border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-200 shrink-0">
-                  <PackageCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base sm:text-lg tracking-tight">
-                    {editingItem ? 'Edit Inventaris Barang Sarpras' : 'Tambah Inventaris Barang Sarpras Baru'}
-                  </h3>
-                  <p className="text-xs text-blue-200/90">
-                    Unit Layanan: <strong>{roleTitle}</strong> · Isi rincian sarana prasarana beserta tanggal, bulan, dan tahun pengadaan
-                  </p>
-                </div>
+          <FullScreenFormModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            title={editingItem ? 'Edit Inventaris Barang Sarpras' : 'Tambah Inventaris Barang Sarpras Baru'}
+            subtitle={
+              <>
+                Unit Layanan: <strong>{roleTitle}</strong> · Isi rincian sarana prasarana beserta tanggal, bulan, dan tahun pengadaan
+              </>
+            }
+            icon={
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-200">
+                <PackageCheck className="w-5 h-5" />
               </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-                <span className="hidden sm:inline">Tutup Layar</span>
-              </button>
-            </div>
-
-            {/* Scrollable Full-Height Workspace Form */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-8">
-              <form
-                id={formId}
-                onSubmit={handleSubmit}
-                className="max-w-6xl mx-auto w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-8 space-y-6"
-              >
-                {/* Section 1: Identitas Barang */}
-                <div className="space-y-4">
-                  <div className="border-b border-slate-200 pb-2">
-                    <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                      1. Identitas &amp; Spesifikasi Barang
-                    </h4>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kode Barang</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.kodeBarang}
-                        onChange={(e) => setFormData(prev => ({ ...prev, kodeBarang: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kategori Barang</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.kategori}
-                        onChange={(e) => setFormData(prev => ({ ...prev, kategori: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Merk / Model / Spesifikasi</label>
-                      <input
-                        type="text"
-                        placeholder="Misal: Lenovo IdeaCentre / Lion Steel"
-                        value={formData.merkModel}
-                        onChange={(e) => setFormData(prev => ({ ...prev, merkModel: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Misal: Komputer PC All-in-One, Senter Patroli, Gerobak Sampah, Mikroskop"
-                      value={formData.namaBarang}
-                      onChange={(e) => setFormData(prev => ({ ...prev, namaBarang: e.target.value }))}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold text-slate-900"
-                    />
-                  </div>
-                </div>
-
-                {/* Section 2: Tanggal, Bulan & Tahun Pengadaan / Barang Masuk */}
-                <div className="p-4 sm:p-5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/80 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-blue-700 shrink-0" />
-                      <h4 className="text-sm font-bold text-blue-950">
-                        2. Tanggal, Bulan &amp; Tahun Masuk / Pengadaan Barang
-                      </h4>
-                    </div>
-                    <span className="text-[11px] font-medium text-blue-800">
-                      Otomatis masuk ke rekap penambahan sarpras pada Lapor Bulanan periode terpilih
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Pilih via Kalender (Lengkap)
-                      </label>
-                      <input
-                        type="date"
-                        value={formData.tanggalPengadaan || ''}
-                        onChange={(e) => handleFullDateChange(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal (Hari)</label>
-                      <select
-                        value={selectedDay}
-                        onChange={(e) => handleDatePartChange('day', e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
-                      >
-                        <option value="">-- Pilih Tanggal --</option>
-                        {Array.from({ length: 31 }, (_, i) => i + 1).map(dayNum => (
-                          <option key={dayNum} value={dayNum}>
-                            Tanggal {dayNum}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Bulan</label>
-                      <select
-                        value={selectedMonth}
-                        onChange={(e) => handleDatePartChange('month', e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
-                      >
-                        <option value="">-- Pilih Bulan --</option>
-                        {MONTH_NAMES.map((mName, idx) => (
-                          <option key={mName} value={idx + 1}>
-                            {idx + 1} - {mName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tahun *</label>
-                      <input
-                        type="number"
-                        min={1980}
-                        max={2100}
-                        required
-                        value={selectedYear}
-                        onChange={(e) => handleDatePartChange('year', e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold text-slate-900"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section 3: Kuantitas, Kondisi & Lokasi */}
-                <div className="space-y-4">
-                  <div className="border-b border-slate-200 pb-2">
-                    <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                      3. Jumlah, Kondisi &amp; Lokasi Penyimpanan
-                    </h4>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah *</label>
-                      <input
-                        type="number"
-                        min={1}
-                        required
-                        value={formData.jumlah}
-                        onChange={(e) => setFormData(prev => ({ ...prev, jumlah: parseInt(e.target.value, 10) || 1 }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Satuan *</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.satuan}
-                        onChange={(e) => setFormData(prev => ({ ...prev, satuan: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kondisi *</label>
-                      <select
-                        value={formData.kondisi}
-                        onChange={(e) => setFormData(prev => ({ ...prev, kondisi: e.target.value as any }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold"
-                      >
-                        <option value="Baik">Baik</option>
-                        <option value="Rusak Ringan">Rusak Ringan</option>
-                        <option value="Rusak Berat">Rusak Berat</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">Lokasi Penyimpanan *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Misal: Ruang TU, Pos Jaga, Lab IPA"
-                        value={formData.lokasiPenyimpanan}
-                        onChange={(e) => setFormData(prev => ({ ...prev, lokasiPenyimpanan: e.target.value }))}
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Keterangan / Fungsi Khusus</label>
-                    <textarea
-                      rows={3}
-                      value={formData.keterangan}
-                      onChange={(e) => setFormData(prev => ({ ...prev, keterangan: e.target.value }))}
-                      placeholder="Catatan kondisi barang, sumber dana, nomor register, atau peruntukan operasional"
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
-                    />
-                  </div>
-                </div>
-              </form>
-            </div>
-
-            {/* Sticky Bottom Footer Bar */}
-            <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-8 py-4 shadow-[0_-4px_12px_rgba(15,23,42,0.05)]">
-              <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            }
+            footer={
+              <div className="w-full flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs text-slate-500">
                   Pastikan nama barang, tanggal/bulan/tahun, jumlah, dan lokasi penyimpanan sudah terisi dengan benar.
                 </span>
@@ -1001,43 +785,265 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
+            }
+          >
+            <form
+              id={formId}
+              onSubmit={handleSubmit}
+              className="w-full space-y-6"
+            >
+              {/* Section 1: Identitas Barang */}
+              <div className="space-y-4">
+                <div className="border-b border-slate-200 pb-2">
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    1. Identitas &amp; Spesifikasi Barang
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kode Barang</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.kodeBarang}
+                      onChange={(e) => setFormData(prev => ({ ...prev, kodeBarang: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kategori Barang</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.kategori}
+                      onChange={(e) => setFormData(prev => ({ ...prev, kategori: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Merk / Model / Spesifikasi</label>
+                    <input
+                      type="text"
+                      placeholder="Misal: Lenovo IdeaCentre / Lion Steel"
+                      value={formData.merkModel}
+                      onChange={(e) => setFormData(prev => ({ ...prev, merkModel: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Nama Barang *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Misal: Komputer PC All-in-One, Senter Patroli, Gerobak Sampah, Mikroskop"
+                    value={formData.namaBarang}
+                    onChange={(e) => setFormData(prev => ({ ...prev, namaBarang: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Section 2: Tanggal, Bulan & Tahun Pengadaan / Barang Masuk */}
+              <div className="p-4 sm:p-5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/80 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-blue-700 shrink-0" />
+                    <h4 className="text-sm font-bold text-blue-950">
+                      2. Tanggal, Bulan &amp; Tahun Masuk / Pengadaan Barang
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-medium text-blue-800">
+                    Otomatis masuk ke rekap penambahan sarpras pada Lapor Bulanan periode terpilih
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Pilih via Kalender (Lengkap)
+                    </label>
+                    <input
+                      type="date"
+                      value={formData.tanggalPengadaan || ''}
+                      onChange={(e) => handleFullDateChange(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal (Hari)</label>
+                    <select
+                      value={selectedDay}
+                      onChange={(e) => handleDatePartChange('day', e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
+                    >
+                      <option value="">-- Pilih Tanggal --</option>
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map(dayNum => (
+                        <option key={dayNum} value={dayNum}>
+                          Tanggal {dayNum}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Bulan</label>
+                    <select
+                      value={selectedMonth}
+                      onChange={(e) => handleDatePartChange('month', e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-medium text-slate-900"
+                    >
+                      <option value="">-- Pilih Bulan --</option>
+                      {MONTH_NAMES.map((mName, idx) => (
+                        <option key={mName} value={idx + 1}>
+                          {idx + 1} - {mName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Tahun *</label>
+                    <input
+                      type="number"
+                      min={1980}
+                      max={2100}
+                      required
+                      value={selectedYear}
+                      onChange={(e) => handleDatePartChange('year', e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-blue-300 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 3: Kuantitas, Kondisi & Lokasi */}
+              <div className="space-y-4">
+                <div className="border-b border-slate-200 pb-2">
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+                    3. Jumlah, Kondisi &amp; Lokasi Penyimpanan
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Jumlah *</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={formData.jumlah}
+                      onChange={(e) => setFormData(prev => ({ ...prev, jumlah: parseInt(e.target.value, 10) || 1 }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Satuan *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.satuan}
+                      onChange={(e) => setFormData(prev => ({ ...prev, satuan: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Kondisi *</label>
+                    <select
+                      value={formData.kondisi}
+                      onChange={(e) => setFormData(prev => ({ ...prev, kondisi: e.target.value as any }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600 font-semibold"
+                    >
+                      <option value="Baik">Baik</option>
+                      <option value="Rusak Ringan">Rusak Ringan</option>
+                      <option value="Rusak Berat">Rusak Berat</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Lokasi Penyimpanan *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Misal: Ruang TU, Pos Jaga, Lab IPA"
+                      value={formData.lokasiPenyimpanan}
+                      onChange={(e) => setFormData(prev => ({ ...prev, lokasiPenyimpanan: e.target.value }))}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Keterangan / Fungsi Khusus</label>
+                  <textarea
+                    rows={4}
+                    value={formData.keterangan}
+                    onChange={(e) => setFormData(prev => ({ ...prev, keterangan: e.target.value }))}
+                    placeholder="Catatan kondisi barang, sumber dana, nomor register, atau peruntukan operasional"
+                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/30 focus:border-blue-600"
+                  />
+                </div>
+              </div>
+            </form>
+          </FullScreenFormModal>
         );
       })()}
 
       {/* Import / Export Modal */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center">
-                  <FileSpreadsheet className="w-5 h-5 text-blue-200" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm sm:text-base">
-                    Templat & Impor Data Inventaris ({roleTitle})
-                  </h3>
-                  <p className="text-[11px] text-blue-200">
-                    Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV dengan kolom otomatis
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setParsedExcelItems([]);
-                  setExcelFileName('');
-                }}
-                className="p-1 rounded-lg hover:bg-white/15 text-white transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+        <FullScreenFormModal
+          isOpen={isImportModalOpen}
+          onClose={() => {
+            setIsImportModalOpen(false);
+            setParsedExcelItems([]);
+            setExcelFileName('');
+            setImportStatus('');
+          }}
+          title={`Templat & Impor Data Inventaris (${roleTitle})`}
+          subtitle="Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV dengan kolom otomatis"
+          headerClassName="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white border-b border-blue-950"
+          icon={
+            <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center">
+              <FileSpreadsheet className="w-5 h-5 text-blue-200" />
             </div>
-
-            <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
+          }
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                {parsedExcelItems.length > 0
+                  ? `${parsedExcelItems.length} barang siap dimasukkan ke inventaris`
+                  : 'Unggah berkas Excel (.xlsx/.xls) atau CSV untuk mengimpor data'}
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsImportModalOpen(false);
+                    setParsedExcelItems([]);
+                    setExcelFileName('');
+                    setImportStatus('');
+                  }}
+                  className="px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Tutup
+                </button>
+                {parsedExcelItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCommitParsedExcelImport}
+                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Simpan &amp; Masukkan ke Inventaris ({parsedExcelItems.length} Barang)</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          }
+        >
+          <div className="w-full space-y-4 text-xs">
               {/* Template Download Box */}
               <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
@@ -1165,24 +1171,8 @@ export const InventoryTable: React.FC<InventoryTableProps> = ({
                   </div>
                 </div>
               )}
-            </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setParsedExcelItems([]);
-                  setExcelFileName('');
-                  setImportStatus('');
-                }}
-                className="px-4 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
           </div>
-        </div>
+        </FullScreenFormModal>
       )}
 
       {/* AI SARPRAS AUDIT MODAL */}

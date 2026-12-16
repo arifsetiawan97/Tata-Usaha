@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { KopBorderStyle, RoleType, SchoolConfig, SchoolOfficer } from '../../types';
 import { KopSurat } from '../common/KopSurat';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { KOP_BORDER_OPTIONS, extractBaseLetterhead, getUserIsolationKey } from '../../utils/letterheadHelper';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
 import {
@@ -362,36 +363,23 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
   })}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl my-4 sm:my-6 overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50">
-          <div>
-            <h3 className="font-semibold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <Building className="w-4 h-4 text-blue-700" />
-              <span>Manajemen Kop Surat &amp; Lembar Pengesahan Mandiri</span>
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              {currentUser ? (
-                <>
-                  Terisolasi khusus untuk akun <strong className="text-slate-700">@{currentUser.username}</strong> ({currentUser.namaLengkap}) · Perubahan tidak menimpa pengguna lain
-                </>
-              ) : (
-                'Konfigurasi identitas kop surat, garis pembatas, dan lembar pengesahan tanda tangan'
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <FullScreenFormModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Manajemen Kop Surat & Lembar Pengesahan Mandiri"
+      subtitle={
+        currentUser
+          ? `Terisolasi khusus untuk akun @${currentUser.username} (${currentUser.namaLengkap}) · Perubahan tidak menimpa pengguna lain`
+          : 'Konfigurasi identitas kop surat, garis pembatas, dan lembar pengesahan tanda tangan'
+      }
+      headerClassName="bg-slate-900 text-white border-b border-slate-800"
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-200">
+          <Building className="w-4 h-4" />
         </div>
-
-        {/* Tab Switcher */}
-        <div className="flex border-b border-slate-200 px-4 sm:px-5 pt-2 gap-3 text-xs overflow-x-auto whitespace-nowrap bg-white">
+      }
+      headerExtra={
+        <div className="flex border-b border-slate-200 px-4 sm:px-6 lg:px-8 pt-2 gap-3 text-xs overflow-x-auto whitespace-nowrap bg-white">
           <button
             type="button"
             onClick={() => setActiveTab('kop')}
@@ -441,8 +429,35 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
             <span>Cadangkan Data</span>
           </button>
         </div>
-
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 max-h-[76vh] overflow-y-auto text-xs">
+      }
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-slate-500">
+            Pengaturan kop surat &amp; pengesahan otomatis berlaku pada seluruh dokumen cetak &amp; unduhan.
+          </span>
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+            >
+              Tutup
+            </button>
+            {activeTab !== 'backup' && (
+              <button
+                type="submit"
+                form="school-config-fullscreen-form"
+                className="flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                <span>Simpan &amp; Tutup</span>
+              </button>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <form id="school-config-fullscreen-form" onSubmit={handleSubmit} className="w-full space-y-4 text-xs">
           {saveFeedback && (
             <div
               className={`p-3 rounded-lg border text-xs font-medium flex items-center gap-2 ${
@@ -1091,27 +1106,7 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
             </div>
           )}
 
-          {/* Footer */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 font-medium text-slate-600 hover:text-slate-800 cursor-pointer"
-            >
-              Tutup
-            </button>
-            {activeTab !== 'backup' && (
-              <button
-                type="submit"
-                className="flex items-center gap-1.5 px-4 py-1.5 font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Simpan &amp; Tutup</span>
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </FullScreenFormModal>
   );
 };

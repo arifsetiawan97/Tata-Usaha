@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { 
   BookOpen, 
   Plus, 
@@ -1830,29 +1831,55 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
 
       {/* MODAL: TEMPLAT & IMPOR DATA OTOMATIS BUKU */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-hidden flex flex-col animate-scaleIn">
-            <div className="p-5 bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-700 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center">
-                  <FileSpreadsheet className="w-5 h-5 text-emerald-200" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base">Templat & Impor Data Buku Excel</h3>
-                  <p className="text-[11px] text-emerald-100">
-                    Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV dengan pemetaan kolom otomatis
-                  </p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setIsImportModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+        <FullScreenFormModal
+          isOpen={isImportModalOpen}
+          onClose={() => {
+            setIsImportModalOpen(false);
+            setParsedExcelBooks([]);
+            setExcelFileName('');
+          }}
+          title="Templat & Impor Data Buku Excel"
+          subtitle="Mendukung berkas Microsoft Excel (.xlsx, .xls) & CSV dengan pemetaan kolom otomatis"
+          headerClassName="bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-700 text-white border-b border-emerald-900"
+          icon={
+            <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-200" />
             </div>
-
-            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
+          }
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                {parsedExcelBooks.length > 0
+                  ? `${parsedExcelBooks.length} judul buku siap dimasukkan ke katalog`
+                  : 'Unggah berkas Excel (.xlsx/.xls) atau tempel CSV manual'}
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsImportModalOpen(false);
+                    setParsedExcelBooks([]);
+                    setExcelFileName('');
+                  }}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 transition cursor-pointer"
+                >
+                  Tutup
+                </button>
+                {parsedExcelBooks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCommitParsedExcelImport}
+                    className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Simpan &amp; Masukkan ke Katalog ({parsedExcelBooks.length} Judul Buku)</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          }
+        >
+          <div className="w-full space-y-4 text-xs">
               {/* Download Template Section */}
               <div className="bg-emerald-50/70 p-4 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
@@ -2044,44 +2071,43 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
                 </div>
               </details>
             </div>
-
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsImportModalOpen(false);
-                  setParsedExcelBooks([]);
-                  setExcelFileName('');
-                }}
-                className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs hover:bg-slate-100 transition cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
+        </FullScreenFormModal>
       )}
-
-
 
       {/* MODAL: TAMBAH DATA BUKU INVENTARIS BARU */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col">
-            <div className="p-5 bg-emerald-800 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-emerald-300" />
-                <h3 className="font-bold text-base">Tambah Data Buku Inventaris Baru</h3>
+        <FullScreenFormModal
+          isOpen={isAddModalOpen}
+          onClose={() => setIsAddModalOpen(false)}
+          title="Tambah Data Buku Inventaris Baru"
+          subtitle="Isi identitas buku, klasifikasi DDC otomatis, tahun beli, dan tanggal masuk buku"
+          headerClassName="bg-emerald-800 text-white border-b border-emerald-950"
+          icon={<Plus className="w-5 h-5 text-emerald-300" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Data buku baru akan tercatat di katalog induk dan Lapor Bulanan pengadaan buku.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  form="library-book-add-form"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
+                >
+                  Simpan Buku
+                </button>
               </div>
-              <button 
-                onClick={() => setIsAddModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveNewBook} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          }
+        >
+          <form id="library-book-add-form" onSubmit={handleSaveNewBook} className="w-full space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Kode Buku / Inventaris *</label>
                 <input
@@ -2355,47 +2381,44 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200">
+          </form>
+        </FullScreenFormModal>
+      )}
+
+      {/* MODAL: EDIT BUKU (LENGKAP REVISI) */}
+      {isEditModalOpen && activeBook && (
+        <FullScreenFormModal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          title="Revisi & Edit Data Buku"
+          subtitle={`Kode Buku: ${activeBook.kodeBuku}`}
+          headerClassName="bg-emerald-800 text-white border-b border-emerald-950"
+          icon={<Edit3 className="w-5 h-5 text-emerald-300" />}
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Perubahan data buku langsung tersimpan ke katalog perpustakaan.
+              </span>
+              <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-100"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs sm:text-sm hover:bg-slate-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-xl shadow-md transition"
+                  form="library-book-edit-form"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition cursor-pointer"
                 >
-                  Simpan Buku
+                  Simpan Perubahan
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: EDIT BUKU (LENGKAP REVISI) */}
-      {isEditModalOpen && activeBook && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] overflow-hidden flex flex-col">
-            <div className="p-5 bg-emerald-800 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-emerald-300" />
-                <div>
-                  <h3 className="font-bold text-base">Revisi & Edit Data Buku</h3>
-                  <span className="text-xs text-emerald-200 font-mono">{activeBook.kodeBuku}</span>
-                </div>
-              </div>
-              <button 
-                onClick={() => setIsEditModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
-
-            <form onSubmit={handleSaveEditBook} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          }
+        >
+          <form id="library-book-edit-form" onSubmit={handleSaveEditBook} className="w-full space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Kode Buku / Inventaris *</label>
                 <input
@@ -2646,24 +2669,8 @@ Ensiklopedia Sains: Mengenal Alam Semesta,Umum / Referensi,Tim Peneliti LIPI,Bal
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-xl shadow-md transition"
-                >
-                  Simpan Perubahan
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </FullScreenFormModal>
       )}
 
       {/* MODAL: HAPUS BUKU */}
