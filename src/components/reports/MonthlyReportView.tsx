@@ -19,6 +19,7 @@ import {
   computeMonthlyMemberAdditions
 } from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { computeMonthlyInventoryAdditions, formatInventoryDateDisplay } from '../../utils/inventoryStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
 import { 
   FileText, 
@@ -412,6 +413,13 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
 
   const monthlyNewBooks = monthlyBookStats.books;
   const totalNewCopies = monthlyBookStats.eksemplarCount;
+
+  const monthlyInventoryAdditions = useMemo(() => {
+    if (isAllMonthsView) {
+      return { year: selectedYear, month: selectedMonth, items: [], itemCount: 0, totalUnits: 0 };
+    }
+    return computeMonthlyInventoryAdditions(inventories, effectiveRole, selectedYear, selectedMonth);
+  }, [inventories, effectiveRole, selectedYear, selectedMonth, isAllMonthsView]);
 
   const monthlyMemberAdditions = useMemo(() => {
     if (!isPerpus) {
@@ -2112,17 +2120,88 @@ export const MonthlyReportView: React.FC<MonthlyReportViewProps> = ({
         />
       )}
 
-      {/* Lampiran Inventaris Terkait */}
-      <div className="p-5 bg-white border border-slate-200 rounded-xl space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">
-            Daftar Inventaris Sarana Pendukung ({roleTitle})
-          </h3>
-          <span className="text-xs text-slate-500">
-            Otomatis terlampir dalam berkas cetak dan PDF
-          </span>
+      {/* PENAMBAHAN SARPRAS BULAN BERJALAN (JIKA ADA) & DATA SARPRAS KESELURUHAN */}
+      <div className="p-5 bg-white border border-slate-200 rounded-xl space-y-5">
+        {!isAllMonthsView && monthlyInventoryAdditions.items.length > 0 && (
+          <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-200 pb-2.5">
+              <div>
+                <h3 className="text-sm font-bold text-emerald-950">
+                  Penambahan Sarpras Masuk Bulan {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
+                </h3>
+                <p className="text-xs text-emerald-800">
+                  Menampilkan barang sarana prasarana baru yang masuk / ditambahkan pada bulan {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 bg-white text-emerald-900 border border-emerald-300 text-xs font-bold rounded-lg">
+                  {monthlyInventoryAdditions.itemCount} Jenis Masuk
+                </span>
+                <span className="px-2.5 py-1 bg-emerald-700 text-white text-xs font-bold rounded-lg">
+                  {monthlyInventoryAdditions.totalUnits} Total Unit
+                </span>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-emerald-200 rounded-lg bg-white">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-emerald-100/80 text-emerald-950 font-bold border-b border-emerald-200">
+                  <tr>
+                    <th className="py-2 px-2.5 text-center w-9">No</th>
+                    <th className="py-2 px-2.5">Kode Barang</th>
+                    <th className="py-2 px-3">Nama Barang &amp; Merk</th>
+                    <th className="py-2 px-2.5">Kategori</th>
+                    <th className="py-2 px-2.5 text-center whitespace-nowrap">Tgl / Bln / Thn</th>
+                    <th className="py-2 px-2.5 text-center">Jumlah</th>
+                    <th className="py-2 px-2.5 text-center">Kondisi</th>
+                    <th className="py-2 px-2.5">Lokasi Simpan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {monthlyInventoryAdditions.items.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-emerald-50/40">
+                      <td className="py-2 px-2.5 text-center font-mono text-slate-500">{idx + 1}</td>
+                      <td className="py-2 px-2.5 font-mono text-[11px] font-semibold text-slate-800 whitespace-nowrap">{item.kodeBarang}</td>
+                      <td className="py-2 px-3">
+                        <span className="font-semibold text-slate-900 block">{item.namaBarang}</span>
+                        {item.merkModel && <span className="text-[10.5px] text-slate-500 block">{item.merkModel}</span>}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-700">{item.kategori}</td>
+                      <td className="py-2 px-2.5 text-center font-mono text-[11px] text-emerald-900 font-semibold whitespace-nowrap">
+                        {formatInventoryDateDisplay(item)}
+                      </td>
+                      <td className="py-2 px-2.5 text-center font-bold text-slate-900 whitespace-nowrap">
+                        {item.jumlah} {item.satuan}
+                      </td>
+                      <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          {item.kondisi}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-700">{item.lokasiPenyimpanan}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Data Sarpras Keseluruhan ({roleTitle})
+              </h3>
+              <p className="text-xs text-slate-500">
+                {!isAllMonthsView && monthlyInventoryAdditions.items.length === 0
+                  ? `Tidak ada penambahan sarpras baru pada bulan ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} · Menampilkan seluruh aset terdaftar`
+                  : 'Otomatis terlampir lengkap dalam berkas cetak, HTML, dan Word'}
+              </p>
+            </div>
+          </div>
+          <InventoryTable role={effectiveRole} title={`Daftar Sarpras Keseluruhan (${roleTitle})`} />
         </div>
-        <InventoryTable role={effectiveRole} />
       </div>
 
       {/* MODAL EDIT MATRIKS TARGET OPERASIONAL & INDIKATOR KINERJA KUNCI (KPI) */}

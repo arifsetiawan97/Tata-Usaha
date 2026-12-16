@@ -60,6 +60,10 @@ import {
   toRomanMonthNumber
 } from './letterNumberHelper';
 import {
+  computeMonthlyInventoryAdditions,
+  formatInventoryDateDisplay
+} from './inventoryStatsHelper';
+import {
   formatOfficialNameWithDegree,
   formatOfficialNipOrPppk
 } from './formatters';
@@ -1043,6 +1047,10 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
 
   const targetMonth = monthlyData?.month || 9;
   const targetYear = isMonthly ? (monthlyData?.year || 2026) : (annualData?.year || 2026);
+
+  const monthlyInventoryAdditions = isMonthly
+    ? computeMonthlyInventoryAdditions(inventories, role, targetYear, targetMonth)
+    : null;
 
   const periodLabel = isMonthly
     ? `Bulan ${MONTH_NAMES[targetMonth - 1]} Tahun ${targetYear}`
@@ -2141,14 +2149,61 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
     }
   }
 
-  // 10. DAFTAR SARANA & PRASARANA OPERASIONAL (6 Kolom Persis UI)
+  // 10. PENAMBAHAN SARANA PRASARANA BULAN BERJALAN (JIKA ADA) & DAFTAR SARANA KESELURUHAN
+  // Widths (7 cols): No(380) + Kode(1050) + Nama(2257) + Lokasi(1400) + Tgl/Bln/Thn(1100) + Jumlah(850) + Kondisi(900) = 7937
+  const sarW = [380, 1050, 2257, 1400, 1100, 850, 900];
+
+  if (isMonthly && monthlyInventoryAdditions && monthlyInventoryAdditions.items.length > 0) {
+    docChildren.push(
+      createSectionHeader(
+        `PENAMBAHAN SARANA & PRASARANA MASUK BULAN ${MONTH_NAMES[targetMonth - 1].toUpperCase()} ${targetYear} (${monthlyInventoryAdditions.itemCount} Jenis / ${monthlyInventoryAdditions.totalUnits} Unit)`
+      )
+    );
+    const addSarRows: TableRow[] = [
+      new TableRow({
+        cantSplit: true,
+        tableHeader: true,
+        children: [
+          createHeaderCell('No', sarW[0]),
+          createHeaderCell('Kode Barang', sarW[1]),
+          createHeaderCell('Nama Sarana / Prasarana', sarW[2], AlignmentType.LEFT),
+          createHeaderCell('Lokasi / Ruang', sarW[3]),
+          createHeaderCell('Tgl / Bln / Thn', sarW[4]),
+          createHeaderCell('Jumlah', sarW[5]),
+          createHeaderCell('Kondisi', sarW[6])
+        ]
+      }),
+      ...monthlyInventoryAdditions.items.map(
+        (inv, idx) =>
+          new TableRow({
+            cantSplit: true,
+            children: [
+              createBodyCell(String(idx + 1), sarW[0], { align: AlignmentType.CENTER, size: 18, fill: 'F0FDF4' }),
+              createBodyCell(inv.kodeBarang || '-', sarW[1], { align: AlignmentType.CENTER, size: 18, fill: 'F0FDF4' }),
+              createBodyCell(inv.namaBarang, sarW[2], { bold: true, size: 19, subtext: inv.merkModel || undefined, fill: 'F0FDF4' }),
+              createBodyCell(inv.lokasiPenyimpanan || '-', sarW[3], { size: 18, fill: 'F0FDF4' }),
+              createBodyCell(formatInventoryDateDisplay(inv), sarW[4], { align: AlignmentType.CENTER, bold: true, size: 18, fill: 'F0FDF4' }),
+              createBodyCell(`+${inv.jumlah} ${inv.satuan || 'Unit'}`, sarW[5], { align: AlignmentType.CENTER, bold: true, size: 18, color: '065F46', fill: 'F0FDF4' }),
+              createBodyCell(inv.kondisi || 'Baik', sarW[6], { align: AlignmentType.CENTER, bold: true, size: 18, fill: 'F0FDF4' })
+            ]
+          })
+      )
+    ];
+
+    docChildren.push(
+      new Table({
+        width: { size: CONTENT_WIDTH_DXA, type: WidthType.DXA },
+        borders: tableBordersAll,
+        rows: addSarRows
+      })
+    );
+  }
+
   const sarprasSecNumber = isPerpus || hasTuExtra ? 'V.' : 'IV.';
   docChildren.push(
-    createSectionHeader(`${sarprasSecNumber} DAFTAR SARANA & PRASARANA OPERASIONAL (${roleTitle.toUpperCase()})`)
+    createSectionHeader(`${sarprasSecNumber} DAFTAR SARANA & PRASARANA KESELURUHAN (${roleTitle.toUpperCase()})`)
   );
 
-  // Widths: No(400) + Kode(1200) + Nama(2637) + Lokasi(1700) + Jumlah(950) + Kondisi(1050) = 7937
-  const sarW = [400, 1200, 2637, 1700, 950, 1050];
   const sarRows: TableRow[] = [
     new TableRow({
       cantSplit: true,
@@ -2158,8 +2213,9 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
         createHeaderCell('Kode Barang', sarW[1]),
         createHeaderCell('Nama Sarana / Prasarana', sarW[2], AlignmentType.LEFT),
         createHeaderCell('Lokasi / Ruang', sarW[3]),
-        createHeaderCell('Jumlah', sarW[4]),
-        createHeaderCell('Kondisi', sarW[5])
+        createHeaderCell('Tgl / Bln / Thn', sarW[4]),
+        createHeaderCell('Jumlah', sarW[5]),
+        createHeaderCell('Kondisi', sarW[6])
       ]
     })
   ];
@@ -2170,12 +2226,13 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
         new TableRow({
           cantSplit: true,
           children: [
-            createBodyCell(String(idx + 1), sarW[0], { align: AlignmentType.CENTER, size: 19 }),
+            createBodyCell(String(idx + 1), sarW[0], { align: AlignmentType.CENTER, size: 18 }),
             createBodyCell(inv.kodeBarang || '-', sarW[1], { align: AlignmentType.CENTER, size: 18 }),
             createBodyCell(inv.namaBarang, sarW[2], { bold: true, size: 19, subtext: inv.merkModel || undefined }),
             createBodyCell(inv.lokasiPenyimpanan || '-', sarW[3], { size: 18 }),
-            createBodyCell(`${inv.jumlah} ${inv.satuan || 'Unit'}`, sarW[4], { align: AlignmentType.CENTER, bold: true, size: 19 }),
-            createBodyCell(inv.kondisi || 'Baik', sarW[5], { align: AlignmentType.CENTER, bold: true, size: 19 })
+            createBodyCell(formatInventoryDateDisplay(inv), sarW[4], { align: AlignmentType.CENTER, size: 18 }),
+            createBodyCell(`${inv.jumlah} ${inv.satuan || 'Unit'}`, sarW[5], { align: AlignmentType.CENTER, bold: true, size: 18 }),
+            createBodyCell(inv.kondisi || 'Baik', sarW[6], { align: AlignmentType.CENTER, bold: true, size: 18 })
           ]
         })
       );
@@ -2188,7 +2245,7 @@ export async function createOfficialDocumentDocx(params: OfficialDocxParams): Pr
           createBodyCell(
             `Data sarana prasarana operasional unit ${roleTitle} terdata dalam kondisi baik dan terpelihara.`,
             CONTENT_WIDTH_DXA,
-            { align: AlignmentType.CENTER, italics: true, columnSpan: 6, size: 19 }
+            { align: AlignmentType.CENTER, italics: true, columnSpan: 7, size: 19 }
           )
         ]
       })
@@ -2824,8 +2881,8 @@ export async function createInventoryKirDocx(params: InventoryKirDocxParams): Pr
     })
   );
 
-  // 8 cols summing to 7937 DXA: No(380) + Kode(1050) + Nama(2157) + Kategori(1000) + Jumlah(800) + Kondisi(850) + Lokasi(1100) + Tahun(600)
-  const kirW = [380, 1050, 2157, 1000, 800, 850, 1100, 600];
+  // 8 cols summing to 7937 DXA: No(360) + Kode(950) + Nama(1977) + Kategori(900) + Jumlah(750) + Kondisi(800) + Lokasi(1100) + Tgl/Bln/Thn(1100)
+  const kirW = [360, 950, 1977, 900, 750, 800, 1100, 1100];
   const kirRows: TableRow[] = [
     new TableRow({
       cantSplit: true,
@@ -2838,7 +2895,7 @@ export async function createInventoryKirDocx(params: InventoryKirDocxParams): Pr
         createHeaderCell('Jumlah', kirW[4]),
         createHeaderCell('Kondisi', kirW[5]),
         createHeaderCell('Lokasi Simpan', kirW[6]),
-        createHeaderCell('Tahun', kirW[7])
+        createHeaderCell('Tgl / Bln / Thn', kirW[7])
       ]
     })
   ];
@@ -2853,10 +2910,10 @@ export async function createInventoryKirDocx(params: InventoryKirDocxParams): Pr
             createBodyCell(it.kodeBarang || '-', kirW[1], { align: AlignmentType.CENTER, size: 18 }),
             createBodyCell(it.namaBarang, kirW[2], { bold: true, size: 19, subtext: it.merkModel || undefined }),
             createBodyCell(it.kategori || '-', kirW[3], { size: 18 }),
-            createBodyCell(`${it.jumlah} ${it.satuan || 'Unit'}`, kirW[4], { align: AlignmentType.CENTER, bold: true, size: 19 }),
+            createBodyCell(`${it.jumlah} ${it.satuan || 'Unit'}`, kirW[4], { align: AlignmentType.CENTER, bold: true, size: 18 }),
             createBodyCell(it.kondisi || 'Baik', kirW[5], { align: AlignmentType.CENTER, bold: true, size: 18 }),
             createBodyCell(it.lokasiPenyimpanan || '-', kirW[6], { size: 18 }),
-            createBodyCell(String(it.tahunPengadaan || '-'), kirW[7], { align: AlignmentType.CENTER, size: 18 })
+            createBodyCell(formatInventoryDateDisplay(it), kirW[7], { align: AlignmentType.CENTER, size: 18 })
           ]
         })
       );

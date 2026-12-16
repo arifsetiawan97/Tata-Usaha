@@ -26,6 +26,10 @@ import {
   getCurrentRunningYear,
   toRomanMonthNumber
 } from './letterNumberHelper';
+import {
+  computeMonthlyInventoryAdditions,
+  formatInventoryDateDisplay
+} from './inventoryStatsHelper';
 
 interface DocumentExportParams {
   reportType: 'monthly' | 'annual';
@@ -233,6 +237,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
     ? computeMonthlyTuAdminRecap(tuAdminRecords, targetYear, isMonthly ? targetMonth : undefined)
     : null;
   const hasTuExtra = Boolean(role === 'TU' && tuMonthlyRecap && tuMonthlyRecap.totalAllRecords > 0);
+  const monthlyInventoryAdditions = isMonthly && monthlyData
+    ? computeMonthlyInventoryAdditions(inventories, role, targetYear, targetMonth)
+    : null;
 
   // Reusable Kop Surat Generator with user-uploaded logos and dynamic divider border
   const getKopBorderCss = (style?: SchoolConfig['kopBorderStyle']) => {
@@ -1309,23 +1316,56 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
 
       ${hasTuExtra && tuMonthlyRecap ? buildTuMonthlyHtmlSections(tuMonthlyRecap, periodString, 'IV.', 'section-title') : ''}
 
-      <!-- IV. INVENTARIS SARANA PRASARANA KERJA -->
-      <div class="section-title">${role === 'PERPUS' || hasTuExtra ? 'V.' : 'IV.'} DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL KERJA</div>
+      ${isMonthly && monthlyInventoryAdditions && monthlyInventoryAdditions.items.length > 0 ? `
+      <div class="section-title" style="color: #065f46; border-bottom-color: #059669;">
+        PENAMBAHAN SARANA PRASARANA MASUK BULAN ${MONTH_NAMES[targetMonth - 1].toUpperCase()} ${targetYear} (${monthlyInventoryAdditions.itemCount} Jenis / ${monthlyInventoryAdditions.totalUnits} Unit)
+      </div>
       <table class="data-table">
         <thead>
           <tr>
             <th class="col-no">No</th>
-            <th style="width: 95px;">Kode Barang</th>
+            <th style="width: 90px;">Kode Barang</th>
             <th>Nama Peralatan / Sarana Kerja</th>
+            <th style="width: 95px; text-align: center;">Tgl / Bln / Thn</th>
             <th style="width: 65px; text-align: center;">Jumlah</th>
-            <th style="width: 80px; text-align: center;">Kondisi</th>
-            <th style="width: 130px;">Lokasi Penyimpanan</th>
+            <th style="width: 75px; text-align: center;">Kondisi</th>
+            <th style="width: 120px;">Lokasi Penyimpanan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${monthlyInventoryAdditions.items.map((inv, idx) => `
+            <tr style="background-color: #f0fdf4;">
+              <td class="col-no">${idx + 1}</td>
+              <td style="font-family: monospace; font-size: 8pt;">${inv.kodeBarang}</td>
+              <td style="font-weight: 600;">${inv.namaBarang}</td>
+              <td style="text-align: center; font-size: 8pt; font-weight: bold;">${formatInventoryDateDisplay(inv)}</td>
+              <td style="text-align: center; font-weight: bold;">+${inv.jumlah} ${inv.satuan}</td>
+              <td style="text-align: center; font-weight: bold; font-size: 8pt;">${inv.kondisi}</td>
+              <td>${inv.lokasiPenyimpanan}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+      ` : ''}
+
+      <!-- IV. INVENTARIS SARANA PRASARANA KERJA KESELURUHAN -->
+      <div class="section-title">${role === 'PERPUS' || hasTuExtra ? 'V.' : 'IV.'} DAFTAR INVENTARIS SARANA PRASARANA KESELURUHAN</div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="col-no">No</th>
+            <th style="width: 90px;">Kode Barang</th>
+            <th>Nama Peralatan / Sarana Kerja</th>
+            <th style="width: 95px; text-align: center;">Tgl / Bln / Thn</th>
+            <th style="width: 65px; text-align: center;">Jumlah</th>
+            <th style="width: 75px; text-align: center;">Kondisi</th>
+            <th style="width: 120px;">Lokasi Penyimpanan</th>
           </tr>
         </thead>
         <tbody>
           ${roleInventories.length === 0 ? `
             <tr>
-              <td colspan="6" style="text-align: center; padding: 10px; color: #64748b;">
+              <td colspan="7" style="text-align: center; padding: 10px; color: #64748b;">
                 Data inventaris sarana prasarana telah tercatat pada buku induk sarpras sekolah.
               </td>
             </tr>
@@ -1334,6 +1374,7 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
               <td class="col-no">${idx + 1}</td>
               <td style="font-family: monospace; font-size: 8pt;">${inv.kodeBarang}</td>
               <td style="font-weight: 600;">${inv.namaBarang}</td>
+              <td style="text-align: center; font-size: 8pt;">${formatInventoryDateDisplay(inv)}</td>
               <td style="text-align: center;">${inv.jumlah} ${inv.satuan}</td>
               <td style="text-align: center; font-weight: bold; font-size: 8pt;">
                 ${inv.kondisi}
@@ -1583,7 +1624,7 @@ export function generateInventoryKirHtml(params: {
           <th>Jumlah</th>
           <th>Kondisi</th>
           <th>Lokasi Simpan</th>
-          <th>Tahun</th>
+          <th>Tgl / Bln / Thn</th>
         </tr>
       </thead>
       <tbody>
@@ -1596,7 +1637,7 @@ export function generateInventoryKirHtml(params: {
             <td style="text-align:center;font-weight:bold;">${it.jumlah} ${it.satuan || 'Unit'}</td>
             <td style="text-align:center;font-weight:bold;">${it.kondisi || 'Baik'}</td>
             <td>${it.lokasiPenyimpanan || '-'}</td>
-            <td style="text-align:center;">${it.tahunPengadaan || '-'}</td>
+            <td style="text-align:center;white-space:nowrap;">${formatInventoryDateDisplay(it)}</td>
           </tr>
         `).join('')}
       </tbody>

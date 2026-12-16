@@ -26,6 +26,7 @@ import { computeAnnualChartMetrics } from '../../utils/annualChartSvg';
 import { AnnualPrintDiagrams } from './AnnualPerformanceCharts';
 import { computeLibraryMemberRecap, computeMonthlyMemberAdditions } from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { computeMonthlyInventoryAdditions, formatInventoryDateDisplay } from '../../utils/inventoryStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk, isMemberJoinedInMonth } from '../../utils/formatters';
 import { 
@@ -344,6 +345,13 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
   const totalNewCopies = useMemo(() => {
     return monthlyNewBooks.reduce((sum, b) => sum + (Number(b.jumlah) || 1), 0);
   }, [monthlyNewBooks]);
+
+  const monthlyInventoryAdditions = useMemo(() => {
+    if (!isMonthly || !monthlyData) {
+      return { year: annualData?.year || 2026, month: 1, items: [], itemCount: 0, totalUnits: 0 };
+    }
+    return computeMonthlyInventoryAdditions(inventories, role, monthlyData.year, monthlyData.month);
+  }, [inventories, role, isMonthly, monthlyData, annualData?.year]);
 
   const totalAllBookCopies = useMemo(() => {
     return libraryBooks.reduce((sum, b) => sum + (Number(b.jumlah) || 1), 0);
@@ -1043,6 +1051,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
             const hasLampiranSarprasOrPerpusOrPhotos =
               hasPerpusExtraContent ||
               hasTuAdminExtraContent ||
+              monthlyInventoryAdditions.items.length > 0 ||
               roleInventories.length > 0 ||
               tasksWithPhotos.length > 0;
 
@@ -1762,12 +1771,56 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                       />
                     )}
 
-                    {/* LAMPIRAN SARANA & PRASARANA OPERASIONAL */}
+                    {/* PENAMBAHAN SARPRAS MASUK BULAN BERJALAN (JIKA ADA) */}
+                    {isMonthly && monthlyInventoryAdditions.items.length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
+                        <div className="flex justify-between items-center mb-1 break-inside-avoid">
+                          <h4 className="font-bold text-xs text-slate-900 uppercase">
+                            PENAMBAHAN SARANA &amp; PRASARANA MASUK BULAN {MONTH_NAMES[(monthlyData?.month || 9) - 1].toUpperCase()} {monthlyData?.year || 2026}
+                          </h4>
+                          <span className="font-mono text-[9.5px] text-slate-700 font-semibold">
+                            {monthlyInventoryAdditions.itemCount} Jenis · {monthlyInventoryAdditions.totalUnits} Unit Masuk
+                          </span>
+                        </div>
+                        <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[9.5px]">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-900 border-b border-slate-400 font-bold print:bg-slate-200">
+                              <th className="py-1 px-1 text-center w-6 border border-slate-400">No</th>
+                              <th className="py-1 px-1.5 border border-slate-400 w-24">Kode Barang</th>
+                              <th className="py-1 px-2 border border-slate-400">Nama Sarana / Prasarana</th>
+                              <th className="py-1 px-1.5 text-center border border-slate-400 w-24">Tgl/Bln/Thn Masuk</th>
+                              <th className="py-1 px-1.5 border border-slate-400">Lokasi / Ruang</th>
+                              <th className="py-1 px-1 text-center border border-slate-400 w-14">Jumlah</th>
+                              <th className="py-1 px-1.5 text-center border border-slate-400 w-16">Kondisi</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {monthlyInventoryAdditions.items.map((inv, idx) => (
+                              <tr key={inv.id || idx} className="border-b border-slate-300 print:border-black break-inside-avoid">
+                                <td className="py-0.5 px-1 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                <td className="py-0.5 px-1.5 font-mono border border-slate-300">{inv.kodeBarang || '-'}</td>
+                                <td className="py-0.5 px-2 font-semibold text-slate-900 border border-slate-300">{inv.namaBarang}</td>
+                                <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300 whitespace-nowrap">{formatInventoryDateDisplay(inv)}</td>
+                                <td className="py-0.5 px-1.5 border border-slate-300">{inv.lokasiPenyimpanan || '-'}</td>
+                                <td className="py-0.5 px-1 text-center font-mono font-bold border border-slate-300">
+                                  {inv.jumlah} {inv.satuan}
+                                </td>
+                                <td className="py-0.5 px-1.5 text-center font-semibold border border-slate-300">
+                                  {inv.kondisi}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* LAMPIRAN SARANA & PRASARANA OPERASIONAL KESELURUHAN */}
                     {roleInventories.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-slate-300 text-xs print:border-black">
                         <div className="flex justify-between items-center mb-1 break-inside-avoid">
                           <h4 className="font-bold text-xs text-slate-900 uppercase">
-                            {isAnnual ? (isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.') : isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL ({roleTitle.toUpperCase()})
+                            {isAnnual ? (isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.') : isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA KESELURUHAN ({roleTitle.toUpperCase()})
                           </h4>
                           <span className="font-mono text-[9.5px] text-slate-600">{roleInventories.length} Barang Terdata</span>
                         </div>
@@ -1778,6 +1831,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                               <th className="py-1 px-1.5 border border-slate-400 w-24">Kode Barang</th>
                               <th className="py-1 px-2 border border-slate-400">Nama Sarana / Prasarana</th>
                               <th className="py-1 px-1.5 border border-slate-400">Lokasi / Ruang</th>
+                              <th className="py-1 px-1.5 text-center border border-slate-400 w-20">Tgl/Bln/Thn</th>
                               <th className="py-1 px-1 text-center border border-slate-400 w-12">Jumlah</th>
                               <th className="py-1 px-1.5 text-center border border-slate-400 w-16">Kondisi</th>
                             </tr>
@@ -1789,6 +1843,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                 <td className="py-0.5 px-1.5 font-mono border border-slate-300">{inv.kodeBarang || '-'}</td>
                                 <td className="py-0.5 px-2 font-semibold text-slate-900 border border-slate-300">{inv.namaBarang}</td>
                                 <td className="py-0.5 px-1.5 border border-slate-300">{inv.lokasiPenyimpanan || '-'}</td>
+                                <td className="py-0.5 px-1.5 text-center font-mono border border-slate-300 whitespace-nowrap">{formatInventoryDateDisplay(inv)}</td>
                                 <td className="py-0.5 px-1 text-center font-mono border border-slate-300">
                                   {inv.jumlah} {inv.satuan}
                                 </td>
@@ -2866,12 +2921,63 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                             />
                           )}
 
-                          {/* LAMPIRAN INVENTARIS SARANA PRASARANA KERJA (LENGKAP, TIDAK TERPOTONG 8 ITEM) */}
+                          {/* PENAMBAHAN SARPRAS MASUK BULAN BERJALAN (JIKA TERJADI PENAMBAHAN) */}
+                          {isFirstLampiranSheet && isMonthly && monthlyInventoryAdditions.items.length > 0 && (
+                            <div className="my-2 text-xs">
+                              <div className="flex justify-between items-center mb-1 break-inside-avoid border-b border-slate-300 pb-1 print:border-black">
+                                <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase">
+                                  PENAMBAHAN SARPRAS MASUK BULAN {MONTH_NAMES[(monthlyData?.month || 9) - 1].toUpperCase()} {monthlyData?.year || 2026}
+                                </h4>
+                                <span className="font-mono text-[9.5px] text-slate-700 font-semibold">
+                                  {monthlyInventoryAdditions.itemCount} Jenis · {monthlyInventoryAdditions.totalUnits} Unit Masuk
+                                </span>
+                              </div>
+                              <table className="w-full text-left border-collapse border border-slate-400 print:border-black text-[10px]">
+                                <thead>
+                                  <tr className="bg-slate-100 text-slate-900 font-bold border-b border-slate-400 print:bg-slate-200">
+                                    <th className="py-1 px-1.5 text-center w-8 border border-slate-400">No</th>
+                                    <th className="py-1 px-2 border border-slate-400">Kode Barang</th>
+                                    <th className="py-1 px-2 border border-slate-400">Nama Barang / Spesifikasi</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Tgl/Bln/Thn Masuk</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Jumlah</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Kondisi</th>
+                                    <th className="py-1 px-2 border border-slate-400">Lokasi Penempatan</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {monthlyInventoryAdditions.items.map((item, idx) => (
+                                    <tr key={item.id || idx} className="border-b border-slate-300">
+                                      <td className="py-1 px-1.5 text-center font-mono border border-slate-300">{idx + 1}</td>
+                                      <td className="py-1 px-2 font-mono text-[9.5px] border border-slate-300">{item.kodeBarang || '-'}</td>
+                                      <td className="py-1 px-2 border border-slate-300">
+                                        <span className="font-semibold text-slate-900 block">{item.namaBarang}</span>
+                                        {item.merkModel && <span className="text-[9px] text-slate-500 block">{item.merkModel}</span>}
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-mono text-[9.5px] border border-slate-300 whitespace-nowrap">
+                                        {formatInventoryDateDisplay(item)}
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-semibold font-mono border border-slate-300">
+                                        {item.jumlah} {item.satuan}
+                                      </td>
+                                      <td className="py-1 px-2 text-center border border-slate-300 font-bold text-[9.5px]">
+                                        {item.kondisi}
+                                      </td>
+                                      <td className="py-1 px-2 border border-slate-300 text-[9.5px]">
+                                        {item.lokasiPenyimpanan || '-'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                          {/* LAMPIRAN INVENTARIS SARANA PRASARANA KERJA KESELURUHAN */}
                           {invBatch.items.length > 0 && (
                             <div className="my-2 text-xs">
                               <div className="flex justify-between items-center mb-1 break-inside-avoid border-b border-slate-300 pb-1 print:border-black">
                                 <h4 className="font-bold text-xs sm:text-sm text-slate-900 uppercase">
-                                  {isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} LAMPIRAN DAFTAR INVENTARIS SARANA PRASARANA OPERASIONAL (
+                                  {isPerpus || hasTuAdminExtraContent ? 'V.' : 'IV.'} LAMPIRAN DAFTAR SARANA &amp; PRASARANA KESELURUHAN (
                                   {roleTitle.toUpperCase()}
                                   {lampiranInvBatches.length > 1 ? ` - BAGIAN ${invBatchIdx + 1}` : ''})
                                 </h4>
@@ -2885,6 +2991,7 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                     <th className="py-1 px-1.5 text-center w-8 border border-slate-400">No</th>
                                     <th className="py-1 px-2 border border-slate-400">Kode Barang</th>
                                     <th className="py-1 px-2 border border-slate-400">Nama Barang / Spesifikasi</th>
+                                    <th className="py-1 px-2 text-center border border-slate-400">Tgl/Bln/Thn</th>
                                     <th className="py-1 px-2 text-center border border-slate-400">Jumlah</th>
                                     <th className="py-1 px-2 text-center border border-slate-400">Kondisi</th>
                                     <th className="py-1 px-2 border border-slate-400">Lokasi Penempatan</th>
@@ -2904,6 +3011,9 @@ export const PrintDocumentView: React.FC<PrintDocumentViewProps> = ({
                                         {item.merkModel && (
                                           <span className="text-[9px] text-slate-500 block">{item.merkModel}</span>
                                         )}
+                                      </td>
+                                      <td className="py-1 px-2 text-center font-mono text-[9.5px] border border-slate-300 whitespace-nowrap">
+                                        {formatInventoryDateDisplay(item)}
                                       </td>
                                       <td className="py-1 px-2 text-center font-semibold font-mono border border-slate-300">
                                         {item.jumlah} {item.satuan}

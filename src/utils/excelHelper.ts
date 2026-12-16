@@ -663,10 +663,16 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
     'Satuan (Unit/Pcs/Set/Buah)',
     'Kondisi (Baik/Rusak Ringan/Rusak Berat)',
     'Lokasi Penyimpanan / Ruangan',
+    'Tanggal Masuk (YYYY-MM-DD)',
+    'Bulan Pengadaan (1-12)',
     'Tahun Pengadaan',
     'Sumber Dana (BOS/DAK/Komite/Hibah)',
     'Keterangan & Spesifikasi Tambahan'
   ];
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const currentMonth = new Date().getMonth() + 1;
+  const currentYear = new Date().getFullYear();
 
   const sampleRows = [
     [
@@ -677,7 +683,9 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
       'Unit',
       'Baik',
       'Ruang Tata Usaha',
-      2024,
+      todayIso,
+      currentMonth,
+      currentYear,
       'BOS Reguler',
       'Perangkat operasional administrasi sekolah'
     ],
@@ -689,7 +697,9 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
       'Unit',
       'Baik',
       'Ruang Tata Usaha',
-      2023,
+      `${currentYear}-03-15`,
+      3,
+      currentYear,
       'BOS Reguler',
       'Pencetakan surat dinas dan laporan bulanan'
     ],
@@ -701,6 +711,8 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
       'Unit',
       'Baik',
       'Ruang Tata Usaha',
+      '2022-07-10',
+      7,
       2022,
       'DAK Fisik',
       'Penyimpanan buku induk dan dokumen penting'
@@ -713,6 +725,8 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
       'Unit',
       'Baik',
       'Ruang Kerja Administrasi',
+      '2022-08-12',
+      8,
       2022,
       'BOS Reguler',
       'Kondisi terawat lengkap laci kunci'
@@ -725,6 +739,8 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
       'Unit',
       'Rusak Ringan',
       'Gudang Sarpras',
+      '2021-11-05',
+      11,
       2021,
       'BOS Reguler',
       'Lampu redup butuh servis penggantian berkala'
@@ -740,6 +756,8 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
     { wch: 16 },
     { wch: 18 },
     { wch: 28 },
+    { wch: 22 },
+    { wch: 18 },
     { wch: 16 },
     { wch: 22 },
     { wch: 40 }
@@ -755,7 +773,8 @@ export const downloadInventoryExcelTemplate = async (role: RoleType = 'TU') => {
     ['2. Kode Barang', 'Bisa dikosongkan. Jika kosong, sistem otomatis membuat kode unik sistematis.'],
     ['3. Pilihan Kondisi', 'Baik | Rusak Ringan | Rusak Berat'],
     ['4. Satuan Umum', 'Unit, Pcs, Set, Buah, Rim, Paket, Lembar, Kotak, Dus, Roll'],
-    ['5. Kategori Umum', 'Elektronik, Meubeler, Alat Praktik, Buku/Pustaka, Mesin/Kendaraan, Sanitasi/Kebersihan, Sarana Olahraga, Keamanan, Perlengkapan, Lainnya']
+    ['5. Tanggal & Bulan Masuk', 'Isi format YYYY-MM-DD (misal 2026-12-16) dan angka bulan 1-12 agar otomatis tampil di Lapor Bulanan bulan berjalan.'],
+    ['6. Kategori Umum', 'Elektronik, Meubeler, Alat Praktik, Buku/Pustaka, Mesin/Kendaraan, Sanitasi/Kebersihan, Sarana Olahraga, Keamanan, Perlengkapan, Lainnya']
   ];
   const wsGuide = XLSX.utils.aoa_to_sheet(guide);
   wsGuide['!cols'] = [{ wch: 28 }, { wch: 70 }];
@@ -777,6 +796,8 @@ export const exportInventoriesToExcel = async (items: InventoryItem[], roleTitle
     'Satuan',
     'Kondisi',
     'Lokasi Penyimpanan',
+    'Tanggal Masuk (YYYY-MM-DD)',
+    'Bulan Pengadaan',
     'Tahun Pengadaan',
     'Sumber Dana',
     'Keterangan'
@@ -791,6 +812,8 @@ export const exportInventoriesToExcel = async (items: InventoryItem[], roleTitle
     it.satuan || 'Unit',
     it.kondisi || 'Baik',
     it.lokasiPenyimpanan || '-',
+    it.tanggalPengadaan || '-',
+    it.bulanPengadaan || '-',
     it.tahunPengadaan || '-',
     (it as any).sumberDana || '-',
     it.keterangan || '-'
@@ -806,6 +829,8 @@ export const exportInventoriesToExcel = async (items: InventoryItem[], roleTitle
     { wch: 12 },
     { wch: 16 },
     { wch: 26 },
+    { wch: 20 },
+    { wch: 14 },
     { wch: 16 },
     { wch: 18 },
     { wch: 35 }
@@ -853,6 +878,8 @@ export const parseInventoryExcelFile = async (
   const colSatuan = findCol('satuan', 'unit');
   const colKondisi = findCol('kondisi', 'keadaan');
   const colLokasi = findCol('lokasi', 'ruang', 'simpan');
+  const colTanggal = findCol('tanggal', 'tgl');
+  const colBulan = findCol('bulan', 'bln');
   const colTahun = findCol('tahun', 'pengadaan');
   const colKet = findCol('keterangan', 'spesifikasi', 'catatan');
 
@@ -880,7 +907,16 @@ export const parseInventoryExcelFile = async (
       rawKondisi.includes('ringan') ? 'Rusak Ringan' : 'Baik';
 
     const lokasiPenyimpanan = colLokasi !== -1 && r[colLokasi] ? String(r[colLokasi]).trim() : 'Ruang Operasional';
-    const tahunPengadaan = colTahun !== -1 && r[colTahun] ? (parseInt(String(r[colTahun]).replace(/\D/g, ''), 10) || currentYear) : currentYear;
+    const rawTanggal = colTanggal !== -1 && r[colTanggal] ? String(r[colTanggal]).trim() : '';
+    const validTanggal = /^\d{4}-\d{1,2}-\d{1,2}$/.test(rawTanggal) ? rawTanggal : undefined;
+    const isoDateParts = validTanggal ? validTanggal.split('-').map(Number) : null;
+    const rawBulan = colBulan !== -1 && r[colBulan] ? parseInt(String(r[colBulan]).replace(/\D/g, ''), 10) : NaN;
+    const bulanPengadaan = (!isNaN(rawBulan) && rawBulan >= 1 && rawBulan <= 12)
+      ? rawBulan
+      : (isoDateParts && isoDateParts[1] >= 1 && isoDateParts[1] <= 12 ? isoDateParts[1] : undefined);
+    const tahunPengadaan = colTahun !== -1 && r[colTahun]
+      ? (parseInt(String(r[colTahun]).replace(/\D/g, ''), 10) || (isoDateParts ? isoDateParts[0] : currentYear))
+      : (isoDateParts ? isoDateParts[0] : currentYear);
     const keterangan = colKet !== -1 && r[colKet] ? String(r[colKet]).trim() : 'Diimpor otomatis dari berkas Excel';
 
     results.push({
@@ -893,6 +929,8 @@ export const parseInventoryExcelFile = async (
       satuan,
       kondisi,
       lokasiPenyimpanan,
+      ...(validTanggal ? { tanggalPengadaan: validTanggal } : {}),
+      ...(bulanPengadaan ? { bulanPengadaan } : {}),
       tahunPengadaan,
       keterangan
     });

@@ -267,6 +267,20 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
       const kondisi = ['Baik', 'Rusak Ringan', 'Rusak Berat'].includes(record.kondisi)
         ? record.kondisi
         : 'Baik';
+      const rawTanggal = asTrimmedString(record.tanggalPengadaan, 30);
+      const isoMatch = rawTanggal.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      const rawBulanNum = Number(record.bulanPengadaan);
+      const validBulan =
+        Number.isFinite(rawBulanNum) && rawBulanNum >= 1 && rawBulanNum <= 12
+          ? Math.round(rawBulanNum)
+          : isoMatch
+          ? Math.min(12, Math.max(1, parseInt(isoMatch[2], 10)))
+          : undefined;
+      const validTahun = Number.isFinite(Number(record.tahunPengadaan))
+        ? Number(record.tahunPengadaan)
+        : isoMatch
+        ? parseInt(isoMatch[1], 10)
+        : new Date().getFullYear();
       return {
         valid: true,
         record: {
@@ -281,9 +295,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           satuan: asTrimmedString(record.satuan, 60) || 'Unit',
           kondisi,
           lokasiPenyimpanan: asTrimmedString(record.lokasiPenyimpanan, 200) || 'Sekolah',
-          tahunPengadaan: Number.isFinite(Number(record.tahunPengadaan))
-            ? Number(record.tahunPengadaan)
-            : new Date().getFullYear(),
+          ...(rawTanggal ? { tanggalPengadaan: rawTanggal } : {}),
+          ...(validBulan !== undefined ? { bulanPengadaan: validBulan } : {}),
+          tahunPengadaan: validTahun,
           keterangan: asTrimmedString(record.keterangan, 1000)
         }
       };

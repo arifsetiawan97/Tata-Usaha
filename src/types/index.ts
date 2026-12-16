@@ -242,6 +242,8 @@ export interface InventoryItem {
   satuan: string;
   kondisi: 'Baik' | 'Rusak Ringan' | 'Rusak Berat';
   lokasiPenyimpanan: string;
+  tanggalPengadaan?: string; // YYYY-MM-DD
+  bulanPengadaan?: number; // 1-12
   tahunPengadaan: number;
   keterangan: string;
   ownerUserId?: string;

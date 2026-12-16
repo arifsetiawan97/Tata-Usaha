@@ -10,6 +10,7 @@ import {
   computeMonthlyBookAdditions
 } from '../../utils/libraryStatsHelper';
 import { computeMonthlyTuAdminRecap } from '../../utils/tuStatsHelper';
+import { computeMonthlyInventoryAdditions, formatInventoryDateDisplay } from '../../utils/inventoryStatsHelper';
 import { TuAdminReportSection } from './TuAdminReportSection';
 import {
   formatFixedLetterNumber,
@@ -333,6 +334,11 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     if (effectiveRole !== 'PERPUS' || selectedKind !== 'monthly') return null;
     return computeMonthlyBookAdditions(libraryBooks || [], filterYear, filterMonth);
   }, [effectiveRole, selectedKind, libraryBooks, filterYear, filterMonth]);
+
+  const monthlyInventoryAdditions = useMemo(() => {
+    if (selectedKind !== 'monthly') return null;
+    return computeMonthlyInventoryAdditions(inventories || [], effectiveRole, filterYear, filterMonth);
+  }, [selectedKind, inventories, effectiveRole, filterYear, filterMonth]);
 
   const isTaskBasedOtherDoc =
     otherDocKind === 'daily_journal' ||
@@ -1552,6 +1558,92 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                     />
                   )}
 
+                  {selectedKind === 'monthly' && monthlyInventoryAdditions && monthlyInventoryAdditions.items.length > 0 && (
+                    <div className="mt-5 pt-3 border-t border-slate-300 print:border-black space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-bold uppercase text-slate-900 print:text-black">
+                          PENAMBAHAN SARPRAS MASUK BULAN {MONTH_NAMES[filterMonth - 1].toUpperCase()} {filterYear}
+                        </h4>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-700 print:text-black font-semibold">
+                          {monthlyInventoryAdditions.itemCount} Jenis · {monthlyInventoryAdditions.totalUnits} Unit Masuk
+                        </span>
+                      </div>
+                      <table className="w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 print:bg-slate-200 text-slate-900">
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center w-10">No</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left whitespace-nowrap">Kode Barang</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Nama Sarpras / Alat</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">Tgl/Bln/Thn Masuk</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-right">Jumlah</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center">Kondisi</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Lokasi / Ruang</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {monthlyInventoryAdditions.items.map((item, idx) => (
+                            <tr key={item.id || idx}>
+                              <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">{idx + 1}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">{item.kodeBarang || '-'}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-semibold">{item.namaBarang}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-mono tabular-nums whitespace-nowrap">{formatInventoryDateDisplay(item)}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{item.jumlah} {item.satuan || 'Unit'}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">{item.kondisi}</td>
+                              <td className="border border-slate-300 print:border-black px-2.5 py-1.5">{item.lokasiPenyimpanan || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {selectedKind === 'monthly' && (
+                    <div className="mt-5 pt-3 border-t border-slate-300 print:border-black space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-xs font-bold uppercase text-slate-900 print:text-black">
+                          DAFTAR SARPRAS KESELURUHAN ({ROLE_LABELS[effectiveRole].toUpperCase()})
+                        </h4>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-600 print:text-black">
+                          {roleInventories.length} Item Terdaftar
+                        </span>
+                      </div>
+                      <table className="w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 print:bg-slate-200 text-slate-900">
+                            <th className="border border-slate-300 print:border-black px-2 py-1.5 text-center w-10">No</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left whitespace-nowrap">Kode Barang</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Nama Sarpras / Alat</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">Tgl/Bln/Thn</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-right">Jumlah</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center">Kondisi</th>
+                            <th className="border border-slate-300 print:border-black px-2.5 py-1.5 text-left">Lokasi / Ruang</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {roleInventories.length > 0 ? (
+                            roleInventories.map((item, idx) => (
+                              <tr key={item.id || idx}>
+                                <td className="border border-slate-300 print:border-black px-2 py-1.5 text-center font-mono tabular-nums">{idx + 1}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-mono tabular-nums whitespace-nowrap">{item.kodeBarang || '-'}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 font-semibold">{item.namaBarang}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-mono tabular-nums whitespace-nowrap">{formatInventoryDateDisplay(item)}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{item.jumlah} {item.satuan || 'Unit'}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center whitespace-nowrap">{item.kondisi}</td>
+                                <td className="border border-slate-300 print:border-black px-2.5 py-1.5">{item.lokasiPenyimpanan || '-'}</td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={7} className="border border-slate-300 print:border-black px-3 py-2.5 text-center italic text-slate-600 print:text-black">
+                                Belum ada data sarpras tercatat pada unit layanan ini.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
                   {/* TABLE 2: ANNUAL REPORT (12-Month Breakdown) */}
                   {selectedKind === 'annual' && (
                     <table className="w-full border-collapse text-xs">
@@ -1642,6 +1734,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
                             Lokasi / Ruang
                           </th>
+                          <th className="border border-slate-300 print:border-black px-2.5 py-2 text-center whitespace-nowrap">
+                            Tgl / Bln / Thn
+                          </th>
                           <th className="border border-slate-300 print:border-black px-2.5 py-2 text-left">
                             Keterangan
                           </th>
@@ -1667,6 +1762,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
                             </td>
                             <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                               {item.lokasiPenyimpanan || '-'}
+                            </td>
+                            <td className="border border-slate-300 print:border-black px-2.5 py-1.5 text-center font-mono tabular-nums whitespace-nowrap">
+                              {formatInventoryDateDisplay(item)}
                             </td>
                             <td className="border border-slate-300 print:border-black px-2.5 py-1.5">
                               {item.keterangan || '-'}

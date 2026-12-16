@@ -50,6 +50,10 @@ import {
   getCurrentRunningYear,
   toRomanMonthNumber
 } from './letterNumberHelper';
+import {
+  computeMonthlyInventoryAdditions,
+  formatInventoryDateDisplay
+} from './inventoryStatsHelper';
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -412,6 +416,9 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
 
   // Filter Inventories Strictly for this Role
   const roleInventories = inventories.filter(inv => inv.role && inv.role.trim().toUpperCase() === role.trim().toUpperCase());
+  const monthlyInventoryAdditions = isMonthly
+    ? computeMonthlyInventoryAdditions(inventories, role, targetYear, targetMonth)
+    : null;
 
   const tupoksiTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'pokok');
   const tambahanTasks = relevantTasks.filter(t => getTaskClassification(role, t.category, t.taskType) === 'tambahan');
@@ -959,9 +966,41 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
 
         ${hasTuExtra && tuMonthlyRecap ? buildTuMonthlyHtmlSections(tuMonthlyRecap, periodLabel, 'IV.', 'section-header') : ''}
 
-        <!-- DAFTAR SARANA & PRASARANA OPERASIONAL -->
+        ${isMonthly && monthlyInventoryAdditions && monthlyInventoryAdditions.items.length > 0 ? `
+          <div class="section-header" style="color: #065f46; border-bottom-color: #059669;">
+            PENAMBAHAN SARANA &amp; PRASARANA MASUK BULAN ${MONTH_NAMES[targetMonth - 1].toUpperCase()} ${targetYear} (${monthlyInventoryAdditions.itemCount} Jenis / ${monthlyInventoryAdditions.totalUnits} Unit)
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width: 30px;">No</th>
+                <th style="width: 85px;">Kode Barang</th>
+                <th>Nama Sarana / Prasarana</th>
+                <th>Lokasi / Ruang</th>
+                <th style="width: 90px;">Tgl / Bln / Thn</th>
+                <th style="width: 70px;">Jumlah</th>
+                <th style="width: 75px;">Kondisi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${monthlyInventoryAdditions.items.map((inv, idx) => `
+                <tr style="background-color: #f0fdf4;">
+                  <td style="text-align: center;">${idx + 1}</td>
+                  <td style="text-align: center; font-family: monospace;">${inv.kodeBarang || '-'}</td>
+                  <td><b>${inv.namaBarang}</b>${inv.merkModel ? `<br><small style="color:#475569;">${inv.merkModel}</small>` : ''}</td>
+                  <td>${inv.lokasiPenyimpanan || '-'}</td>
+                  <td style="text-align: center; font-weight: bold;">${formatInventoryDateDisplay(inv)}</td>
+                  <td style="text-align: center; font-weight: bold; color: #065f46;">+${inv.jumlah} ${inv.satuan || 'Unit'}</td>
+                  <td style="text-align: center;">${inv.kondisi || 'Baik'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        ` : ''}
+
+        <!-- DAFTAR SARANA & PRASARANA KESELURUHAN -->
         <div class="section-header">
-          ${isPerpus || hasTuExtra ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA OPERASIONAL (${roleTitle.toUpperCase()})
+          ${isPerpus || hasTuExtra ? 'V.' : 'IV.'} DAFTAR SARANA &amp; PRASARANA KESELURUHAN (${roleTitle.toUpperCase()})
         </div>
         <table class="data-table">
           <thead>
@@ -970,8 +1009,9 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
               <th style="width: 85px;">Kode Barang</th>
               <th>Nama Sarana / Prasarana</th>
               <th>Lokasi / Ruang</th>
+              <th style="width: 90px;">Tgl / Bln / Thn</th>
               <th style="width: 70px;">Jumlah</th>
-              <th style="width: 80px;">Kondisi</th>
+              <th style="width: 75px;">Kondisi</th>
             </tr>
           </thead>
           <tbody>
@@ -981,12 +1021,13 @@ export function generateOfficialDocumentWord(params: WordExportParams): string {
                 <td style="text-align: center; font-family: monospace;">${inv.kodeBarang || '-'}</td>
                 <td><b>${inv.namaBarang}</b>${inv.merkModel ? `<br><small style="color:#475569;">${inv.merkModel}</small>` : ''}</td>
                 <td>${inv.lokasiPenyimpanan || '-'}</td>
+                <td style="text-align: center;">${formatInventoryDateDisplay(inv)}</td>
                 <td style="text-align: center; font-weight: bold;">${inv.jumlah} ${inv.satuan || 'Unit'}</td>
                 <td style="text-align: center;">${inv.kondisi || 'Baik'}</td>
               </tr>
             `).join('') : `
               <tr>
-                <td colspan="6" style="text-align: center; padding: 8px; color: #64748b;">
+                <td colspan="7" style="text-align: center; padding: 8px; color: #64748b;">
                   Data sarana prasarana operasional unit ${roleTitle} terdata dalam kondisi baik dan terpelihara.
                 </td>
               </tr>
@@ -1347,8 +1388,8 @@ export function generateInventoryKirWord(params: InventoryKirWordParams): string
               <th style="width: 85px;">Kategori</th>
               <th style="width: 70px;">Jumlah</th>
               <th style="width: 75px;">Kondisi</th>
-              <th style="width: 95px;">Lokasi Simpan</th>
-              <th style="width: 55px;">Tahun</th>
+              <th style="width: 90px;">Lokasi Simpan</th>
+              <th style="width: 85px;">Tgl / Bln / Thn</th>
             </tr>
           </thead>
           <tbody>
@@ -1361,7 +1402,7 @@ export function generateInventoryKirWord(params: InventoryKirWordParams): string
                 <td style="text-align: center; font-weight: bold;">${it.jumlah} ${it.satuan || 'Unit'}</td>
                 <td style="text-align: center;">${it.kondisi || 'Baik'}</td>
                 <td>${it.lokasiPenyimpanan || '-'}</td>
-                <td style="text-align: center;">${it.tahunPengadaan || '-'}</td>
+                <td style="text-align: center;">${formatInventoryDateDisplay(it)}</td>
               </tr>
             `).join('') : `
               <tr>

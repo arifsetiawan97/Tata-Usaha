@@ -975,6 +975,8 @@ export function exportInventoryToCsv(items: InventoryItem[], role?: RoleType): s
     'Satuan',
     'Kondisi',
     'Lokasi Penyimpanan',
+    'Tanggal Pengadaan (YYYY-MM-DD)',
+    'Bulan Pengadaan',
     'Tahun Pengadaan',
     'Keterangan'
   ];
@@ -1024,6 +1026,8 @@ export function exportInventoryToCsv(items: InventoryItem[], role?: RoleType): s
     `"${(i.satuan || 'Unit').replace(/"/g, '""')}"`,
     `"${(i.kondisi || 'Baik').replace(/"/g, '""')}"`,
     `"${(i.lokasiPenyimpanan || '').replace(/"/g, '""')}"`,
+    `"${(i.tanggalPengadaan || '').replace(/"/g, '""')}"`,
+    i.bulanPengadaan || '',
     i.tahunPengadaan || new Date().getFullYear(),
     `"${(i.keterangan || '').replace(/"/g, '""')}"`
   ]);
@@ -1088,8 +1092,12 @@ export function parseInventoryCsv(csvText: string, role: RoleType): Omit<Invento
       else kondisi = 'Baik';
 
       const lokasi = tokens[7] || 'Gedung Sekolah';
-      const tahun = parseInt(tokens[8], 10) || new Date().getFullYear();
-      const keterangan = tokens[9] || '';
+      const hasExtendedCols = tokens.length >= 12;
+      const tanggal = hasExtendedCols && /^\d{4}-\d{1,2}-\d{1,2}$/.test(tokens[8] || '') ? tokens[8] : undefined;
+      const bulanRaw = hasExtendedCols ? parseInt(tokens[9], 10) : NaN;
+      const bulan = !isNaN(bulanRaw) && bulanRaw >= 1 && bulanRaw <= 12 ? bulanRaw : undefined;
+      const tahun = parseInt(hasExtendedCols ? tokens[10] : tokens[8], 10) || new Date().getFullYear();
+      const keterangan = (hasExtendedCols ? tokens[11] : tokens[9]) || '';
 
       results.push({
         role,
@@ -1101,6 +1109,8 @@ export function parseInventoryCsv(csvText: string, role: RoleType): Omit<Invento
         satuan,
         kondisi,
         lokasiPenyimpanan: lokasi,
+        ...(tanggal ? { tanggalPengadaan: tanggal } : {}),
+        ...(bulan ? { bulanPengadaan: bulan } : {}),
         tahunPengadaan: tahun,
         keterangan
       });
