@@ -1,6 +1,28 @@
 {
   "auditLogs": [
     {
+      "id": "aud-1797430742298-slg9y",
+      "actor": "khodijah",
+      "action": "LOGIN_FAILED",
+      "detail": "Sandi tidak sesuai untuk @khodijah.",
+      "status": "FAILED",
+      "targetId": "usr-legacy-1795134200714-abukf",
+      "actorRole": "TU",
+      "timestamp": "2026-12-16T14:19:02.298Z",
+      "targetDatabase": "accessUsers"
+    },
+    {
+      "id": "aud-1797430723239-1n1mt",
+      "actor": "khodijah",
+      "action": "LOGIN_FAILED",
+      "detail": "Sandi tidak sesuai untuk @khodijah.",
+      "status": "FAILED",
+      "targetId": "usr-legacy-1795134200714-abukf",
+      "actorRole": "TU",
+      "timestamp": "2026-12-16T14:18:43.239Z",
+      "targetDatabase": "accessUsers"
+    },
+    {
       "id": "aud-1796775574524-fo5tu",
       "actor": "admin",
       "action": "ADMIN_LOGIN_SUCCESS",

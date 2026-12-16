@@ -17,6 +17,11 @@ import {
 } from '../../types';
 import { getLocalTodayStr } from '../../utils/taskClassification';
 import {
+  compressDocumentImageFile,
+  compressLogoDataUrl,
+  compressLogoFile
+} from '../../utils/imageCompression';
+import {
   OfficialLetterData,
   OfficialLetterKind,
   PengantarPersonItem,
@@ -778,6 +783,11 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         ? `${activeTemplate.label}: ${shortRecipient} — ${formState.judulTugas.trim()} (${activePaperSize})`
         : `${activeTemplate.label}: ${shortRecipient} — ${formState.keterangan.trim()}`;
 
+      const [compactLogoKiri, compactLogoKanan] = await Promise.all([
+        formState.kop.logoKiri ? compressLogoDataUrl(formState.kop.logoKiri) : Promise.resolve(''),
+        formState.kop.logoKanan ? compressLogoDataUrl(formState.kop.logoKanan) : Promise.resolve('')
+      ]);
+
       const record: SavedBeritaAcaraRecord = {
         id: recordId,
         templateId: getSavedRecordTemplateId(activeTemplate.id),
@@ -787,6 +797,11 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
         ringkasan: summaryText,
         formValues: {
           ...formState,
+          kop: {
+            ...formState.kop,
+            logoKiri: compactLogoKiri,
+            logoKanan: compactLogoKanan
+          },
           paperSize: activePaperSize,
           jenisSurat: activeTemplate.label,
           templateFormatId: activeTemplate.id,
@@ -958,9 +973,25 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
     e.target.value = '';
   };
 
-  const handleUploadVisualRef = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadVisualRef = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
+      try {
+        const compressedUrl = await compressDocumentImageFile(file);
+        setVisualTemplateRef({
+          fileName: file.name,
+          mimeType: compressedUrl.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg',
+          dataUrl: compressedUrl,
+          uploadedAt: new Date().toISOString()
+        });
+        showToast(`Gambar referensi "${file.name}" dikompres otomatis & disimpan.`);
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal mengompresi gambar referensi.');
+      }
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       setVisualTemplateRef({
@@ -972,19 +1003,19 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
       showToast(`File referensi format "${file.name}" berhasil disimpan.`);
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
-  const handleUploadKopLogo = (side: 'logoKiri' | 'logoKanan', e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadKopLogo = async (side: 'logoKiri' | 'logoKanan', e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      updateKopField(side, String(reader.result || ''));
-      showToast(`Logo ${side === 'logoKiri' ? 'Kiri' : 'Kanan'} Kop Surat diperbarui.`);
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    try {
+      const compressedLogo = await compressLogoFile(file);
+      updateKopField(side, compressedLogo);
+      showToast(`Logo ${side === 'logoKiri' ? 'Kiri' : 'Kanan'} dikompres otomatis & diperbarui.`);
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memproses gambar logo Kop Surat.');
+    }
   };
 
   const handleLoadFromHistory = (rec: SavedBeritaAcaraRecord, autoPrint = false) => {

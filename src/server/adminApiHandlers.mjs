@@ -3043,10 +3043,10 @@ export async function handleAdminRoute(segments, req, res) {
     const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
     if (!bodyCheck.valid) return res.status(400).json({ ok: false, error: bodyCheck.error });
     const quotaBytes = Number(bodyCheck.value?.databaseQuotaBytes);
-    if (!Number.isFinite(quotaBytes) || quotaBytes < 100 * 1024 || quotaBytes > 100 * 1024 * 1024) {
+    if (!Number.isFinite(quotaBytes) || quotaBytes < 100 * 1024 || quotaBytes > 500 * 1024 * 1024) {
       return res.status(400).json({
         ok: false,
-        error: 'Batas kapasitas total harus antara 100 KB sampai 100 MB.'
+        error: 'Batas kapasitas total harus antara 100 KB sampai 500 MB.'
       });
     }
     db.databaseQuotaBytes = Math.round(quotaBytes);
@@ -3079,10 +3079,10 @@ export async function handleAdminRoute(segments, req, res) {
     const name = String(input.name || '').trim().slice(0, 120);
     const moduleName = String(input.module || 'Umum / Lintas Layanan').trim().slice(0, 120);
     const description = String(input.description || '').trim().slice(0, 500);
-    const maxRecords = Math.max(10, Math.min(100000, Number(input.maxRecords) || 500));
+    const maxRecords = Math.max(10, Math.min(100000, Number(input.maxRecords) || 2000));
     const capacityLimitBytes = Math.max(
       4096,
-      Math.min(50 * 1024 * 1024, Number(input.capacityLimitBytes) || 256 * 1024)
+      Math.min(100 * 1024 * 1024, Number(input.capacityLimitBytes) || 2 * 1024 * 1024)
     );
     const status = ['ACTIVE', 'ARCHIVED'].includes(input.status) ? input.status : 'ACTIVE';
 
@@ -3181,7 +3181,7 @@ export async function handleAdminRoute(segments, req, res) {
           ? {
               capacityLimitBytes: Math.max(
                 2048,
-                Math.min(50 * 1024 * 1024, Number(updates.capacityLimitBytes) || existing.capacityLimitBytes)
+                Math.min(100 * 1024 * 1024, Number(updates.capacityLimitBytes) || existing.capacityLimitBytes)
               )
             }
           : {}),

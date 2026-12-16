@@ -30,6 +30,7 @@ import { LibraryBookItem, LibraryBookCategory, LibraryProcurementSource } from '
 import { DDC_CATEGORIES } from '../../data/bookPresets';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
 import { KopSurat } from '../common/KopSurat';
+import { compressLogoFile } from '../../utils/imageCompression';
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -676,34 +677,34 @@ export const LibraryBookManager: React.FC = () => {
   };
 
   // Handle Logo Upload Kiri
-  const handleLogoKiriChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoKiriChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const base64 = event.target?.result as string;
-        saveUserLetterhead({
-          logoKopKiri: base64,
-          logoKabupatenUrl: base64
-        });
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const base64 = await compressLogoFile(file);
+      saveUserLetterhead({
+        logoKopKiri: base64,
+        logoKabupatenUrl: base64
+      });
+    } catch {
+      // Ignore invalid non-image uploads
     }
   };
 
   // Handle Logo Upload Kanan
-  const handleLogoKananChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoKananChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const base64 = event.target?.result as string;
-        saveUserLetterhead({
-          logoKopKanan: base64,
-          logoSekolahUrl: base64
-        });
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const base64 = await compressLogoFile(file);
+      saveUserLetterhead({
+        logoKopKanan: base64,
+        logoSekolahUrl: base64
+      });
+    } catch {
+      // Ignore invalid non-image uploads
     }
   };
 

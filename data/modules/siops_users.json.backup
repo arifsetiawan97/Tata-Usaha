@@ -12,6 +12,7 @@
       "approvedAt": "2026-11-20T00:23:20.714Z",
       "lastLoginAt": "2026-11-20T00:23:20.714Z",
       "mustChangePassword": false,
+      "tokenVersion": 0,
       "passwordUpdatedAt": "2026-11-20T00:23:20.714Z",
       "passwordChangeHistory": [
         {
@@ -33,6 +34,7 @@
       "approvedAt": "2026-11-18T01:20:26.877Z",
       "lastLoginAt": "2026-11-18T01:20:26.877Z",
       "mustChangePassword": false,
+      "tokenVersion": 0,
       "passwordUpdatedAt": "2026-11-18T01:20:26.877Z",
       "passwordChangeHistory": [
         {

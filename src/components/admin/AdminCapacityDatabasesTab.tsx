@@ -47,7 +47,7 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
 
   // Global quota editor state
   const [quotaMbInput, setQuotaMbInput] = useState(() =>
-    String(Math.max(1, Math.round((adminDashboardData.databaseQuotaBytes || 5 * 1024 * 1024) / (1024 * 1024))))
+    String(Math.max(1, Math.round((adminDashboardData.databaseQuotaBytes || 50 * 1024 * 1024) / (1024 * 1024))))
   );
   const [savingQuota, setSavingQuota] = useState(false);
 
@@ -58,7 +58,7 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
   const [newDbModule, setNewDbModule] = useState('Tata Usaha (TU)');
   const [newDbDesc, setNewDbDesc] = useState('');
   const [newDbMaxRecords, setNewDbMaxRecords] = useState('1000');
-  const [newDbLimitKb, setNewDbLimitKb] = useState('512');
+  const [newDbLimitKb, setNewDbLimitKb] = useState('5120');
   const [newDbStatus, setNewDbStatus] = useState<'ACTIVE' | 'ARCHIVED'>('ACTIVE');
   const [newDbFields, setNewDbFields] = useState<DatabaseFieldDef[]>([
     { key: 'judul', label: 'Judul / Nama Data', type: 'text', required: true },

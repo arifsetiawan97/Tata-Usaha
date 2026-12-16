@@ -19,6 +19,7 @@ import {
   DEFAULT_ADMIN_LETTER_TEMPLATES,
   resolveEffectiveLetterTemplates
 } from '../../utils/suratResmiHelper';
+import { compressDocumentImageFile } from '../../utils/imageCompression';
 
 interface AdminLetterFormatsTabProps {
   onNotice: (ok: boolean, text: string) => void;
@@ -181,15 +182,29 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
     e.target.value = '';
   };
 
-  const handleUploadVisualRef = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadVisualRef = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !activeTemplate) return;
+    if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
+      try {
+        const compressed = await compressDocumentImageFile(file);
+        updateActiveTemplate({
+          visualRefBase64: compressed,
+          visualRefFileName: file.name,
+          visualRefMimeType: compressed.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg'
+        });
+        onNotice(true, `Gambar referensi "${file.name}" dikompres otomatis & dipasang untuk ${activeTemplate.label}. Klik Simpan untuk menerapkan.`);
+      } catch (err: any) {
+        onNotice(false, err?.message || `Gagal memproses gambar contoh "${file.name}".`);
+      }
+      return;
+    }
     if (file.size > MAX_UPLOAD_BYTES) {
       onNotice(
         false,
         `Ukuran file contoh "${file.name}" melebihi batas 1,2 MB agar database tetap ringan.`
       );
-      e.target.value = '';
       return;
     }
     const reader = new FileReader();
@@ -202,7 +217,6 @@ export const AdminLetterFormatsTab: React.FC<AdminLetterFormatsTabProps> = ({
       onNotice(true, `Contoh referensi "${file.name}" dipasang untuk ${activeTemplate.label}. Klik Simpan untuk menerapkan.`);
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const handleInsertTag = (tag: string) => {

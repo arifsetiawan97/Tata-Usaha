@@ -938,6 +938,8 @@ function normalizeSettingsSlice(rawSlice) {
         const mergedDef = {
           ...def,
           ...prev,
+          capacityLimitBytes: Math.max(Number(prev.capacityLimitBytes) || 0, def.capacityLimitBytes),
+          maxRecords: Math.max(Number(prev.maxRecords) || 0, def.maxRecords),
           fields: Array.isArray(prev.fields) ? prev.fields : []
         };
         if (JSON.stringify(mergedDef) !== JSON.stringify(prev)) {
@@ -952,7 +954,8 @@ function normalizeSettingsSlice(rawSlice) {
     }
   }
 
-  if (!Number.isFinite(Number(slice.databaseQuotaBytes)) || Number(slice.databaseQuotaBytes) < 100 * 1024) {
+  const currentQuota = Number(slice.databaseQuotaBytes);
+  if (!Number.isFinite(currentQuota) || currentQuota <= 5 * 1024 * 1024) {
     slice.databaseQuotaBytes = DEFAULT_DATABASE_QUOTA_BYTES;
     patched = true;
   }

@@ -5,6 +5,7 @@ import { KopSurat } from '../common/KopSurat';
 import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import { KOP_BORDER_OPTIONS, extractBaseLetterhead, getUserIsolationKey } from '../../utils/letterheadHelper';
 import { formatOfficialNameWithDegree, formatOfficialNipOrPppk } from '../../utils/formatters';
+import { compressLogoFile } from '../../utils/imageCompression';
 import {
   X,
   Save,
@@ -288,38 +289,39 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     onClose();
   };
 
-  const handleUploadLogoKiri = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadLogoKiri = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const val = event.target?.result as string;
-        setKopForm((prev) => ({ ...prev, logoKabupatenUrl: val, logoKopKiri: val }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const val = await compressLogoFile(file);
+      setKopForm((prev) => ({ ...prev, logoKabupatenUrl: val, logoKopKiri: val }));
+    } catch (err: any) {
+      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo kiri.' });
     }
   };
 
-  const handleUploadLogoKanan = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadLogoKanan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const val = event.target?.result as string;
-        setKopForm((prev) => ({ ...prev, logoSekolahUrl: val, logoKopKanan: val }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const val = await compressLogoFile(file);
+      setKopForm((prev) => ({ ...prev, logoSekolahUrl: val, logoKopKanan: val }));
+    } catch (err: any) {
+      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo kanan.' });
     }
   };
 
-  const handleUploadLogoAplikasi = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadLogoAplikasi = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setLogoAplikasiUrl(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const val = await compressLogoFile(file);
+      setLogoAplikasiUrl(val);
+    } catch (err: any) {
+      setRestoreFeedback({ ok: false, text: err?.message || 'Gagal mengompresi logo aplikasi.' });
     }
   };
 

@@ -23,6 +23,10 @@ import { initialSchoolConfig } from '../../data/initialData';
 import { FixedLetterNumberInput } from '../common/FixedLetterNumberInput';
 import { FullScreenFormModal } from '../common/FullScreenFormModal';
 import {
+  compressTaskPhotoDataUrl,
+  compressTaskPhotoFile
+} from '../../utils/imageCompression';
+import {
   formatFixedLetterNumber,
   getRunningMonthYearFromDate,
   parseFixedLetterNumber
@@ -384,33 +388,38 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   const applyOfficialWatermark = (dataUrl: string): Promise<string> => {
     return new Promise((resolve) => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         try {
+          const maxW = 1280;
+          const maxH = 960;
+          const natW = img.naturalWidth || img.width || 800;
+          const natH = img.naturalHeight || img.height || 600;
+          const scale = Math.min(1, maxW / natW, maxH / natH);
           const canvas = document.createElement('canvas');
-          canvas.width = img.width;
-          canvas.height = img.height;
+          canvas.width = Math.max(1, Math.round(natW * scale));
+          canvas.height = Math.max(1, Math.round(natH * scale));
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             resolve(dataUrl);
             return;
           }
-          ctx.drawImage(img, 0, 0);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-          const barHeight = Math.max(52, Math.round(img.height * 0.13));
+          const barHeight = Math.max(52, Math.round(canvas.height * 0.13));
           ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-          ctx.fillRect(0, img.height - barHeight, img.width, barHeight);
+          ctx.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
 
           ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(0, img.height - barHeight, img.width, Math.max(3, Math.round(barHeight * 0.05)));
+          ctx.fillRect(0, canvas.height - barHeight, canvas.width, Math.max(3, Math.round(barHeight * 0.05)));
 
-          const fontSize1 = Math.max(14, Math.round(barHeight * 0.28));
-          const fontSize2 = Math.max(11, Math.round(barHeight * 0.22));
+          const fontSize1 = Math.max(13, Math.round(barHeight * 0.28));
+          const fontSize2 = Math.max(10, Math.round(barHeight * 0.22));
           ctx.fillStyle = '#ffffff';
           ctx.font = `bold ${fontSize1}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
           ctx.textBaseline = 'top';
 
-          const padX = Math.max(14, Math.round(img.width * 0.03));
-          const padY = img.height - barHeight + Math.round(barHeight * 0.16);
+          const padX = Math.max(12, Math.round(canvas.width * 0.03));
+          const padY = canvas.height - barHeight + Math.round(barHeight * 0.16);
 
           const locText = formData.location ? `📍 ${formData.location} · ` : '📍 Lingkungan Kerja · ';
           ctx.fillText(`${locText}${schoolConfig.namaSekolah}`, padX, padY);
@@ -420,7 +429,9 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
           const timeNow = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
           ctx.fillText(`📅 ${formData.date} | ⏰ ${timeNow} WIB | 👤 Petugas: ${formData.petugas}`, padX, padY + fontSize1 + 4);
 
-          resolve(canvas.toDataURL('image/jpeg', 0.88));
+          const rawStamped = canvas.toDataURL('image/jpeg', 0.82);
+          const compactStamped = await compressTaskPhotoDataUrl(rawStamped);
+          resolve(compactStamped);
         } catch (err) {
           console.error('Watermark stamping failed:', err);
           resolve(dataUrl);
@@ -432,24 +443,26 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   };
 
   const processUploadedImage = async (file: File) => {
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const rawUrl = event.target?.result as string;
+    try {
+      const compressedUrl = await compressTaskPhotoFile(file);
       if (applyWatermark) {
-        const stampedUrl = await applyOfficialWatermark(rawUrl);
+        const stampedUrl = await applyOfficialWatermark(compressedUrl);
         setFormData(prev => ({ ...prev, photoUrl: stampedUrl }));
       } else {
-        setFormData(prev => ({ ...prev, photoUrl: rawUrl }));
+        setFormData(prev => ({ ...prev, photoUrl: compressedUrl }));
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err: any) {
+      setCategoryNotice(err?.message || 'Gagal mengompresi foto bukti dokumentasi.');
+      setTimeout(() => setCategoryNotice(null), 4000);
+    }
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      processUploadedImage(file);
+      void processUploadedImage(file);
     }
+    e.target.value = '';
   };
 
   const startLiveCamera = async () => {
@@ -484,20 +497,24 @@ export const DailyTaskModal: React.FC<DailyTaskModalProps> = ({
   const captureLivePhoto = async () => {
     if (!videoRef.current) return;
     const video = videoRef.current;
+    const rawW = video.videoWidth || 640;
+    const rawH = video.videoHeight || 480;
+    const scale = Math.min(1, 1280 / rawW, 960 / rawH);
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    canvas.width = Math.max(1, Math.round(rawW * scale));
+    canvas.height = Math.max(1, Math.round(rawH * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const rawUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const rawUrl = canvas.toDataURL('image/jpeg', 0.82);
     stopLiveCamera();
 
     if (applyWatermark) {
       const stampedUrl = await applyOfficialWatermark(rawUrl);
       setFormData(prev => ({ ...prev, photoUrl: stampedUrl }));
     } else {
-      setFormData(prev => ({ ...prev, photoUrl: rawUrl }));
+      const compressedUrl = await compressTaskPhotoDataUrl(rawUrl);
+      setFormData(prev => ({ ...prev, photoUrl: compressedUrl }));
     }
   };
 

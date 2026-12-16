@@ -149,69 +149,13 @@ export async function compressImageFileToDataUrl(
   file: File,
   options: { maxWidth?: number; maxHeight?: number; maxBytes?: number } = {}
 ): Promise<string> {
-  if (!file || typeof file.type !== 'string' || !file.type.startsWith('image/')) {
-    throw new Error('Berkas harus berupa gambar (PNG, JPG, WEBP, atau GIF).');
-  }
-  if (file.type === 'image/svg+xml') {
-    throw new Error('Format SVG tidak diizinkan demi keamanan. Gunakan JPG, PNG, atau WEBP.');
-  }
-  if (file.size > 15 * 1024 * 1024) {
-    throw new Error('Ukuran berkas foto terlalu besar (maksimal 15 MB).');
-  }
-
-  const maxWidth = options.maxWidth ?? 1600;
-  const maxHeight = options.maxHeight ?? 1000;
-  const maxBytes = options.maxBytes ?? 650_000;
-
-  const rawDataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Gagal membaca berkas foto yang dipilih.'));
-    reader.readAsDataURL(file);
+  const { compressImageFileToDataUrl: compressShared } = await import('./imageCompression');
+  return compressShared(file, {
+    maxWidth: options.maxWidth ?? 1600,
+    maxHeight: options.maxHeight ?? 1000,
+    maxBytes: options.maxBytes ?? 350_000,
+    preserveTransparency: false
   });
-
-  if (file.type === 'image/gif' && rawDataUrl.length <= maxBytes) {
-    return rawDataUrl;
-  }
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Gambar tidak dapat diproses. Pastikan berkas foto tidak rusak.'));
-    image.src = rawDataUrl;
-  });
-
-  let targetW = img.naturalWidth || img.width || 1280;
-  let targetH = img.naturalHeight || img.height || 720;
-  const scale = Math.min(1, maxWidth / targetW, maxHeight / targetH);
-  targetW = Math.max(1, Math.round(targetW * scale));
-  targetH = Math.max(1, Math.round(targetH * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return rawDataUrl;
-  }
-  ctx.drawImage(img, 0, 0, targetW, targetH);
-
-  const qualities = [0.84, 0.72, 0.58, 0.44];
-  let bestResult = '';
-  for (const q of qualities) {
-    const webp = canvas.toDataURL('image/webp', q);
-    const candidate = webp.startsWith('data:image/webp')
-      ? webp
-      : canvas.toDataURL('image/jpeg', q);
-    bestResult = candidate;
-    if (candidate.length <= maxBytes) {
-      return candidate;
-    }
-  }
-  if (bestResult.length > 1_550_000) {
-    throw new Error('Foto masih terlalu besar setelah dikompresi. Pilih gambar dengan resolusi lebih kecil.');
-  }
-  return bestResult;
 }
 
 export function resolveBackgroundPresentation(

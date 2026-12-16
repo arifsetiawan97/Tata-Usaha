@@ -587,7 +587,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     databaseRegistry: [],
     customDatabases: [],
     customDatabaseRecords: {},
-    databaseQuotaBytes: 5 * 1024 * 1024,
+    databaseQuotaBytes: 50 * 1024 * 1024,
     softDeletedItems: [],
     backups: [],
     backupSchedule: { enabled: true, intervalHours: 24, lastBackupAt: '' },
@@ -871,7 +871,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       databaseRegistry: serverData.databaseRegistry || [],
       customDatabases: serverData.customDatabases || [],
       customDatabaseRecords: serverData.customDatabaseRecords || {},
-      databaseQuotaBytes: serverData.databaseQuotaBytes || 5 * 1024 * 1024,
+      databaseQuotaBytes: serverData.databaseQuotaBytes || 50 * 1024 * 1024,
       softDeletedItems: serverData.softDeletedItems || [],
       backups: serverData.backups || [],
       backupSchedule: serverData.backupSchedule || { enabled: true, intervalHours: 24, lastBackupAt: '' },
@@ -2413,8 +2413,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const saveBeritaAcaraRecord = async (
     record: SavedBeritaAcaraRecord
   ): Promise<{ ok: boolean; message?: string }> => {
+    let normalizedRecord = record;
+    const rawKop =
+      record.formValues && typeof record.formValues === 'object'
+        ? (record.formValues as Record<string, any>).kop
+        : null;
+    if (rawKop && typeof rawKop === 'object' && (rawKop.logoKiri || rawKop.logoKanan)) {
+      try {
+        const { compressLogoDataUrl } = await import('../utils/imageCompression');
+        const [compactKiri, compactKanan] = await Promise.all([
+          typeof rawKop.logoKiri === 'string' && rawKop.logoKiri.startsWith('data:image/')
+            ? compressLogoDataUrl(rawKop.logoKiri)
+            : Promise.resolve(rawKop.logoKiri || ''),
+          typeof rawKop.logoKanan === 'string' && rawKop.logoKanan.startsWith('data:image/')
+            ? compressLogoDataUrl(rawKop.logoKanan)
+            : Promise.resolve(rawKop.logoKanan || '')
+        ]);
+        normalizedRecord = {
+          ...record,
+          formValues: {
+            ...record.formValues,
+            kop: {
+              ...rawKop,
+              logoKiri: compactKiri,
+              logoKanan: compactKanan
+            }
+          }
+        };
+      } catch {
+        // Fallback to original record if compression helper cannot run
+      }
+    }
+
     const payload: SavedBeritaAcaraRecord = {
-      ...record,
+      ...normalizedRecord,
       ...(currentUser?.id ? { ownerUserId: currentUser.id, ownerUsername: currentUser.username } : {})
     };
     const exists = beritaAcaraHistoryRef.current.some(r => r.id === payload.id);

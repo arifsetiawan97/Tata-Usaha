@@ -1,4 +1,4 @@
-export const DEFAULT_DATABASE_QUOTA_BYTES = 5 * 1024 * 1024; // 5 MB default centralized Admin DB quota
+export const DEFAULT_DATABASE_QUOTA_BYTES = 50 * 1024 * 1024; // 50 MB default centralized Admin DB quota
 
 export const BUILTIN_DATABASE_DEFS = [
   {
@@ -6,8 +6,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Jurnal Tugas Harian',
     module: 'Semua Layanan Operasional',
     description: 'Log tugas pokok & tambahan seluruh operator (TU, Penjaga, Service, Perpus, Lab IPA).',
-    capacityLimitBytes: 1024 * 1024,
-    maxRecords: 5000,
+    capacityLimitBytes: 10 * 1024 * 1024,
+    maxRecords: 20000,
     isBuiltin: true
   },
   {
@@ -15,8 +15,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Inventaris Sarpras',
     module: 'Sarana & Prasarana',
     description: 'Daftar inventaris barang, kondisi, lokasi penyimpanan, dan tahun pengadaan.',
-    capacityLimitBytes: 512 * 1024,
-    maxRecords: 3000,
+    capacityLimitBytes: 5 * 1024 * 1024,
+    maxRecords: 10000,
     isBuiltin: true
   },
   {
@@ -24,8 +24,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Laporan Bulanan',
     module: 'Pelaporan Bulanan',
     description: 'Rekapitulasi kinerja bulanan, capaian, kendala, dan solusi tiap layanan.',
-    capacityLimitBytes: 512 * 1024,
-    maxRecords: 1000,
+    capacityLimitBytes: 5 * 1024 * 1024,
+    maxRecords: 3000,
     isBuiltin: true
   },
   {
@@ -33,8 +33,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Laporan Tahunan',
     module: 'Pelaporan Tahunan',
     description: 'Ringkasan eksekutif tahunan, milestone, dan rekomendasi strategis.',
-    capacityLimitBytes: 256 * 1024,
-    maxRecords: 300,
+    capacityLimitBytes: 3 * 1024 * 1024,
+    maxRecords: 1000,
     isBuiltin: true
   },
   {
@@ -42,8 +42,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Arsip Dokumen Resmi',
     module: 'Kearsipan & Pengesahan',
     description: 'Snapshot dokumen resmi yang telah disahkan beserta nomor registrasi.',
-    capacityLimitBytes: 1024 * 1024,
-    maxRecords: 1500,
+    capacityLimitBytes: 10 * 1024 * 1024,
+    maxRecords: 5000,
     isBuiltin: true
   },
   {
@@ -51,8 +51,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Koleksi Buku Perpustakaan',
     module: 'Layanan Perpustakaan',
     description: 'Katalog buku induk, klasifikasi DDC, stok eksemplar, dan kondisi.',
-    capacityLimitBytes: 512 * 1024,
-    maxRecords: 5000,
+    capacityLimitBytes: 5 * 1024 * 1024,
+    maxRecords: 20000,
     isBuiltin: true
   },
   {
@@ -60,8 +60,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Anggota Perpustakaan',
     module: 'Layanan Perpustakaan',
     description: 'Daftar anggota aktif (siswa, pendidik, tendik) beserta jenis kelamin.',
-    capacityLimitBytes: 256 * 1024,
-    maxRecords: 3000,
+    capacityLimitBytes: 3 * 1024 * 1024,
+    maxRecords: 10000,
     isBuiltin: true
   },
   {
@@ -69,8 +69,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Riwayat Berita Acara & Surat TU',
     module: 'Tata Usaha (Migrasi Terpusat)',
     description: 'Arsip terpusat seluruh Berita Acara & Surat Pengantar Resmi (sebelumnya tersimpan lokal).',
-    capacityLimitBytes: 512 * 1024,
-    maxRecords: 1500,
+    capacityLimitBytes: 10 * 1024 * 1024,
+    maxRecords: 5000,
     isBuiltin: true
   },
   {
@@ -78,8 +78,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Kategori Tugas Kustom',
     module: 'Pengaturan Tupoksi',
     description: 'Kategori tugas pokok & tambahan khusus per satuan pendidikan.',
-    capacityLimitBytes: 128 * 1024,
-    maxRecords: 500,
+    capacityLimitBytes: 1024 * 1024,
+    maxRecords: 2000,
     isBuiltin: true
   },
   {
@@ -87,8 +87,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Akun & Hak Akses Pengguna',
     module: 'Keamanan & RBAC Admin',
     description: 'Data akun terdaftar, status persetujuan, peran layanan, dan riwayat sandi terenkripsi.',
-    capacityLimitBytes: 256 * 1024,
-    maxRecords: 1000,
+    capacityLimitBytes: 2 * 1024 * 1024,
+    maxRecords: 3000,
     isBuiltin: true
   },
   {
@@ -96,8 +96,8 @@ export const BUILTIN_DATABASE_DEFS = [
     name: 'Pembukuan & Administrasi TU',
     module: 'Layanan Tata Usaha (TU)',
     description: 'Pembukuan Surat Masuk & Keluar, Administrasi Guru (Sertifikasi), Mutasi Siswa (Masuk/Keluar), dan Pencatatan PPDB.',
-    capacityLimitBytes: 1024 * 1024,
-    maxRecords: 5000,
+    capacityLimitBytes: 10 * 1024 * 1024,
+    maxRecords: 20000,
     isBuiltin: true
   }
 ];
@@ -553,8 +553,8 @@ export function computeDatabaseMetrics(db) {
       : [];
 
     const usedBytes = getByteSize(rows);
-    const limitBytes = Math.max(1024, Number(def.capacityLimitBytes) || 512 * 1024);
-    const maxRecords = Math.max(1, Number(def.maxRecords) || 1000);
+    const limitBytes = Math.max(1024, Number(def.capacityLimitBytes) || 5 * 1024 * 1024);
+    const maxRecords = Math.max(1, Number(def.maxRecords) || 5000);
     const bytePercent = (usedBytes / limitBytes) * 100;
     const recordPercent = (rows.length / maxRecords) * 100;
     const percentUsed = Math.min(100, Number(Math.max(bytePercent, recordPercent).toFixed(1)));
