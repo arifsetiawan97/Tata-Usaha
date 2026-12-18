@@ -106,7 +106,7 @@ export const DigitalSignaturePad: React.FC<DigitalSignaturePadProps> = ({
         dataUrl,
         'profil-sekolah',
         `ttd-${signerName || 'pejabat'}-${Date.now()}`,
-        { preserveTransparency: true, maxWidth: 1000, quality: 0.75 }
+        { preserveTransparency: true, forcePng: true, maxWidth: 800 }
       );
       if (!res.ok || !res.url) {
         setUploadError(

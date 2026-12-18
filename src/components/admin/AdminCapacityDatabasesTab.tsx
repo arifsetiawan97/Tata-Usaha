@@ -33,6 +33,8 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
     adminDashboardData,
     serverStorageMode,
     cloudPersistent,
+    isOfflineCacheMode,
+    clientCacheMeta,
     storageBackendInfo,
     refreshAccessState
   } = useApp();
@@ -302,39 +304,104 @@ export const AdminCapacityDatabasesTab: React.FC<AdminCapacityDatabasesTabProps>
         </button>
       </div>
 
-      {/* Cloud vs Fallback Storage Persistence Status */}
+      {/* 4-Tier Storage Architecture & Persistence Status */}
       <div
-        className={`p-3.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
-          serverStorageMode === 'upstash' || serverStorageMode === 'supabase'
+        className={`p-4 rounded-xl border text-xs space-y-3 ${
+          serverStorageMode === 'supabase' || (cloudPersistent && serverStorageMode === 'upstash')
             ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-100'
-            : serverStorageMode === 'vercel-ephemeral' || serverStorageMode === 'offline'
+            : serverStorageMode === 'vercel-ephemeral' || serverStorageMode === 'offline' || isOfflineCacheMode
             ? 'bg-rose-500/10 border-rose-500/35 text-rose-100'
             : 'bg-sky-500/10 border-sky-500/30 text-sky-100'
         }`}
       >
-        <div className="flex items-start gap-2.5">
-          <Database className="w-4 h-4 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <div className="font-bold flex flex-wrap items-center gap-2">
-              <span>Backend Penyimpanan Aktif: {storageBackendInfo.provider}</span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                  cloudPersistent
-                    ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
-                    : 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
-                }`}
-              >
-                {cloudPersistent ? 'Permanen' : 'Sementara (/tmp)'}
-              </span>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Database className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-bold flex flex-wrap items-center gap-2">
+                <span>Arsitektur Penyimpanan Berlapis (4-Tier): {storageBackendInfo.provider}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                    cloudPersistent
+                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                      : 'bg-rose-500/25 text-rose-200 border border-rose-500/40'
+                  }`}
+                >
+                  {isOfflineCacheMode || serverStorageMode === 'offline'
+                    ? 'Mode Baca Offline'
+                    : cloudPersistent
+                    ? 'Permanen (Source of Truth)'
+                    : 'Sementara (/tmp)'}
+                </span>
+              </div>
+              <p className="text-[11px] opacity-85">
+                Target Utama: <code className="font-mono">{storageBackendInfo.storageTarget}</code>
+                {storageBackendInfo.cloudFallbackReason
+                  ? ` · Catatan fallback: ${storageBackendInfo.cloudFallbackReason}`
+                  : ' · Cache-Aside Read & Authoritative Write-Through dengan proteksi updatedAt (409 Conflict).'}
+              </p>
             </div>
-            <p className="text-[11px] opacity-85">
-              Target Modular: <code className="font-mono">{storageBackendInfo.storageTarget}</code>
-              {storageBackendInfo.cloudFallbackReason
-                ? ` · Alasan fallback: ${storageBackendInfo.cloudFallbackReason}`
-                : ' · Penulisan terisolasi per modul & migrasi non-destruktif dari siops:app_state:v1 aktif.'}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 pt-1">
+          <div className="p-2.5 rounded-lg bg-slate-950/60 border border-white/10 space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">L1 · Browser Cache</p>
+            <p className="text-xs font-bold text-white">{clientCacheMeta.engine} (Offline-First)</p>
+            <p className="text-[11px] text-slate-300">
+              {clientCacheMeta.moduleCount} modul · {formatBytes(clientCacheMeta.approxBytes)}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-lg bg-slate-950/60 border border-white/10 space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">L2 · Edge Cache</p>
+            <p className="text-xs font-bold text-white">
+              {storageBackendInfo.cacheProvider || 'Upstash Redis'}
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Status: {storageBackendInfo.cacheActive ? 'Aktif (Cache-Aside + Invalidate)' : 'Tidak Aktif / Bypass'}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-lg bg-slate-950/60 border border-white/10 space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">L3 · Database Utama</p>
+            <p className="text-xs font-bold text-white">
+              {storageBackendInfo.primaryDatabase || 'Supabase PostgreSQL (siops_kv)'}
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Source of Truth · Lock updatedAt &amp; Rollback
+            </p>
+          </div>
+          <div className="p-2.5 rounded-lg bg-slate-950/60 border border-white/10 space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-purple-300">L4 · Object Storage</p>
+            <p className="text-xs font-bold text-white">
+              Bucket: {storageBackendInfo.objectStorageBucket || 'siops-attachments'}
+            </p>
+            <p className="text-[11px] text-slate-300 truncate" title={(storageBackendInfo.objectStorageFolders || []).join(', ')}>
+              {(storageBackendInfo.objectStorageFolders || [
+                'tata-usaha/',
+                'perpustakaan/',
+                'kearsipan/',
+                'sarpras/',
+                'pelaporan/',
+                'profil-sekolah/'
+              ]).join(' ')}
             </p>
           </div>
         </div>
+
+        {storageBackendInfo.redisKeys && storageBackendInfo.redisKeys.length > 0 && (
+          <div className="pt-1 border-t border-white/10 flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span className="font-bold text-slate-300 mr-1">Key Cache Redis &amp; TTL:</span>
+            {storageBackendInfo.redisKeys.map(item => (
+              <span
+                key={item.key}
+                className="px-2 py-0.5 rounded bg-slate-950/75 border border-white/10 font-mono text-slate-200"
+                title={item.module}
+              >
+                {item.key} · {item.ttlSeconds}s
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Global Capacity Summary + Quota Adjust */}

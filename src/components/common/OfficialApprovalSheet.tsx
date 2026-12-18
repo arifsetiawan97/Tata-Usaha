@@ -94,9 +94,9 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
     setIsEditingDate(false);
   };
 
-  // Render signature box content (Tanda Tangan Basah)
+  // Render signature box content (Tanda Tangan Basah / Digital PNG Transparan)
   const renderSignatureBox = (
-    officer: { nama: string; nip: string; signatureData?: string },
+    officer: { nama: string; nip: string; signatureData?: string; signatureImage?: string },
     targetKey: 'operator' | 'kepsek' | 'wakasek' | 'kasubag'
   ) => {
     const isDummy = !officer.nama || 
@@ -114,15 +114,33 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
       ? formatOfficialNipOrPppk('', { defaultPrefix: defaultNipPrefix, placeholderDots: true })
       : formatOfficialNipOrPppk(officer.nip, { defaultPrefix: defaultNipPrefix, placeholderDots: true });
 
+    const showStamp = targetKey === 'kepsek' && Boolean(config.stempelEnabled && config.customStempelUrl);
+    const hasDigitalSig = Boolean(officer.signatureImage);
+
     return (
       <div className="flex flex-col items-center w-full relative">
         {/* Clean physical signature space with fixed height so every column aligns symmetrically */}
         <div className="w-full h-24 sm:h-28 flex items-center justify-center relative my-1">
-          <div className="w-full h-full flex flex-col items-center justify-center">
-            {!isPrintVersion && (
-              <div className="text-[10px] text-slate-400 font-mono italic select-none no-print">
-                (Ruang Tanda Tangan Basah)
-              </div>
+          {showStamp && config.customStempelUrl && (
+            <img
+              src={config.customStempelUrl}
+              alt="Stempel Resmi"
+              className="absolute left-1 sm:left-4 top-1/2 -translate-y-1/2 w-24 h-24 sm:w-28 sm:h-28 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+            />
+          )}
+          <div className="w-full h-full flex flex-col items-center justify-center relative z-0">
+            {hasDigitalSig ? (
+              <img
+                src={officer.signatureImage}
+                alt={`Tanda Tangan ${displayName}`}
+                className="max-h-20 sm:max-h-24 max-w-[180px] object-contain pointer-events-none select-none mix-blend-multiply"
+              />
+            ) : (
+              !isPrintVersion && (
+                <div className="text-[10px] text-slate-400 font-mono italic select-none no-print">
+                  (Ruang Tanda Tangan Basah)
+                </div>
+              )
             )}
           </div>
         </div>
@@ -204,7 +222,7 @@ export const OfficialApprovalSheet: React.FC<OfficialApprovalSheetProps> = ({
     showDate?: boolean;
     actionLabel: string;
     jabatanLabel: string;
-    officer: { nama: string; nip: string; signatureData?: string };
+    officer: { nama: string; nip: string; signatureData?: string; signatureImage?: string };
     targetKey: 'operator' | 'kepsek' | 'wakasek' | 'kasubag';
   }
 

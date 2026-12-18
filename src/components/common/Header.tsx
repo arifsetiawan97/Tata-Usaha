@@ -131,12 +131,24 @@ export const SystemStatusBanners: React.FC = () => {
     sessionExpiredNotice,
     clearSessionExpiredNotice,
     actionFeedback,
-    clearActionFeedback
+    clearActionFeedback,
+    isOfflineCacheMode,
+    clientCacheMeta,
+    serverStorageMode,
+    storageBackendInfo
   } = useApp();
+
+  const showOfflineBanner = isOfflineCacheMode && !connectionError;
+  const showEphemeralWarning =
+    !isOfflineCacheMode &&
+    serverStorageMode !== 'offline' &&
+    (serverStorageMode === 'vercel-ephemeral' || storageBackendInfo.fallbackActive);
 
   const hasInlineBanner =
     (databaseCapacitySummary && databaseCapacitySummary.effectiveAlertLevel !== 'NORMAL') ||
     Boolean(connectionError) ||
+    showOfflineBanner ||
+    showEphemeralWarning ||
     Boolean(sessionExpiredNotice) ||
     Boolean(currentUser?.mustChangePassword);
 
@@ -183,12 +195,17 @@ export const SystemStatusBanners: React.FC = () => {
             </div>
           )}
 
-          {/* Network Error + Retry Banner */}
+          {/* Network Error / Offline Read Cache Banner */}
           {connectionError && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 shadow-2xs">
               <div className="flex items-center gap-2 font-medium">
                 <WifiOff className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{connectionError}</span>
+                <span>
+                  {connectionError}
+                  {isOfflineCacheMode && clientCacheMeta.moduleCount > 0
+                    ? ` (Mode Baca Offline aktif: ${clientCacheMeta.moduleCount} modul dari ${clientCacheMeta.engine}).`
+                    : ''}
+                </span>
               </div>
               <button
                 type="button"
@@ -198,6 +215,51 @@ export const SystemStatusBanners: React.FC = () => {
                 <RefreshCw className="w-3 h-3" />
                 <span>Coba Lagi</span>
               </button>
+            </div>
+          )}
+
+          {showOfflineBanner && (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shadow-2xs">
+              <div className="flex items-center gap-2 font-medium">
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  <strong>Mode Baca Offline ({clientCacheMeta.engine}):</strong> Menampilkan salinan lokal{' '}
+                  {clientCacheMeta.moduleCount} modul
+                  {clientCacheMeta.cachedAt
+                    ? ` (tersimpan ${new Date(clientCacheMeta.cachedAt).toLocaleString('id-ID')})`
+                    : ''}
+                  . Penyimpanan perubahan baru memerlukan koneksi server.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => retryConnection()}
+                className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Sinkronkan Ulang</span>
+              </button>
+            </div>
+          )}
+
+          {showEphemeralWarning && (
+            <div className="rounded-xl bg-rose-50 border border-rose-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-950 shadow-2xs">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Peringatan Penyimpanan Sementara (/tmp):</strong> Database utama Supabase tidak terhubung
+                  {storageBackendInfo.cloudFallbackReason ? ` (${storageBackendInfo.cloudFallbackReason})` : ''}. Data hanya tersimpan sementara dan dapat hilang saat server restart.
+                </span>
+              </div>
+              {isAdminAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('siops-open-owner-panel'))}
+                  className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  Periksa DB Admin
+                </button>
+              )}
             </div>
           )}
 
@@ -298,6 +360,9 @@ export const Header: React.FC = () => {
     completePasswordResetWithNewPassword,
     accessRules,
     syncStatus,
+    isOfflineCacheMode,
+    serverStorageMode,
+    storageBackendInfo,
     databaseCapacitySummary,
     isAdminAuthenticated,
     getServiceBackground,
@@ -628,33 +693,41 @@ export const Header: React.FC = () => {
               </div>
             </div>
 
-            {isAdminAuthenticated && (
+            {(isAdminAuthenticated || isOfflineCacheMode || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral') && (
               <div className="flex items-center justify-between pt-1 border-t border-black/5 text-[10px] font-semibold">
                 <span className="flex items-center gap-1 text-slate-700">
                   <Database
                     className={`w-3 h-3 ${
                       syncStatus === 'saving'
                         ? 'text-amber-600'
-                        : syncStatus === 'synced'
-                        ? 'text-emerald-600'
-                        : 'text-rose-600'
+                        : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                        ? 'text-rose-600'
+                        : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                        ? 'text-amber-600'
+                        : 'text-emerald-600'
                     }`}
                   />
                   <span>
                     {syncStatus === 'saving'
                       ? 'Menyimpan ke server...'
-                      : syncStatus === 'synced'
-                      ? 'Server Terhubung'
-                      : 'Koneksi Terputus'}
+                      : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                      ? 'Mode Baca Offline'
+                      : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                      ? 'Sementara (/tmp)'
+                      : storageBackendInfo.cacheActive
+                      ? 'Supabase + Redis Aktif'
+                      : 'Server Terhubung'}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('siops-open-owner-panel'))}
-                  className="text-amber-800 hover:underline font-bold cursor-pointer tabular-nums"
-                >
-                  Admin{databaseCapacitySummary ? ` · ${databaseCapacitySummary.totalPercentUsed}%` : ''}
-                </button>
+                {isAdminAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('siops-open-owner-panel'))}
+                    className="text-amber-800 hover:underline font-bold cursor-pointer tabular-nums"
+                  >
+                    Admin{databaseCapacitySummary ? ` · ${databaseCapacitySummary.totalPercentUsed}%` : ''}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -842,18 +915,26 @@ export const Header: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {isAdminAuthenticated && (
+          {(isAdminAuthenticated || isOfflineCacheMode || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral') && (
             <span
               className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 ${
-                syncStatus === 'saving'
+                syncStatus === 'saving' || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
                   ? 'bg-amber-50 border-amber-200 text-amber-800'
-                  : syncStatus === 'synced'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-rose-50 border-rose-200 text-rose-800'
+                  : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
               }`}
             >
               <Database className="w-3 h-3" />
-              <span>{syncStatus === 'saving' ? 'Simpan' : syncStatus === 'synced' ? 'Aktif' : 'Putus'}</span>
+              <span>
+                {syncStatus === 'saving'
+                  ? 'Simpan'
+                  : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                  ? 'Offline'
+                  : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                  ? '/tmp!'
+                  : 'Aktif'}
+              </span>
             </span>
           )}
 

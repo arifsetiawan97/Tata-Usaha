@@ -57,6 +57,7 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
     adminDashboardData,
     serverStorageMode,
     cloudPersistent,
+    isOfflineCacheMode,
     storageBackendInfo,
     refreshAdminAuthStatus,
     loginAdminSession,
@@ -194,9 +195,9 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 ${
-                serverStorageMode === 'upstash' || serverStorageMode === 'supabase'
+                serverStorageMode === 'supabase' || (cloudPersistent && serverStorageMode === 'upstash')
                   ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : serverStorageMode === 'vercel-ephemeral' || serverStorageMode === 'offline'
+                  : serverStorageMode === 'vercel-ephemeral' || serverStorageMode === 'offline' || isOfflineCacheMode
                   ? 'bg-amber-500/15 border-amber-500/45 text-amber-200'
                   : 'bg-sky-500/15 border-sky-500/40 text-sky-200'
               }`}
@@ -204,14 +205,16 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
             >
               <Database className="w-3.5 h-3.5 shrink-0" />
               <span>
-                {serverStorageMode === 'upstash'
-                  ? 'Cloud: Upstash Redis'
+                {isOfflineCacheMode || serverStorageMode === 'offline'
+                  ? 'Mode Baca Offline (L1 Cache)'
+                  : serverStorageMode === 'supabase' && storageBackendInfo.cacheActive
+                  ? 'Supabase Primary + Redis Cache'
                   : serverStorageMode === 'supabase'
-                  ? 'Cloud: Supabase'
+                  ? 'Supabase Primary (siops_kv)'
+                  : serverStorageMode === 'upstash'
+                  ? 'Cloud: Upstash + DB'
                   : serverStorageMode === 'vercel-ephemeral'
-                  ? 'Fallback /tmp (Sementara)'
-                  : serverStorageMode === 'offline'
-                  ? 'Offline'
+                  ? 'Peringatan: Fallback /tmp'
                   : 'Server Lokal (Disk)'}
               </span>
             </span>
@@ -474,16 +477,16 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
                       <p className="font-bold text-rose-200">
                         {serverStorageMode === 'vercel-ephemeral'
                           ? 'Peringatan Persistensi: Sedang Memakai Fallback /tmp (Sementara)'
-                          : 'Pemberitahuan Cloud DB: Menggunakan Penyimpanan Fallback Lokal'}
+                          : 'Pemberitahuan Database Utama: Menggunakan Penyimpanan Fallback Lokal'}
                       </p>
                       <p className="text-[11px] opacity-90 leading-relaxed">
                         {storageBackendInfo.cloudFallbackReason ? (
                           <>
-                            Koneksi Cloud Database belum aktif ({storageBackendInfo.cloudFallbackReason}). Periksa token Upstash Redis (<code>KV_REST_API_TOKEN</code> / <code>UPSTASH_REDIS_REST_TOKEN</code>) atau tabel <code>siops_kv</code> di Supabase.
+                            Koneksi Database Utama Supabase (<code>siops_kv</code>) belum aktif ({storageBackendInfo.cloudFallbackReason}). Periksa <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_ROLE_KEY</code>, serta token cache Upstash Redis (<code>UPSTASH_REDIS_REST_URL</code> &amp; <code>UPSTASH_REDIS_REST_TOKEN</code>).
                           </>
                         ) : (
                           <>
-                            Variabel Cloud Database (<code>KV_REST_API_URL</code> / <code>UPSTASH_REDIS_REST_URL</code> atau <code>SUPABASE_URL</code>) belum terdeteksi. Hubungkan Cloud Database di Vercel Environment Variables agar data permanen dan tidak tereset saat deploy ulang.
+                            Variabel Database Utama Supabase (<code>SUPABASE_URL</code> &amp; <code>SUPABASE_SERVICE_ROLE_KEY</code>) belum terdeteksi. Hubungkan Supabase PostgreSQL (<code>siops_kv</code>) dan Upstash Redis di Environment Variables agar data permanen.
                           </>
                         )}
                       </p>

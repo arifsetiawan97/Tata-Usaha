@@ -503,7 +503,20 @@ export const BeritaAcaraManager: React.FC = () => {
         </div>
 
         <div className="relative w-full h-20 flex items-center justify-center my-1">
-          {/* Ruang tanda tangan basah */}
+          {withStampOverlay && schoolConfig.stempelEnabled && schoolConfig.customStempelUrl && (
+            <img
+              src={schoolConfig.customStempelUrl}
+              alt="Stempel Resmi"
+              className="absolute left-1 sm:left-4 top-1/2 -translate-y-1/2 w-20 h-20 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+            />
+          )}
+          {sig.signatureImage && (
+            <img
+              src={sig.signatureImage}
+              alt={`TTD ${sig.nama}`}
+              className="max-h-16 max-w-[160px] object-contain pointer-events-none select-none mix-blend-multiply"
+            />
+          )}
         </div>
 
         <div className={`text-[11.5px] font-bold text-slate-950 ${isPlaceholder ? '' : 'underline underline-offset-2'}`}>

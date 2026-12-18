@@ -1,5 +1,10 @@
 import { RoleType } from '../types';
-import { compressImageForSupabaseUpload, SUPABASE_UPLOAD_MAX_WIDTH, SUPABASE_UPLOAD_QUALITY } from '../utils/imageCompression';
+import {
+  compressImageForSupabaseUpload,
+  processTransparentInkImage,
+  SUPABASE_UPLOAD_MAX_WIDTH,
+  SUPABASE_UPLOAD_QUALITY
+} from '../utils/imageCompression';
 import { formatApiErrorMessage, storageService } from './storageService';
 
 export type StorageFolder =
@@ -63,6 +68,8 @@ export interface UploadImageOptions {
   maxHeight?: number;
   quality?: number;
   preserveTransparency?: boolean;
+  forcePng?: boolean;
+  transparentInkMode?: 'signature' | 'stamp';
 }
 
 export async function uploadFileToSupabase(
@@ -102,15 +109,21 @@ export async function uploadFileToSupabase(
     let payloadFileName = file.name || 'lampiran';
 
     if (isImage) {
-      const compressed = await compressImageForSupabaseUpload(file, {
-        maxWidth: options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH,
-        maxHeight: options.maxHeight,
-        quality: options.quality ?? SUPABASE_UPLOAD_QUALITY,
-        preserveTransparency: options.preserveTransparency
-      });
-      payloadDataUrl = compressed.dataUrl;
-      payloadMime = compressed.mimeType;
-      payloadFileName = normalizeFileNameWithExt(file.name, compressed.extension);
+      const processed = options.transparentInkMode
+        ? await processTransparentInkImage(file, options.transparentInkMode, {
+            maxWidth: options.maxWidth,
+            maxHeight: options.maxHeight
+          })
+        : await compressImageForSupabaseUpload(file, {
+            maxWidth: options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH,
+            maxHeight: options.maxHeight,
+            quality: options.quality ?? SUPABASE_UPLOAD_QUALITY,
+            preserveTransparency: options.preserveTransparency,
+            forcePng: options.forcePng
+          });
+      payloadDataUrl = processed.dataUrl;
+      payloadMime = processed.mimeType;
+      payloadFileName = normalizeFileNameWithExt(file.name, processed.extension);
     } else if (isPdf || isDocx || isDoc) {
       if (file.size > MAX_DOC_UPLOAD_BYTES) {
         return {
@@ -193,15 +206,21 @@ export async function uploadDataUrlToSupabase(
     let ext = 'bin';
 
     if (/^data:image\//i.test(trimmed)) {
-      const compressed = await compressImageForSupabaseUpload(trimmed, {
-        maxWidth: options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH,
-        maxHeight: options.maxHeight,
-        quality: options.quality ?? SUPABASE_UPLOAD_QUALITY,
-        preserveTransparency: options.preserveTransparency
-      });
-      uploadData = compressed.dataUrl;
-      mimeType = compressed.mimeType;
-      ext = compressed.extension;
+      const processed = options.transparentInkMode
+        ? await processTransparentInkImage(trimmed, options.transparentInkMode, {
+            maxWidth: options.maxWidth,
+            maxHeight: options.maxHeight
+          })
+        : await compressImageForSupabaseUpload(trimmed, {
+            maxWidth: options.maxWidth ?? SUPABASE_UPLOAD_MAX_WIDTH,
+            maxHeight: options.maxHeight,
+            quality: options.quality ?? SUPABASE_UPLOAD_QUALITY,
+            preserveTransparency: options.preserveTransparency,
+            forcePng: options.forcePng
+          });
+      uploadData = processed.dataUrl;
+      mimeType = processed.mimeType;
+      ext = processed.extension;
     } else {
       const match = trimmed.match(/^data:([^;]+);base64,/i);
       if (!match) {

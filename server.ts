@@ -99,7 +99,7 @@ app.get('/api/state', async (req, res) => {
 // Full State Write: STRICTLY ADMIN ONLY
 app.post('/api/state', async (req, res) => {
   try {
-    const db = await readDb();
+    const db = await readDb({ bypassCache: true });
     const adminCtx = await requireAdminOrReject(req, res, db, 'state');
     if (!adminCtx) return;
 
@@ -232,7 +232,7 @@ app.all('/api/index', async (req, res) => {
     if (head === 'state') {
       if (req.method === 'GET') return await handleGetState(req, res);
       if (req.method === 'POST') {
-        const db = await readDb();
+        const db = await readDb({ bypassCache: true });
         const adminCtx = await requireAdminOrReject(req, res, db, 'state');
         if (!adminCtx) return;
         const safeCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));

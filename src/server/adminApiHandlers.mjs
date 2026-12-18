@@ -58,7 +58,11 @@ import {
   sanitizeAndInspectPayload,
   validateRecordForCollection
 } from './dbValidator.mjs';
-import { cleanupOrphanStorageFromRemovedValues } from './supabaseStorage.mjs';
+import {
+  cleanupOrphanStorageFromRemovedValues,
+  offloadBase64AttachmentsInPayload,
+  resolveStorageFolderForCollection
+} from './supabaseStorage.mjs';
 
 const VALID_ROLES = ['TU', 'PENJAGA', 'SERVICE', 'PERPUS', 'LAB_IPA'];
 
@@ -567,7 +571,11 @@ export async function handleAuthAction(action, req, res) {
     'change-password': [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
     logout: [],
   };
-  const db = await readDbModules(authModulesMap[action] || [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
+  const isMutatingAuth = !['session', 'status-lookup', 'logout'].includes(action) && req.method === 'POST';
+  const db = await readDbModules(
+    authModulesMap[action] || [STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS],
+    { bypassCache: isMutatingAuth }
+  );
 
   if (action === 'session' && (req.method === 'GET' || req.method === 'POST')) {
     const ctx = await resolveAuthContext(req, db);
@@ -1274,7 +1282,8 @@ export async function handleStaffSubmission(req, res) {
   const db = await readDbModules(
     needsLayananCapacity
       ? [STORAGE_MODULES.USERS, STORAGE_MODULES.LAYANAN, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.SETTINGS, STORAGE_MODULES.AUDIT_LOGS]
-      : [STORAGE_MODULES.USERS, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.AUDIT_LOGS]
+      : [STORAGE_MODULES.USERS, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.AUDIT_LOGS],
+    { bypassCache: true }
   );
   const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/submissions');
   if (!ctx) return;
@@ -1401,6 +1410,8 @@ function buildUserForkId(baseId, userShortHash) {
 }
 
 function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, actorName, actorRole = 'STAFF', userShortHash, isAdminRoot, now }) {
+  const expectedUpdatedAt =
+    typeof rawRecord?.expectedUpdatedAt === 'string' ? rawRecord.expectedUpdatedAt.trim() : '';
   const validation = validateRecordForCollection(collection, rawRecord);
   if (!validation.valid) {
     return { ok: false, status: 400, error: validation.error };
@@ -1491,6 +1502,21 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
       actorRole === 'TU';
 
     if (sameOwner || isCollaborativeTuRecord || (isAdminRoot && !hasOwner)) {
+      if (
+        expectedUpdatedAt &&
+        typeof existing.updatedAt === 'string' &&
+        existing.updatedAt.trim() &&
+        existing.updatedAt.trim() !== expectedUpdatedAt
+      ) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'CONFLICT_STALE_VERSION',
+          error:
+            'Data ini baru saja diperbarui oleh sesi atau perangkat lain. Versi terbaru dimuat agar perubahan tidak saling menimpa.',
+          latestRecord: existing
+        };
+      }
       previousSnapshot = existing;
       savedRecord = {
         ...existing,
@@ -1682,7 +1708,8 @@ export async function handleStaffSelfSave(req, res) {
   };
   return withDbWriteLock(async () => {
     const db = await readDbModules(
-      selfSaveModulesMap[actionType] || ALL_STORAGE_MODULES
+      selfSaveModulesMap[actionType] || ALL_STORAGE_MODULES,
+      { bypassCache: true }
     );
     const ctx = await requireStaffOrAdminOrReject(req, res, db, 'staff/self-save');
     if (!ctx) return;
@@ -1699,7 +1726,7 @@ export async function handleStaffSelfSave(req, res) {
   const userShortHash = crypto.createHash('sha1').update(isolationKey).digest('hex').slice(0, 8);
 
   if (actionType === 'SAVE_LETTERHEAD') {
-    const incoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const rawIncoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const metrics = computeDatabaseMetrics(db);
     if (metrics.totalPercentUsed >= 100) {
       return res.status(507).json({
@@ -1711,6 +1738,29 @@ export async function handleStaffSelfSave(req, res) {
     db.schoolConfig = db.schoolConfig || {};
     db.schoolConfig.userLetterheads = db.schoolConfig.userLetterheads || {};
     const prevEntry = db.schoolConfig.userLetterheads[isolationKey];
+    const expectedUpdatedAt =
+      typeof rawIncoming.expectedUpdatedAt === 'string' ? rawIncoming.expectedUpdatedAt.trim() : '';
+    if (
+      expectedUpdatedAt &&
+      prevEntry &&
+      !prevEntry.deleted &&
+      typeof prevEntry.updatedAt === 'string' &&
+      prevEntry.updatedAt.trim() !== expectedUpdatedAt
+    ) {
+      return res.status(409).json({
+        ok: false,
+        code: 'CONFLICT_STALE_VERSION',
+        latestRecord: prevEntry,
+        error: 'Kop surat Anda baru saja diperbarui di sesi lain. Versi terbaru telah disinkronkan.'
+      });
+    }
+
+    const offloadRes = await offloadBase64AttachmentsInPayload(rawIncoming, 'profil-sekolah', prevEntry);
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+    }
+    const incoming = offloadRes.value || rawIncoming;
+
     const cleanFields = {};
     for (const key of ALLOWED_KOP_FIELDS) {
       if (incoming[key] !== undefined) {
@@ -1741,7 +1791,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan Kop Surat pribadi secara permanen & terisolasi untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan Kop Surat ke database Supabase.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -1788,7 +1841,7 @@ export async function handleStaffSelfSave(req, res) {
   }
 
   if (actionType === 'SAVE_SIGNATURE') {
-    const incoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const rawIncoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const metrics = computeDatabaseMetrics(db);
     if (metrics.totalPercentUsed >= 100) {
       return res.status(507).json({
@@ -1800,6 +1853,28 @@ export async function handleStaffSelfSave(req, res) {
     db.schoolConfig = db.schoolConfig || {};
     db.schoolConfig.userSignatures = db.schoolConfig.userSignatures || {};
     const prevEntry = db.schoolConfig.userSignatures[isolationKey];
+    const expectedUpdatedAt =
+      typeof rawIncoming.expectedUpdatedAt === 'string' ? rawIncoming.expectedUpdatedAt.trim() : '';
+    if (
+      expectedUpdatedAt &&
+      prevEntry &&
+      !prevEntry.deleted &&
+      typeof prevEntry.updatedAt === 'string' &&
+      prevEntry.updatedAt.trim() !== expectedUpdatedAt
+    ) {
+      return res.status(409).json({
+        ok: false,
+        code: 'CONFLICT_STALE_VERSION',
+        latestRecord: prevEntry,
+        error: 'Pengaturan pengesahan Anda baru saja diperbarui dari sesi lain. Data terbaru telah dimuat.'
+      });
+    }
+
+    const offloadRes = await offloadBase64AttachmentsInPayload(rawIncoming, 'profil-sekolah', prevEntry);
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+    }
+    const incoming = offloadRes.value || rawIncoming;
     const sigRole = VALID_ROLES.includes(incoming.role) ? incoming.role : (VALID_ROLES.includes(actorRole) ? actorRole : 'TU');
 
     const cleanSig = {
@@ -1836,7 +1911,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan Lembar Pengesahan pribadi secara permanen & terisolasi untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan Lembar Pengesahan ke database Supabase.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -1978,7 +2056,18 @@ export async function handleStaffSelfSave(req, res) {
     if (!VALID_COLLECTIONS.includes(collection)) {
       return res.status(400).json({ ok: false, error: `Koleksi "${collection}" tidak valid.` });
     }
-    const result = upsertUserIsolatedRecord(db, collection, body.payload, {
+    const existingList = Array.isArray(db[collection]) ? db[collection] : [];
+    const existingMatch = body.payload?.id ? existingList.find(x => x && x.id === body.payload.id) : null;
+    const offloadRes = await offloadBase64AttachmentsInPayload(
+      body.payload,
+      resolveStorageFolderForCollection(collection, body.payload),
+      existingMatch
+    );
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+    }
+
+    const result = upsertUserIsolatedRecord(db, collection, offloadRes.value, {
       isolationKey,
       actorName,
       actorRole,
@@ -1987,7 +2076,12 @@ export async function handleStaffSelfSave(req, res) {
       now
     });
     if (!result.ok) {
-      return res.status(result.status || 400).json({ ok: false, error: result.error });
+      return res.status(result.status || 400).json({
+        ok: false,
+        ...(result.code ? { code: result.code } : {}),
+        ...(result.latestRecord ? { latestRecord: result.latestRecord } : {}),
+        error: result.error
+      });
     }
     if (result.skippedDeleted) {
       return res.status(200).json({
@@ -2035,10 +2129,20 @@ export async function handleStaffSelfSave(req, res) {
     if (!VALID_COLLECTIONS.includes(collection) || records.length === 0) {
       return res.status(400).json({ ok: false, error: 'Koleksi atau daftar data impor tidak valid.' });
     }
+    const existingList = Array.isArray(db[collection]) ? db[collection] : [];
     const savedRecords = [];
     const replacedSnapshots = [];
     for (const rec of records) {
-      const result = upsertUserIsolatedRecord(db, collection, rec, {
+      const existingMatch = rec?.id ? existingList.find(x => x && x.id === rec.id) : null;
+      const offloadRes = await offloadBase64AttachmentsInPayload(
+        rec,
+        resolveStorageFolderForCollection(collection, rec),
+        existingMatch
+      );
+      if (!offloadRes.ok) {
+        return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+      }
+      const result = upsertUserIsolatedRecord(db, collection, offloadRes.value, {
         isolationKey,
         actorName,
         actorRole,
@@ -2047,7 +2151,12 @@ export async function handleStaffSelfSave(req, res) {
         now
       });
       if (!result.ok) {
-        return res.status(result.status || 400).json({ ok: false, error: result.error });
+        return res.status(result.status || 400).json({
+          ok: false,
+          ...(result.code ? { code: result.code } : {}),
+          ...(result.latestRecord ? { latestRecord: result.latestRecord } : {}),
+          error: result.error
+        });
       }
       if (!result.skippedDeleted) {
         savedRecords.push(result.savedRecord);
@@ -2092,14 +2201,25 @@ export async function handleStaffSelfSave(req, res) {
       });
     }
 
-    const incoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
-    const requestedRole = String(incoming.role || body.role || '').trim();
+    const rawIncoming = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const requestedRole = String(rawIncoming.role || body.role || '').trim();
     const targetRole =
       ctx.userRecord?.role && VALID_ROLES.includes(ctx.userRecord.role)
         ? ctx.userRecord.role
         : VALID_ROLES.includes(requestedRole)
         ? requestedRole
         : 'TU';
+
+    const storageKey = `${isolationKey}:${targetRole}`;
+    if (!db.userServiceBackgrounds || typeof db.userServiceBackgrounds !== 'object') {
+      db.userServiceBackgrounds = {};
+    }
+    const prevEntry = db.userServiceBackgrounds[storageKey];
+    const offloadRes = await offloadBase64AttachmentsInPayload(rawIncoming, 'profil-sekolah', prevEntry);
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+    }
+    const incoming = offloadRes.value || rawIncoming;
 
     const bgCheck = validateBackgroundConfigInput(incoming, {
       actorName,
@@ -2111,12 +2231,6 @@ export async function handleStaffSelfSave(req, res) {
         error: bgCheck.error || 'Konfigurasi background layanan tidak valid.'
       });
     }
-
-    const storageKey = `${isolationKey}:${targetRole}`;
-    if (!db.userServiceBackgrounds || typeof db.userServiceBackgrounds !== 'object') {
-      db.userServiceBackgrounds = {};
-    }
-    const prevEntry = db.userServiceBackgrounds[storageKey];
 
     const savedEntry = {
       ...bgCheck.config,
@@ -2496,16 +2610,16 @@ function buildAdminSecurityStatus(db) {
     {
       id: 'backup_persistence',
       category: 'Ketahanan Data',
-      title: 'Persistensi Cloud, Soft-Delete & Backup',
+      title: 'Persistensi Cloud, Cache & Backup',
       status: storageInfo.cloudPersistent && !storageInfo.fallbackActive ? 'PASS' : 'WARN',
       detail:
         storageInfo.cloudPersistent && !storageInfo.fallbackActive
-          ? `Penyimpanan permanen aktif (${storageInfo.provider}) dengan ${backups.length} snapshot cadangan tersedia.`
-          : `Penyimpanan berjalan pada mode fallback/sementara (${storageInfo.label}).`,
+          ? `Database Utama Supabase PostgreSQL (siops_kv) aktif dengan cache ${storageInfo.cacheActive ? 'Upstash Redis' : 'non-cache'} & ${backups.length} snapshot cadangan.`
+          : `Penyimpanan berjalan pada mode terbatas/read-only (${storageInfo.label}).`,
       recommendation:
         storageInfo.cloudPersistent && !storageInfo.fallbackActive
-          ? 'Backup berkala dan Soft-Delete melindungi data dari penghapusan tidak disengaja.'
-          : 'Hubungkan Upstash Redis atau Supabase pada Environment Variables agar data tahan restart/deploy.'
+          ? 'Backup berkala, optimistic concurrency, dan Soft-Delete melindungi data dari konflik & penghapusan tidak disengaja.'
+          : 'Pastikan SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (dan UPSTASH_REDIS_REST_URL/TOKEN untuk cache cepat) terpasang di Environment Variables.'
     }
   ];
 
@@ -2584,7 +2698,8 @@ export async function handleAdminRoute(segments, req, res) {
   ) {
     adminRequiredModules = [STORAGE_MODULES.USERS, STORAGE_MODULES.NOTIFIKASI, STORAGE_MODULES.AUDIT_LOGS];
   }
-  const db = await readDbModules(adminRequiredModules);
+  const isMutatingAdminRoute = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+  const db = await readDbModules(adminRequiredModules, { bypassCache: isMutatingAdminRoute });
 
   // Public-accessible Admin Auth bootstrap & login endpoints
   if (pathJoined === 'auth/status' && req.method === 'GET') {
@@ -2958,13 +3073,23 @@ export async function handleAdminRoute(segments, req, res) {
     const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
     if (!bodyCheck.valid) return res.status(400).json({ ok: false, error: bodyCheck.error });
 
-    const hasHeadline = bodyCheck.value?.welcomeHeadline !== undefined;
+    const offloadSiteRes = await offloadBase64AttachmentsInPayload(
+      bodyCheck.value,
+      'profil-sekolah',
+      db.siteSettings || null
+    );
+    if (!offloadSiteRes.ok) {
+      return res.status(offloadSiteRes.status || 503).json({ ok: false, error: offloadSiteRes.error });
+    }
+    const cleanSitePayload = offloadSiteRes.value || bodyCheck.value || {};
+
+    const hasHeadline = cleanSitePayload?.welcomeHeadline !== undefined;
     const headline = hasHeadline
-      ? String(bodyCheck.value?.welcomeHeadline || '').trim().slice(0, 200)
+      ? String(cleanSitePayload?.welcomeHeadline || '').trim().slice(0, 200)
       : db.siteSettings?.welcomeHeadline || DEFAULT_WELCOME_HEADLINE;
     const subheadline =
-      bodyCheck.value?.welcomeSubheadline !== undefined
-        ? String(bodyCheck.value.welcomeSubheadline || '').trim().slice(0, 400)
+      cleanSitePayload?.welcomeSubheadline !== undefined
+        ? String(cleanSitePayload.welcomeSubheadline || '').trim().slice(0, 400)
         : db.siteSettings?.welcomeSubheadline || DEFAULT_WELCOME_SUBHEADLINE;
 
     if (!headline) {
@@ -2972,9 +3097,9 @@ export async function handleAdminRoute(segments, req, res) {
     }
 
     let nextMainBackground = db.siteSettings?.mainBackground ?? null;
-    const hasMainBackground = Object.prototype.hasOwnProperty.call(bodyCheck.value || {}, 'mainBackground');
+    const hasMainBackground = Object.prototype.hasOwnProperty.call(cleanSitePayload, 'mainBackground');
     if (hasMainBackground) {
-      const bgCheck = validateBackgroundConfigInput(bodyCheck.value.mainBackground, {
+      const bgCheck = validateBackgroundConfigInput(cleanSitePayload.mainBackground, {
         actorName: 'ADMIN_UTAMA',
         defaultOpacity: 0.55
       });
@@ -2985,7 +3110,7 @@ export async function handleAdminRoute(segments, req, res) {
     }
 
     const hasOfficialLetterTemplates = Object.prototype.hasOwnProperty.call(
-      bodyCheck.value || {},
+      cleanSitePayload,
       'officialLetterTemplates'
     );
     let nextOfficialLetterTemplates = Array.isArray(db.siteSettings?.officialLetterTemplates)
@@ -2993,7 +3118,7 @@ export async function handleAdminRoute(segments, req, res) {
       : [];
 
     if (hasOfficialLetterTemplates) {
-      const rawList = bodyCheck.value.officialLetterTemplates;
+      const rawList = cleanSitePayload.officialLetterTemplates;
       if (!Array.isArray(rawList)) {
         return res.status(400).json({
           ok: false,
@@ -3319,7 +3444,15 @@ export async function handleAdminRoute(segments, req, res) {
       const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
       if (!bodyCheck.valid) return res.status(400).json({ ok: false, error: bodyCheck.error });
 
-      const validation = validateRecordForCollection(collection, bodyCheck.value, customDb || null);
+      const offloadRes = await offloadBase64AttachmentsInPayload(
+        bodyCheck.value,
+        resolveStorageFolderForCollection(collection, bodyCheck.value)
+      );
+      if (!offloadRes.ok) {
+        return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+      }
+
+      const validation = validateRecordForCollection(collection, offloadRes.value, customDb || null);
       if (!validation.valid) {
         appendAuditLog(db, {
           actor: 'ADMIN_UTAMA',
@@ -3380,7 +3513,36 @@ export async function handleAdminRoute(segments, req, res) {
         ? db.customDatabaseRecords?.[collection] || []
         : db[collection] || [];
       const idx = list.findIndex(r => r && r.id === recordId);
-      const mergedCandidate = idx === -1 ? { ...bodyCheck.value, id: recordId } : { ...list[idx], ...bodyCheck.value, id: recordId };
+      const existingRec = idx !== -1 ? list[idx] : null;
+      const expectedUpdatedAt =
+        typeof bodyCheck.value?.expectedUpdatedAt === 'string'
+          ? bodyCheck.value.expectedUpdatedAt.trim()
+          : '';
+      if (
+        expectedUpdatedAt &&
+        existingRec &&
+        typeof existingRec.updatedAt === 'string' &&
+        existingRec.updatedAt.trim() !== expectedUpdatedAt
+      ) {
+        return res.status(409).json({
+          ok: false,
+          code: 'CONFLICT_STALE_VERSION',
+          latestRecord: existingRec,
+          error: 'Data ini baru saja diperbarui di sesi lain. Versi terbaru telah dimuat.'
+        });
+      }
+
+      const offloadRes = await offloadBase64AttachmentsInPayload(
+        bodyCheck.value,
+        resolveStorageFolderForCollection(collection, bodyCheck.value),
+        existingRec
+      );
+      if (!offloadRes.ok) {
+        return res.status(offloadRes.status || 503).json({ ok: false, error: offloadRes.error });
+      }
+
+      const mergedCandidate =
+        idx === -1 ? { ...offloadRes.value, id: recordId } : { ...list[idx], ...offloadRes.value, id: recordId };
 
       const validation = validateRecordForCollection(collection, mergedCandidate, customDb || null);
       if (!validation.valid) {
@@ -3928,7 +4090,8 @@ export async function handleAdminRoute(segments, req, res) {
 
 export async function handleProtectedCrud(collection, id, req, res) {
   const runInner = async () => {
-  const db = await readDb();
+  const isMutatingCrud = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+  const db = await readDb({ bypassCache: isMutatingCrud });
   const customDb = (db.databaseRegistry || []).find(d => d.code === collection && !d.isBuiltin);
   if (!VALID_COLLECTIONS.includes(collection) && !customDb) {
     return res.status(400).json({ error: `Koleksi tidak valid: ${collection}` });
@@ -3968,7 +4131,15 @@ export async function handleProtectedCrud(collection, id, req, res) {
     const bodyCheck = sanitizeAndInspectPayload(parseJsonBody(req.body));
     if (!bodyCheck.valid) return res.status(400).json({ error: bodyCheck.error });
 
-    const validation = validateRecordForCollection(collection, bodyCheck.value, customDb || null);
+    const offloadRes = await offloadBase64AttachmentsInPayload(
+      bodyCheck.value,
+      resolveStorageFolderForCollection(collection, bodyCheck.value)
+    );
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ error: offloadRes.error });
+    }
+
+    const validation = validateRecordForCollection(collection, offloadRes.value, customDb || null);
     if (!validation.valid) {
       return res.status(400).json({ error: validation.error });
     }
@@ -4010,7 +4181,35 @@ export async function handleProtectedCrud(collection, id, req, res) {
       ? [...(db.customDatabaseRecords?.[collection] || [])]
       : [...(db[collection] || [])];
     const index = items.findIndex(item => item && item.id === id);
-    const candidate = index === -1 ? { ...bodyCheck.value, id } : { ...items[index], ...bodyCheck.value, id };
+    const existingItem = index !== -1 ? items[index] : null;
+    const expectedUpdatedAt =
+      typeof bodyCheck.value?.expectedUpdatedAt === 'string'
+        ? bodyCheck.value.expectedUpdatedAt.trim()
+        : '';
+    if (
+      expectedUpdatedAt &&
+      existingItem &&
+      typeof existingItem.updatedAt === 'string' &&
+      existingItem.updatedAt.trim() !== expectedUpdatedAt
+    ) {
+      return res.status(409).json({
+        ok: false,
+        code: 'CONFLICT_STALE_VERSION',
+        latestRecord: existingItem,
+        error: 'Data ini baru saja diperbarui dari sesi lain. Versi terbaru telah dimuat.'
+      });
+    }
+
+    const offloadRes = await offloadBase64AttachmentsInPayload(
+      bodyCheck.value,
+      resolveStorageFolderForCollection(collection, bodyCheck.value),
+      existingItem
+    );
+    if (!offloadRes.ok) {
+      return res.status(offloadRes.status || 503).json({ error: offloadRes.error });
+    }
+
+    const candidate = index === -1 ? { ...offloadRes.value, id } : { ...items[index], ...offloadRes.value, id };
 
     const validation = validateRecordForCollection(collection, candidate, customDb || null);
     if (!validation.valid) {
@@ -4093,7 +4292,7 @@ export async function handleProtectedBackupDownload(req, res) {
 }
 
 export async function handleProtectedDeleteAccessUser(id, req, res) {
-  const db = await readDbModules([STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS]);
+  const db = await readDbModules([STORAGE_MODULES.USERS, STORAGE_MODULES.AUDIT_LOGS], { bypassCache: true });
   const adminCtx = await requireAdminOrReject(req, res, db, 'access-users');
   if (!adminCtx) return;
 

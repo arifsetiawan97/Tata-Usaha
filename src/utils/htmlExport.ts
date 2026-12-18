@@ -1428,13 +1428,24 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
             ? 'NIP. .................................................'
             : formatOfficialNipOrPppk(tuProfile!.nip, { defaultPrefix: 'NIP.' });
 
-          const makeHtmlCell = (dateHtml: string, actionLabel: string, jabatanText: string, namaText: string, nipText: string, isDummy: boolean, widthPct = '50%') => `
+          const makeHtmlCell = (
+            dateHtml: string,
+            actionLabel: string,
+            jabatanText: string,
+            namaText: string,
+            nipText: string,
+            isDummy: boolean,
+            widthPct = '50%',
+            signatureImage?: string,
+            withStamp = false
+          ) => `
             <td style="width: ${widthPct}; vertical-align: top; text-align: center; padding: 0 12px;">
               ${dateHtml}
               <div class="sign-title" style="height: 22px; line-height: 22px; font-weight: 600;">${actionLabel}</div>
               <div class="sign-title" style="height: 22px; line-height: 22px; font-size: 9pt; margin-bottom: 2px;">${jabatanText}</div>
               <div class="sign-box" style="height: 85px; position: relative; margin: 4px 0; display: flex; align-items: center; justify-content: center;">
-                <div style="height: 75px; width: 100%;"></div>
+                ${withStamp && schoolConfig.stempelEnabled && schoolConfig.customStempelUrl ? `<img src="${schoolConfig.customStempelUrl}" alt="Stempel" style="position: absolute; left: 8px; top: 50%; transform: translateY(-50%); width: 88px; height: 88px; object-fit: contain; background: transparent; mix-blend-mode: multiply; opacity: 0.9; pointer-events: none;" />` : ''}
+                ${signatureImage ? `<img src="${signatureImage}" alt="Tanda Tangan" style="max-height: 76px; max-width: 180px; object-fit: contain; background: transparent; mix-blend-mode: multiply; pointer-events: none;" />` : '<div style="height: 75px; width: 100%;"></div>'}
               </div>
               <div class="sign-name" style="height: 24px; line-height: 24px; font-weight: bold; ${isDummy ? '' : 'text-decoration: underline;'}">${namaText}</div>
               <div class="sign-nip" style="height: 20px; line-height: 20px; font-family: monospace;">${nipText}</div>
@@ -1451,7 +1462,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
             displayKepsekNama,
             displayKepsekNip,
             isDefaultOrDummyKepsek,
-            w
+            w,
+            schoolConfig.kepalaSekolah?.signatureImage,
+            true
           );
           const cellWakasek = (withDate: boolean, w = '50%') => makeHtmlCell(
             withDate ? visibleDate : hiddenDate,
@@ -1460,7 +1473,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
             wakasekName,
             wakasekNip,
             isDummyWakasek,
-            w
+            w,
+            wakasek?.signatureImage,
+            false
           );
           const cellKasubag = (w = '50%') => makeHtmlCell(
             hiddenDate,
@@ -1469,7 +1484,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
             kasubagName,
             kasubagNip,
             isDummyTu,
-            w
+            w,
+            tuProfile?.signatureImage,
+            false
           );
           const cellOperator = (withDate: boolean, w = '50%') => makeHtmlCell(
             withDate ? visibleDate : hiddenDate,
@@ -1478,7 +1495,9 @@ export function generateOfficialDocumentHtml(params: DocumentExportParams): stri
             displayOperatorNama,
             displayOperatorNip,
             isDefaultOrDummyOperator,
-            w
+            w,
+            operator?.signatureImage,
+            false
           );
 
           if (layoutMode === '2_col_wakasek') {
@@ -1654,14 +1673,19 @@ export function generateInventoryKirHtml(params: {
         <td>
           <div>Mengetahui,</div>
           <div style="font-weight:bold;">Kepala ${schoolConfig.namaSekolah}</div>
-          <div style="height:68px;"></div>
+          <div style="height:76px;position:relative;display:flex;align-items:center;justify-content:center;">
+            ${schoolConfig.stempelEnabled && schoolConfig.customStempelUrl ? `<img src="${schoolConfig.customStempelUrl}" alt="Stempel" style="position:absolute;left:16px;top:50%;transform:translateY(-50%);width:82px;height:82px;object-fit:contain;background:transparent;mix-blend-mode:multiply;opacity:0.9;pointer-events:none;" />` : ''}
+            ${schoolConfig.kepalaSekolah?.signatureImage ? `<img src="${schoolConfig.kepalaSekolah.signatureImage}" alt="TTD Kepala Sekolah" style="max-height:68px;max-width:165px;object-fit:contain;background:transparent;mix-blend-mode:multiply;pointer-events:none;" />` : ''}
+          </div>
           <div style="font-weight:bold;text-decoration:underline;">${formatOfficialNameWithDegree(schoolConfig.kepalaSekolah?.nama || 'Kepala Sekolah')}</div>
           <div style="font-size:9.5pt;">${kepsekNip}</div>
         </td>
         <td>
           <div>${docDate}</div>
           <div style="font-weight:bold;">Petugas / Penanggung Jawab Sarpras</div>
-          <div style="height:68px;"></div>
+          <div style="height:76px;position:relative;display:flex;align-items:center;justify-content:center;">
+            ${op?.signatureImage ? `<img src="${op.signatureImage}" alt="TTD Petugas" style="max-height:68px;max-width:165px;object-fit:contain;background:transparent;mix-blend-mode:multiply;pointer-events:none;" />` : ''}
+          </div>
           <div style="font-weight:bold;text-decoration:underline;">${formatOfficialNameWithDegree(op?.nama || 'Petugas Layanan Operasional')}</div>
           <div style="font-size:9.5pt;">${opNip}</div>
         </td>

@@ -157,6 +157,9 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
     getCategoryLabel,
     customCategories,
     syncStatus,
+    isOfflineCacheMode,
+    serverStorageMode,
+    storageBackendInfo,
     isAdminAuthenticated,
     printSettings,
     updatePrintSettings,
@@ -707,14 +710,24 @@ export const PrintCenterView: React.FC<PrintCenterViewProps> = ({ onOpenFullDocu
             <span className="font-semibold text-slate-700">Pusat Cetak</span>
             <span aria-hidden="true">·</span>
             <span>{ROLE_LABELS[effectiveRole]}</span>
-            {isAdminAuthenticated && (
+            {(isAdminAuthenticated || isOfflineCacheMode || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral') && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className={syncStatus === 'offline' ? 'text-rose-700 font-medium' : 'text-emerald-700 font-medium'}>
+                <span
+                  className={
+                    isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                      ? 'text-rose-700 font-medium'
+                      : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                      ? 'text-amber-700 font-medium'
+                      : 'text-emerald-700 font-medium'
+                  }
+                >
                   {syncStatus === 'saving'
                     ? 'Menyimpan...'
-                    : syncStatus === 'offline'
-                    ? 'Koneksi Terputus'
+                    : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                    ? 'Mode Baca Offline (Cache)'
+                    : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                    ? 'Penyimpanan Sementara (/tmp)'
                     : 'Data Tersinkronisasi'}
                 </span>
               </>

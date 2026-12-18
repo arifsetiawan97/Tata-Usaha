@@ -504,6 +504,127 @@ export async function cleanupOrphanStorageFromRemovedValues(removedValues = [], 
   return deleteSupabaseStorageObjects(Array.from(candidateSet), activeDb);
 }
 
+export function resolveStorageFolderForCollection(collection, record = null) {
+  switch (collection) {
+    case 'libraryBooks':
+    case 'libraryMembers':
+      return 'perpustakaan';
+    case 'archives':
+      return 'kearsipan';
+    case 'inventories':
+      return 'sarpras';
+    case 'monthlyReports':
+    case 'annualReports':
+      return 'pelaporan';
+    case 'beritaAcaraHistory':
+    case 'tuAdminRecords':
+      return 'tata-usaha';
+    case 'tasks': {
+      const role = String(record?.role || '').toUpperCase();
+      if (role === 'PERPUS') return 'perpustakaan';
+      return 'tata-usaha';
+    }
+    default:
+      return 'profil-sekolah';
+  }
+}
+
+function inferAttachmentFileName(keyPath, mimeType) {
+  const ext = MIME_EXTENSION_MAP[mimeType] || 'bin';
+  const cleanKey = String(keyPath || 'lampiran')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return `${cleanKey || 'lampiran'}.${ext}`;
+}
+
+export async function offloadBase64AttachmentsInPayload(payload, folder = 'profil-sekolah', prevPayload = null) {
+  if (!payload || typeof payload !== 'object') {
+    return { ok: true, value: payload, uploadedCount: 0 };
+  }
+  const cleanFolder = ALLOWED_STORAGE_FOLDERS.has(String(folder || '').trim().toLowerCase())
+    ? String(folder).trim().toLowerCase()
+    : 'profil-sekolah';
+  const cfg = getSupabaseStorageConfig();
+  let uploadedCount = 0;
+
+  const processNode = async (node, prevNode, keyPath = 'lampiran', depth = 0) => {
+    if (depth > 14 || node === null || node === undefined) return { ok: true, value: node };
+
+    if (typeof node === 'string') {
+      const trimmed = node.trim();
+      const match = trimmed.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+      if (!match) return { ok: true, value: node };
+
+      // Keep untouched legacy Base64 data URL only if Supabase Storage is not configured in local offline dev
+      const isUntouchedLegacy = typeof prevNode === 'string' && prevNode.trim() === trimmed;
+      if (!cfg) {
+        if (isUntouchedLegacy || trimmed.length < 4096) {
+          return { ok: true, value: node };
+        }
+        return {
+          ok: false,
+          status: 503,
+          error: 'Supabase Storage (siops-attachments) belum dikonfigurasi di server. Data formulir tetap aman dan file biner tidak disimpan ke database JSON.'
+        };
+      }
+
+      const detectedMime = match[1].trim().toLowerCase();
+      const uploadRes = await uploadAttachmentToSupabase({
+        folder: cleanFolder,
+        fileName: inferAttachmentFileName(keyPath, detectedMime),
+        mimeType: detectedMime,
+        dataUrl: trimmed
+      });
+      if (!uploadRes.ok || !uploadRes.url) {
+        if (isUntouchedLegacy) {
+          return { ok: true, value: node };
+        }
+        return {
+          ok: false,
+          status: uploadRes.status || 503,
+          error: uploadRes.error || 'Gagal mengunggah file biner ke Supabase Storage (siops-attachments).'
+        };
+      }
+      uploadedCount += 1;
+      return { ok: true, value: uploadRes.url };
+    }
+
+    if (Array.isArray(node)) {
+      const out = [];
+      for (let i = 0; i < node.length; i++) {
+        const res = await processNode(node[i], Array.isArray(prevNode) ? prevNode[i] : undefined, `${keyPath}-${i}`, depth + 1);
+        if (!res.ok) return res;
+        out.push(res.value);
+      }
+      return { ok: true, value: out };
+    }
+
+    if (typeof node === 'object') {
+      const out = {};
+      for (const k of Object.keys(node)) {
+        const res = await processNode(
+          node[k],
+          prevNode && typeof prevNode === 'object' ? prevNode[k] : undefined,
+          k,
+          depth + 1
+        );
+        if (!res.ok) return res;
+        out[k] = res.value;
+      }
+      return { ok: true, value: out };
+    }
+
+    return { ok: true, value: node };
+  };
+
+  const processed = await processNode(payload, prevPayload, 'lampiran', 0);
+  if (!processed.ok) {
+    return processed;
+  }
+  return { ok: true, value: processed.value, uploadedCount };
+}
+
 export async function handleStorageUpload(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
@@ -541,7 +662,7 @@ export async function handleStorageDelete(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  const db = await readDb();
+  const db = await readDb({ bypassCache: true });
   const authCtx = await requireStaffForAdminOrReject(req, res, db, 'storage/delete');
   if (!authCtx) return;
 

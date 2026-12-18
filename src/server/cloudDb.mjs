@@ -110,6 +110,35 @@ export const MODULE_FIELDS_MAP = {
 export const LEGACY_UPSTASH_KEY = 'siops:app_state:v1';
 export const SUPABASE_TABLE = 'siops_kv';
 export const LEGACY_SUPABASE_ROW_ID = 'main';
+export const REDIS_CACHE_PREFIX = 'siops:v1:';
+
+export const REDIS_MODULE_KEY_MAP = {
+  [STORAGE_MODULES.USERS]: 'siops:v1:users',
+  [STORAGE_MODULES.LAYANAN]: 'siops:v1:layanan',
+  [STORAGE_MODULES.NOTIFIKASI]: 'siops:v1:notifikasi',
+  [STORAGE_MODULES.AUDIT_LOGS]: 'siops:v1:audit_logs',
+  [STORAGE_MODULES.SETTINGS]: 'siops:v1:settings'
+};
+
+export const REDIS_MODULE_TTLS = {
+  [STORAGE_MODULES.USERS]: 300, // 5 menit
+  [STORAGE_MODULES.LAYANAN]: 600, // 10 menit
+  [STORAGE_MODULES.NOTIFIKASI]: 300, // 5 menit
+  [STORAGE_MODULES.AUDIT_LOGS]: 300, // 5 menit
+  [STORAGE_MODULES.SETTINGS]: 1800 // 30 menit
+};
+
+export function toRedisCacheKey(moduleKey) {
+  return REDIS_MODULE_KEY_MAP[moduleKey] || `${REDIS_CACHE_PREFIX}${String(moduleKey).replace(/^siops:/, '')}`;
+}
+
+export function getRedisCacheMetadata() {
+  return ALL_STORAGE_MODULES.map(moduleKey => ({
+    module: moduleKey,
+    redisKey: toRedisCacheKey(moduleKey),
+    ttlSeconds: REDIS_MODULE_TTLS[moduleKey] || 600
+  }));
+}
 
 const LOADED_MODULES_SYM = Symbol('siopsLoadedModules');
 const MODULE_SNAPSHOTS_SYM = Symbol('siopsModuleSnapshots');
@@ -415,39 +444,44 @@ function isVercelRuntime() {
 
 export function getStorageInfo() {
   const modularTargetList = ALL_STORAGE_MODULES.join(', ');
-  const upstashCfg = getUpstashConfig();
-  if (upstashCfg && isCloudBackendHealthy('upstash', upstashCfg)) {
-    return {
-      storageMode: 'upstash',
-      cloudPersistent: true,
-      provider: 'Upstash Redis / Vercel KV (Modular)',
-      storageTarget: modularTargetList,
-      storageModules: ALL_STORAGE_MODULES,
-      legacyMigrationTarget: LEGACY_UPSTASH_KEY,
-      fallbackActive: false,
-      label: 'Cloud Upstash Redis / Vercel KV (Modular per Modul)'
-    };
-  }
   const supabaseCfg = getSupabaseConfig();
-  if (supabaseCfg && isCloudBackendHealthy('supabase', supabaseCfg)) {
+  const upstashCfg = getUpstashConfig();
+  const supabaseHealthy = Boolean(supabaseCfg && isCloudBackendHealthy('supabase', supabaseCfg));
+  const upstashHealthy = Boolean(upstashCfg && isCloudBackendHealthy('upstash', upstashCfg));
+  const redisKeys = getRedisCacheMetadata();
+
+  if (supabaseCfg && supabaseHealthy) {
     return {
       storageMode: 'supabase',
       cloudPersistent: true,
-      provider: 'Supabase PostgreSQL (Modular)',
+      primaryDatabase: `Supabase PostgreSQL (${SUPABASE_TABLE})`,
+      cacheProvider: upstashHealthy
+        ? 'Upstash Redis (Cache-Aside & Write Invalidation)'
+        : upstashCfg
+        ? `Upstash Redis (${cloudRuntimeHealth.upstash.reason || 'Gangguan Sementara'})`
+        : 'Tidak Aktif (Opsional)',
+      cacheActive: upstashHealthy,
+      redisKeys,
+      objectStorageBucket: 'siops-attachments',
+      provider: upstashHealthy
+        ? 'Supabase PostgreSQL (Utama) + Upstash Redis (Cache) + Supabase Storage'
+        : 'Supabase PostgreSQL (Utama) + Supabase Storage',
       storageTarget: `${SUPABASE_TABLE} (${modularTargetList})`,
       storageModules: ALL_STORAGE_MODULES,
       legacyMigrationTarget: `${SUPABASE_TABLE} (id=${LEGACY_SUPABASE_ROW_ID})`,
       fallbackActive: false,
-      label: 'Cloud Supabase Database (Modular per Modul)'
+      label: upstashHealthy
+        ? 'Penyimpanan 4-Lapis Aktif (Supabase Utama + Cache Upstash Redis)'
+        : 'Cloud Supabase Database Utama Aktif (Modular per Modul)'
     };
   }
 
   const fallbackReasons = [];
-  if (upstashCfg && !cloudRuntimeHealth.upstash.ok && cloudRuntimeHealth.upstash.reason) {
-    fallbackReasons.push(`Upstash (${cloudRuntimeHealth.upstash.reason})`);
-  }
   if (supabaseCfg && !cloudRuntimeHealth.supabase.ok && cloudRuntimeHealth.supabase.reason) {
     fallbackReasons.push(`Supabase (${cloudRuntimeHealth.supabase.reason})`);
+  }
+  if (upstashCfg && !cloudRuntimeHealth.upstash.ok && cloudRuntimeHealth.upstash.reason) {
+    fallbackReasons.push(`Upstash (${cloudRuntimeHealth.upstash.reason})`);
   }
   const cloudFallbackReason = fallbackReasons.join('; ');
 
@@ -455,29 +489,46 @@ export function getStorageInfo() {
     return {
       storageMode: 'vercel-ephemeral',
       cloudPersistent: false,
-      provider: 'Fallback /tmp (Modular Sementara)',
-      storageTarget: '/tmp/siops-data/modules/siops_*.json',
+      primaryDatabase: supabaseCfg
+        ? `Supabase Terputus (${cloudRuntimeHealth.supabase.reason || 'Koneksi gagal'})`
+        : 'Supabase Belum Dikonfigurasi',
+      cacheProvider: upstashHealthy ? 'Upstash Redis (Cache Baca)' : 'Nonaktif',
+      cacheActive: upstashHealthy,
+      redisKeys,
+      objectStorageBucket: 'siops-attachments',
+      provider: 'Mode Degradasi / Baca-Saja (Tanpa Fallback /tmp)',
+      storageTarget: `${SUPABASE_TABLE} (Tidak Terhubung)`,
       storageModules: ALL_STORAGE_MODULES,
-      legacyMigrationTarget: '/tmp/siops-data/db.json',
+      legacyMigrationTarget: `${SUPABASE_TABLE} (id=${LEGACY_SUPABASE_ROW_ID})`,
       fallbackActive: true,
       ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
       label: cloudFallbackReason
-        ? `Fallback /tmp Sementara (${cloudFallbackReason})`
-        : 'Fallback /tmp Sementara (Hubungkan Upstash Redis / Supabase untuk Persistensi Cloud)'
+        ? `Database Utama Supabase Tidak Terjangkau (${cloudFallbackReason})`
+        : 'Database Utama Supabase Belum Terhubung (Mode Baca-Saja, Tanpa /tmp)'
     };
   }
+
   return {
     storageMode: 'local-file',
-    cloudPersistent: true,
-    provider: cloudFallbackReason ? 'Disk Server Lokal (Fallback Cloud Modular)' : 'Disk Server Lokal (Modular)',
+    cloudPersistent: !supabaseCfg,
+    primaryDatabase: supabaseCfg
+      ? `Supabase Terputus (${cloudRuntimeHealth.supabase.reason || 'Koneksi gagal'})`
+      : 'Disk Server Lokal (data/modules/siops_*.json)',
+    cacheProvider: upstashHealthy ? 'Upstash Redis (Cache-Aside)' : 'Memori Proses Lokal',
+    cacheActive: upstashHealthy,
+    redisKeys,
+    objectStorageBucket: 'siops-attachments',
+    provider: cloudFallbackReason
+      ? 'Disk Server Lokal (Supabase Utama Terputus)'
+      : 'Disk Server Lokal (Modular Dev Mode)',
     storageTarget: 'data/modules/siops_*.json',
     storageModules: ALL_STORAGE_MODULES,
     legacyMigrationTarget: 'data/db.json',
-    fallbackActive: Boolean(cloudFallbackReason),
+    fallbackActive: Boolean(supabaseCfg && cloudFallbackReason),
     ...(cloudFallbackReason ? { cloudFallbackReason } : {}),
     label: cloudFallbackReason
-      ? `Disk Server Lokal (Fallback: ${cloudFallbackReason})`
-      : 'Server Database Admin Modular Aktif'
+      ? `Supabase Terputus (${cloudFallbackReason})`
+      : 'Server Database Modular Lokal Aktif'
   };
 }
 
@@ -1100,7 +1151,7 @@ function normalizeRequestedModuleKeys(moduleKeys) {
 }
 
 // =====================================================================
-// UPSTASH REDIS MODULAR I/O (PRIORITAS 1) + LEGACY READ
+// LAPISAN 2: UPSTASH REDIS HIGH-SPEED CACHE (CACHE-ASIDE + TTL + INVALIDATION)
 // =====================================================================
 
 function parseUpstashValue(val) {
@@ -1115,18 +1166,18 @@ function parseUpstashValue(val) {
   return typeof val === 'object' ? val : null;
 }
 
-async function readSingleKeyFromUpstash(cfg, key) {
+async function readSingleKeyFromUpstash(cfg, redisKey) {
   let res = await fetch(cfg.url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${cfg.token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify(['GET', key])
+    body: JSON.stringify(['GET', redisKey])
   });
 
   if (!res.ok && [400, 403, 405].includes(res.status)) {
-    const restGetRes = await fetch(`${cfg.url}/get/${encodeURIComponent(key)}`, {
+    const restGetRes = await fetch(`${cfg.url}/get/${encodeURIComponent(redisKey)}`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
@@ -1152,21 +1203,23 @@ async function readSingleKeyFromUpstash(cfg, key) {
   return { ok: true, data: parseUpstashValue(json?.result) };
 }
 
-async function readModulesFromUpstash(cfg, keys) {
+async function readModulesFromUpstash(cfg, moduleKeys) {
   try {
-    if (keys.length === 1) {
-      const single = await readSingleKeyFromUpstash(cfg, keys[0]);
+    if (moduleKeys.length === 1) {
+      const modKey = moduleKeys[0];
+      const single = await readSingleKeyFromUpstash(cfg, toRedisCacheKey(modKey));
       if (!single.ok) return { ok: false, modules: null };
-      return { ok: true, modules: { [keys[0]]: single.data } };
+      return { ok: true, modules: { [modKey]: single.data } };
     }
 
+    const redisKeys = moduleKeys.map(toRedisCacheKey);
     const res = await fetch(cfg.url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${cfg.token}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(['MGET', ...keys])
+      body: JSON.stringify(['MGET', ...redisKeys])
     });
 
     if (res.ok) {
@@ -1174,20 +1227,19 @@ async function readModulesFromUpstash(cfg, keys) {
       if (Array.isArray(json?.result)) {
         markCloudBackendSuccess('upstash', cfg);
         const modules = {};
-        for (let i = 0; i < keys.length; i++) {
-          modules[keys[i]] = parseUpstashValue(json.result[i]);
+        for (let i = 0; i < moduleKeys.length; i++) {
+          modules[moduleKeys[i]] = parseUpstashValue(json.result[i]);
         }
         return { ok: true, modules };
       }
     }
 
     if ([400, 403, 404, 405].includes(res.status)) {
-      // Fallback to individual GETs (handles mocks or REST proxies without MGET)
       const modules = {};
-      for (const k of keys) {
-        const single = await readSingleKeyFromUpstash(cfg, k);
+      for (const modKey of moduleKeys) {
+        const single = await readSingleKeyFromUpstash(cfg, toRedisCacheKey(modKey));
         if (!single.ok) return { ok: false, modules: null };
-        modules[k] = single.data;
+        modules[modKey] = single.data;
       }
       return { ok: true, modules };
     }
@@ -1204,37 +1256,37 @@ async function readModulesFromUpstash(cfg, keys) {
   }
 }
 
-async function writeModulesToUpstash(cfg, entriesMap) {
-  if (!isCloudBackendHealthy('upstash', cfg)) {
+async function writeModulesToUpstashCache(cfg, entriesMap) {
+  if (!cfg || !isCloudBackendHealthy('upstash', cfg)) {
     return false;
   }
-  const entries = Object.entries(entriesMap || {});
+  const entries = Object.entries(entriesMap || {}).filter(([, val]) => val && typeof val === 'object');
   if (entries.length === 0) return true;
 
   try {
-    if (entries.length === 1) {
-      const [key, slice] = entries[0];
+    const pipelineCommands = entries.map(([modKey, slice]) => {
+      const redisKey = toRedisCacheKey(modKey);
+      const ttl = REDIS_MODULE_TTLS[modKey] || 600;
+      return ['SET', redisKey, JSON.stringify(slice), 'EX', String(ttl)];
+    });
+
+    if (pipelineCommands.length === 1) {
       const res = await fetch(cfg.url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${cfg.token}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(['SET', key, JSON.stringify(slice)])
+        body: JSON.stringify(pipelineCommands[0])
       });
       if (!res.ok) {
-        const reason =
-          res.status === 401 || res.status === 403
-            ? `HTTP ${res.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
-            : `HTTP ${res.status}`;
-        markCloudBackendFailure('upstash', cfg, res.status, reason);
+        markCloudBackendFailure('upstash', cfg, res.status, `HTTP ${res.status}`);
         return false;
       }
       markCloudBackendSuccess('upstash', cfg);
       return true;
     }
 
-    const pipelineCommands = entries.map(([key, slice]) => ['SET', key, JSON.stringify(slice)]);
     const pipeRes = await fetch(`${cfg.url}/pipeline`, {
       method: 'POST',
       headers: {
@@ -1249,23 +1301,18 @@ async function writeModulesToUpstash(cfg, entriesMap) {
       return true;
     }
 
-    // Fallback to sequential SET commands if /pipeline is unsupported
     if ([400, 404, 405].includes(pipeRes.status)) {
-      for (const [key, slice] of entries) {
+      for (const cmd of pipelineCommands) {
         const setRes = await fetch(cfg.url, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${cfg.token}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify(['SET', key, JSON.stringify(slice)])
+          body: JSON.stringify(cmd)
         });
         if (!setRes.ok) {
-          const reason =
-            setRes.status === 401 || setRes.status === 403
-              ? `HTTP ${setRes.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
-              : `HTTP ${setRes.status}`;
-          markCloudBackendFailure('upstash', cfg, setRes.status, reason);
+          markCloudBackendFailure('upstash', cfg, setRes.status, `HTTP ${setRes.status}`);
           return false;
         }
       }
@@ -1273,14 +1320,38 @@ async function writeModulesToUpstash(cfg, entriesMap) {
       return true;
     }
 
-    const reason =
-      pipeRes.status === 401 || pipeRes.status === 403
-        ? `HTTP ${pipeRes.status}: Token Upstash tidak memiliki izin tulis atau tidak valid`
-        : `HTTP ${pipeRes.status}`;
-    markCloudBackendFailure('upstash', cfg, pipeRes.status, reason);
+    markCloudBackendFailure('upstash', cfg, pipeRes.status, `HTTP ${pipeRes.status}`);
     return false;
   } catch (err) {
-    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal menulis ke Upstash');
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal menulis cache ke Upstash');
+    return false;
+  }
+}
+
+async function invalidateUpstashCacheKeys(cfg, moduleKeys = []) {
+  if (!cfg || !Array.isArray(moduleKeys) || moduleKeys.length === 0) return true;
+  const targets = Array.from(
+    new Set(
+      moduleKeys.flatMap(modKey => [toRedisCacheKey(modKey), modKey])
+    )
+  );
+  try {
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['DEL', ...targets])
+    });
+    if (res.ok) {
+      markCloudBackendSuccess('upstash', cfg);
+      return true;
+    }
+    markCloudBackendFailure('upstash', cfg, res.status, `DEL HTTP ${res.status}`);
+    return false;
+  } catch (err) {
+    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal invalidasi cache Upstash');
     return false;
   }
 }
@@ -1288,8 +1359,7 @@ async function writeModulesToUpstash(cfg, entriesMap) {
 async function readLegacyFromUpstash(cfg) {
   try {
     return await readSingleKeyFromUpstash(cfg, LEGACY_UPSTASH_KEY);
-  } catch (err) {
-    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
+  } catch {
     return { ok: false, data: null };
   }
 }
@@ -1528,6 +1598,11 @@ function writeModulesToLocalDisk(entriesMap, { silent = false } = {}) {
     memCache[key] = slice;
   }
 
+  // Never fall back silently to ephemeral /tmp disk on Vercel serverless!
+  if (isVercelRuntime()) {
+    return false;
+  }
+
   try {
     const { modulesDir } = getLocalPaths();
     if (!fs.existsSync(modulesDir)) {
@@ -1562,6 +1637,13 @@ function writeModulesToLocalDisk(entriesMap, { silent = false } = {}) {
 
 function mirrorSlicesToLocalCache(slicesMap) {
   if (!slicesMap || typeof slicesMap !== 'object') return;
+  if (isVercelRuntime()) {
+    const memCache = getMemModuleCache();
+    for (const [key, slice] of Object.entries(slicesMap)) {
+      if (slice && typeof slice === 'object') memCache[key] = slice;
+    }
+    return;
+  }
   writeModulesToLocalDisk(slicesMap, { silent: true });
 }
 
@@ -1576,7 +1658,6 @@ function isAccidentalEmptyBootstrap(existingAll) {
   const notifMod = existingAll[STORAGE_MODULES.NOTIFIKASI];
   const auditMod = existingAll[STORAGE_MODULES.AUDIT_LOGS];
 
-  // If any core module is missing, let normal missing-module seeding handle it
   if (!usersMod || typeof usersMod !== 'object') return false;
 
   const hasRegisteredUsers = Array.isArray(usersMod.accessUsers) && usersMod.accessUsers.length > 0;
@@ -1637,7 +1718,6 @@ async function resolveAndNormalizeLoadedModules({
   const resolvedSlices = {};
   const toPersist = {};
 
-  // Detect if a single-module pre-flight call (e.g. /api/admin/auth/status) previously seeded an empty users slice
   const usersSliceLooksEmpty =
     rawModules[STORAGE_MODULES.USERS] &&
     typeof rawModules[STORAGE_MODULES.USERS] === 'object' &&
@@ -1656,7 +1736,6 @@ async function resolveAndNormalizeLoadedModules({
     const accidentalEmpty = isAccidentalEmptyBootstrap(existingAll);
 
     if (anyModuleMissingGlobally || accidentalEmpty) {
-      // Check if legacy monolithic state exists (without deleting or mutating it)
       const legacyRes = readLegacyFn ? await readLegacyFn() : { ok: true, data: null };
       const legacyData =
         legacyRes?.ok && legacyRes.data && typeof legacyRes.data === 'object' ? legacyRes.data : null;
@@ -1712,45 +1791,140 @@ async function resolveAndNormalizeLoadedModules({
   return resolvedSlices;
 }
 
-export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES) {
+export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES, options = {}) {
   const requestedKeys = normalizeRequestedModuleKeys(moduleKeys);
-
-  const upstash = getUpstashConfig();
-  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
-    const res = await readModulesFromUpstash(upstash, requestedKeys);
-    if (res.ok && res.modules) {
-      const slices = await resolveAndNormalizeLoadedModules({
-        requestedKeys,
-        rawModules: res.modules,
-        readLegacyFn: () => readLegacyFromUpstash(upstash),
-        readAllModulesFn: () =>
-          requestedKeys.length === ALL_STORAGE_MODULES.length
-            ? Promise.resolve(res)
-            : readModulesFromUpstash(upstash, ALL_STORAGE_MODULES),
-        writeModulesFn: entries => writeModulesToUpstash(upstash, entries)
-      });
-      return assembleDbFromSlices(slices, requestedKeys);
-    }
-  }
-
+  const bypassCache = Boolean(options?.bypassCache);
   const supabase = getSupabaseConfig();
-  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
-    const res = await readModulesFromSupabase(supabase, requestedKeys);
-    if (res.ok && res.modules) {
-      const slices = await resolveAndNormalizeLoadedModules({
-        requestedKeys,
-        rawModules: res.modules,
-        readLegacyFn: () => readLegacyFromSupabase(supabase),
-        readAllModulesFn: () =>
-          requestedKeys.length === ALL_STORAGE_MODULES.length
-            ? Promise.resolve(res)
-            : readModulesFromSupabase(supabase, ALL_STORAGE_MODULES),
-        writeModulesFn: entries => writeModulesToSupabase(supabase, entries)
-      });
-      return assembleDbFromSlices(slices, requestedKeys);
+  const upstash = getUpstashConfig();
+
+  // ===================================================================
+  // ALUR BACA (CACHE-ASIDE):
+  // 1. Cek Upstash Redis (Lapisan 2) jika bukan bypassCache (write-lock)
+  // 2. Pada Cache Miss -> Baca dari Supabase PostgreSQL siops_kv (Lapisan 3 / Utama)
+  // 3. Simpan hasil baca dari Supabase ke Upstash Redis dengan TTL terukur
+  // ===================================================================
+  if (supabase) {
+    const cachedSlices = {};
+    let missKeys = [...requestedKeys];
+
+    if (!bypassCache && upstash && isCloudBackendHealthy('upstash', upstash)) {
+      const cacheRes = await readModulesFromUpstash(upstash, requestedKeys);
+      if (cacheRes.ok && cacheRes.modules) {
+        const nextMissKeys = [];
+        for (const modKey of requestedKeys) {
+          const hit = cacheRes.modules[modKey];
+          if (hit && typeof hit === 'object') {
+            cachedSlices[modKey] = normalizeModuleSlice(modKey, hit).slice;
+          } else {
+            nextMissKeys.push(modKey);
+          }
+        }
+        missKeys = nextMissKeys;
+        if (missKeys.length === 0) {
+          return assembleDbFromSlices(cachedSlices, requestedKeys);
+        }
+      }
     }
+
+    if (isCloudBackendHealthy('supabase', supabase) || bypassCache) {
+      const supRes = await readModulesFromSupabase(supabase, missKeys);
+      if (supRes.ok && supRes.modules) {
+        let didPersistBootstrapOrPatch = false;
+        const resolvedMisses = await resolveAndNormalizeLoadedModules({
+          requestedKeys: missKeys,
+          rawModules: supRes.modules,
+          readLegacyFn: async () => {
+            const supLegacy = await readLegacyFromSupabase(supabase);
+            if (supLegacy.ok && supLegacy.data) return supLegacy;
+            if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+              const upLegacy = await readLegacyFromUpstash(upstash);
+              if (upLegacy.ok && upLegacy.data) return upLegacy;
+            }
+            return { ok: true, data: null };
+          },
+          readAllModulesFn: () =>
+            missKeys.length === ALL_STORAGE_MODULES.length
+              ? Promise.resolve(supRes)
+              : readModulesFromSupabase(supabase, ALL_STORAGE_MODULES),
+          writeModulesFn: async entries => {
+            didPersistBootstrapOrPatch = true;
+            return writeModulesToSupabase(supabase, entries);
+          }
+        });
+
+        const combined = { ...cachedSlices, ...resolvedMisses };
+
+        // Cache back to Upstash Redis with module TTLs
+        if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+          if (didPersistBootstrapOrPatch) {
+            await invalidateUpstashCacheKeys(upstash, Object.keys(resolvedMisses));
+          }
+          await writeModulesToUpstashCache(upstash, resolvedMisses);
+        }
+
+        return assembleDbFromSlices(combined, requestedKeys);
+      }
+    }
+
+    // Supabase configured but unreachable / failed!
+    if (bypassCache) {
+      throw new Error(
+        `Database utama Supabase (${SUPABASE_TABLE}) tidak dapat dijangkau (${cloudRuntimeHealth.supabase.reason || 'Koneksi gagal'}). Operasi tulis dibatalkan.`
+      );
+    }
+
+    // On degraded GET read (non-write-lock), serve partial Redis cache if all keys were present or in-memory mirror
+    if (Object.keys(cachedSlices).length === requestedKeys.length) {
+      return assembleDbFromSlices(cachedSlices, requestedKeys);
+    }
+    const memCache = getMemModuleCache();
+    const fallbackSlices = {};
+    let hasAllMem = true;
+    for (const modKey of requestedKeys) {
+      if (cachedSlices[modKey]) {
+        fallbackSlices[modKey] = cachedSlices[modKey];
+      } else if (memCache[modKey] && typeof memCache[modKey] === 'object') {
+        fallbackSlices[modKey] = normalizeModuleSlice(modKey, memCache[modKey]).slice;
+      } else {
+        hasAllMem = false;
+      }
+    }
+    if (hasAllMem) {
+      return assembleDbFromSlices(fallbackSlices, requestedKeys);
+    }
+    const localDiskRes = readModulesFromLocalDisk(requestedKeys);
+    const emergency = {};
+    const initialSeed = extractAllModuleSlices(createInitialDbData());
+    for (const modKey of requestedKeys) {
+      emergency[modKey] =
+        cachedSlices[modKey] ||
+        localDiskRes.modules[modKey] ||
+        initialSeed[modKey];
+    }
+    return assembleDbFromSlices(emergency, requestedKeys);
   }
 
+  // Supabase env vars NOT configured:
+  // On Vercel serverless, NEVER treat ephemeral /tmp as persistent primary DB.
+  if (isVercelRuntime()) {
+    if (bypassCache) {
+      throw new Error(
+        'Database utama Supabase PostgreSQL (siops_kv) belum dikonfigurasi pada Environment Server. Operasi penulisan diblokir demi mencegah kehilangan data di /tmp.'
+      );
+    }
+    const memCache = getMemModuleCache();
+    const initialSeed = extractAllModuleSlices(createInitialDbData());
+    const seededMap = {};
+    for (const modKey of requestedKeys) {
+      seededMap[modKey] =
+        memCache[modKey] && typeof memCache[modKey] === 'object'
+          ? memCache[modKey]
+          : initialSeed[modKey];
+    }
+    return assembleDbFromSlices(seededMap, requestedKeys);
+  }
+
+  // Non-Vercel local dev server without Supabase env: persistent workspace data/modules/*.json
   const localRes = readModulesFromLocalDisk(requestedKeys);
   const slices = await resolveAndNormalizeLoadedModules({
     requestedKeys,
@@ -1773,8 +1947,8 @@ export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES) {
   return assembleDbFromSlices(slices, requestedKeys);
 }
 
-export async function readDb() {
-  return await readDbModules(ALL_STORAGE_MODULES);
+export async function readDb(options = {}) {
+  return await readDbModules(ALL_STORAGE_MODULES, options);
 }
 
 export function withDbWriteLock(fn) {
@@ -1815,7 +1989,6 @@ export async function writeDb(data, options = {}) {
   }
 
   const nowIso = new Date().toISOString();
-  // Only persist updated lastUpdated inside siops:settings if siops:settings itself changed
   if (dirtySlices[STORAGE_MODULES.SETTINGS]) {
     dirtySlices[STORAGE_MODULES.SETTINGS] = {
       ...dirtySlices[STORAGE_MODULES.SETTINGS],
@@ -1833,26 +2006,37 @@ export async function writeDb(data, options = {}) {
     mirrorSlicesToLocalCache(dirtySlices);
   };
 
+  // ===================================================================
+  // ALUR TULIS (WRITE-THROUGH + CACHE INVALIDATION):
+  // 1. Simpan permanen ke Sumber Kebenaran Utama: Supabase siops_kv
+  // 2. Jika sukses, langsung hapus/invalidate key terkait di Upstash Redis
+  // 3. Jangan pernah diam-diam fallback ke /tmp saat Supabase gagal/kosong
+  // ===================================================================
+  const supabase = getSupabaseConfig();
   const upstash = getUpstashConfig();
-  if (upstash && isCloudBackendHealthy('upstash', upstash)) {
-    const ok = await writeModulesToUpstash(upstash, dirtySlices);
-    if (ok) {
-      updateSnapshots();
-      return true;
+
+  if (supabase) {
+    const supOk = await writeModulesToSupabase(supabase, dirtySlices);
+    if (!supOk) {
+      return false;
     }
+    if (upstash) {
+      await invalidateUpstashCacheKeys(upstash, dirtyKeys);
+    }
+    updateSnapshots();
+    return true;
   }
 
-  const supabase = getSupabaseConfig();
-  if (supabase && isCloudBackendHealthy('supabase', supabase)) {
-    const ok = await writeModulesToSupabase(supabase, dirtySlices);
-    if (ok) {
-      updateSnapshots();
-      return true;
-    }
+  if (isVercelRuntime()) {
+    // Reject silent ephemeral /tmp fallback on Vercel
+    return false;
   }
 
   const localOk = writeModulesToLocalDisk(dirtySlices);
   if (localOk) {
+    if (upstash) {
+      await invalidateUpstashCacheKeys(upstash, dirtyKeys);
+    }
     updateSnapshots();
   }
   return localOk;
@@ -2683,7 +2867,7 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
       clientHydratedFromServer
     } = body || {};
 
-    const current = (await readDb()) || {};
+    const current = (await readDb({ bypassCache: true })) || {};
   const canReplaceOperational = clientHydratedFromServer === true || !current.lastUpdated;
 
   const pickCollection = (incoming, existing) => {
@@ -2824,7 +3008,7 @@ export async function deleteAccessUserFromDb(id, actor = 'ADMIN') {
       STORAGE_MODULES.USERS,
       STORAGE_MODULES.NOTIFIKASI,
       STORAGE_MODULES.AUDIT_LOGS
-    ]);
+    ], { bypassCache: true });
     const result = softDeleteRecord(current, {
       collection: 'accessUsers',
       id,

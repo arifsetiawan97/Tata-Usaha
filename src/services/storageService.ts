@@ -85,6 +85,12 @@ export interface AppStateData {
   lastUpdated?: string;
 }
 
+export interface RedisKeyDescriptor {
+  key: string;
+  module: string;
+  ttlSeconds: number;
+}
+
 export interface ApiResponse<T = any> {
   ok: boolean;
   status: number;
@@ -92,6 +98,7 @@ export interface ApiResponse<T = any> {
   error?: string;
   message?: string;
   code?: string;
+  conflictLatestRecord?: any;
 }
 
 export interface StateSyncResponse {
@@ -104,6 +111,12 @@ export interface StateSyncResponse {
   fallbackActive?: boolean;
   cloudFallbackReason?: string;
   label?: string;
+  primaryDatabase?: string;
+  cacheProvider?: string;
+  cacheActive?: boolean;
+  redisKeys?: RedisKeyDescriptor[];
+  objectStorageBucket?: string;
+  objectStorageFolders?: string[];
   error?: string;
 }
 
@@ -332,7 +345,8 @@ class StorageService {
             data: json,
             error: safeError,
             message: safeMessage,
-            code: safeCode
+            code: safeCode,
+            ...(res.status === 409 && json?.latestRecord ? { conflictLatestRecord: json.latestRecord } : {})
           };
         }
         if (!json) {
@@ -436,6 +450,12 @@ class StorageService {
     fallbackActive?: boolean;
     cloudFallbackReason?: string;
     label?: string;
+    primaryDatabase?: string;
+    cacheProvider?: string;
+    cacheActive?: boolean;
+    redisKeys?: RedisKeyDescriptor[];
+    objectStorageBucket?: string;
+    objectStorageFolders?: string[];
   }> {
     const res = await this.requestJson<any>('/api/health', { tokenType: 'none', retries: 1 });
     if (!res.ok || res.data?.status !== 'ok') return { ok: false };
@@ -447,7 +467,13 @@ class StorageService {
       storageTarget: res.data.storageTarget,
       fallbackActive: res.data.fallbackActive,
       cloudFallbackReason: res.data.cloudFallbackReason,
-      label: res.data.label
+      label: res.data.label,
+      primaryDatabase: res.data.primaryDatabase,
+      cacheProvider: res.data.cacheProvider,
+      cacheActive: res.data.cacheActive,
+      redisKeys: res.data.redisKeys,
+      objectStorageBucket: res.data.objectStorageBucket,
+      objectStorageFolders: res.data.objectStorageFolders
     };
   }
 
@@ -467,6 +493,12 @@ class StorageService {
     fallbackActive?: boolean;
     cloudFallbackReason?: string;
     label?: string;
+    primaryDatabase?: string;
+    cacheProvider?: string;
+    cacheActive?: boolean;
+    redisKeys?: RedisKeyDescriptor[];
+    objectStorageBucket?: string;
+    objectStorageFolders?: string[];
   } | null> {
     const res = await this.requestJson<any>('/api/state', { tokenType: 'auto', retries: 1 });
     if (!res.ok || !res.data) return null;
@@ -498,7 +530,13 @@ class StorageService {
       storageTarget: res.data.storageTarget,
       fallbackActive: res.data.fallbackActive,
       cloudFallbackReason: res.data.cloudFallbackReason,
-      label: res.data.label
+      label: res.data.label,
+      primaryDatabase: res.data.primaryDatabase,
+      cacheProvider: res.data.cacheProvider,
+      cacheActive: res.data.cacheActive,
+      redisKeys: res.data.redisKeys,
+      objectStorageBucket: res.data.objectStorageBucket,
+      objectStorageFolders: res.data.objectStorageFolders
     };
   }
 
@@ -690,6 +728,7 @@ class StorageService {
     ids?: string[];
     payload?: any;
     records?: any[];
+    expectedUpdatedAt?: string;
   }) {
     const tokenType: 'staff' | 'admin' = this.staffToken ? 'staff' : 'admin';
     return this.requestJson<{
@@ -704,6 +743,7 @@ class StorageService {
       savedRecords?: any[];
       deletedIds?: string[];
       replacedId?: string | null;
+      latestRecord?: any;
       databaseMetrics?: DatabaseMetricsSummary;
       lastUpdated?: string;
       message?: string;
@@ -903,6 +943,12 @@ class StorageService {
       fallbackActive?: boolean;
       cloudFallbackReason?: string;
       label?: string;
+      primaryDatabase?: string;
+      cacheProvider?: string;
+      cacheActive?: boolean;
+      redisKeys?: RedisKeyDescriptor[];
+      objectStorageBucket?: string;
+      objectStorageFolders?: string[];
     }>(
       '/api/admin/dashboard',
       { method: 'GET', tokenType: 'admin' }

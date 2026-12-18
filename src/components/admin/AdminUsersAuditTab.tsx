@@ -316,14 +316,14 @@ export const AdminUsersAuditTab: React.FC<AdminUsersAuditTabProps> = ({
             <div>
               <span className="font-bold">
                 {syncStatus === 'offline' || serverStorageMode === 'offline'
-                  ? 'Koneksi Server Terputus (Mode Offline)'
-                  : serverStorageMode === 'upstash'
-                  ? 'Satu Pintu Aktif · Upstash Redis Cloud (Permanen)'
+                  ? 'Koneksi Server Terputus (Mode Baca Offline)'
                   : serverStorageMode === 'supabase'
-                  ? 'Satu Pintu Aktif · Supabase Cloud (Permanen)'
+                  ? 'Satu Pintu Aktif · Supabase Primary (siops_kv) + Cache Redis'
+                  : serverStorageMode === 'upstash'
+                  ? 'Satu Pintu Aktif · Cloud Cache + DB (Permanen)'
                   : serverStorageMode === 'local-file'
                   ? 'Satu Pintu Aktif · Database Admin Server Lokal'
-                  : 'Vercel Mode Sementara · Belum Terhubung Cloud Database'}
+                  : 'Peringatan: Fallback /tmp (Sementara)'}
               </span>
               <p className="text-[11px] opacity-85 mt-0.5">
                 Semua link portal yang dibagikan ke petugas membaca & mendaftar satu pintu ke Database Admin terpusat ini.

@@ -2432,7 +2432,23 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     {/* Blok Tanda Tangan Kanan Bawah */}
                     <div className="flex justify-end text-[10.5pt] leading-[1.45] pt-2">
                       <div className="w-[46%]">
-                        <div className="mb-16">{pengantarKepsekHeading}</div>
+                        <div>{pengantarKepsekHeading}</div>
+                        <div className="relative h-16 flex items-center justify-start my-1">
+                          {effectiveSchoolConfig.stempelEnabled && effectiveSchoolConfig.customStempelUrl && (
+                            <img
+                              src={effectiveSchoolConfig.customStempelUrl}
+                              alt="Stempel Resmi"
+                              className="absolute -left-6 top-1/2 -translate-y-1/2 w-20 h-20 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+                            />
+                          )}
+                          {effectiveSchoolConfig.kepalaSekolah?.signatureImage && (
+                            <img
+                              src={effectiveSchoolConfig.kepalaSekolah.signatureImage}
+                              alt="TTD Kepala Sekolah"
+                              className="max-h-14 max-w-[165px] object-contain pointer-events-none select-none mix-blend-multiply"
+                            />
+                          )}
+                        </div>
                         <div>
                           {formState.namaKepalaSekolah || '........................................'}
                         </div>
@@ -2604,10 +2620,26 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                     {/* Tanda Tangan Kanan Bawah */}
                     <div className="flex justify-end text-[10.5pt] leading-[1.45]">
                       <div className="w-[34%]">
-                        <div className="mb-16">
+                        <div>
                           {formState.jabatanPenandaTangan ||
                             activeTemplate.jabatanPenandaTangan ||
                             'Kepala Sekolah'}
+                        </div>
+                        <div className="relative h-16 flex items-center justify-start my-1">
+                          {effectiveSchoolConfig.stempelEnabled && effectiveSchoolConfig.customStempelUrl && (
+                            <img
+                              src={effectiveSchoolConfig.customStempelUrl}
+                              alt="Stempel Resmi"
+                              className="absolute -left-6 top-1/2 -translate-y-1/2 w-20 h-20 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+                            />
+                          )}
+                          {effectiveSchoolConfig.kepalaSekolah?.signatureImage && (
+                            <img
+                              src={effectiveSchoolConfig.kepalaSekolah.signatureImage}
+                              alt="TTD Kepala Sekolah"
+                              className="max-h-14 max-w-[165px] object-contain pointer-events-none select-none mix-blend-multiply"
+                            />
+                          )}
                         </div>
                         <div>
                           {formState.namaKepalaSekolah || '........................................'}
@@ -2793,10 +2825,26 @@ export const SuratResmiManager: React.FC<SuratResmiManagerProps> = ({ role }) =>
                           </div>
                         </div>
 
-                        <div className="mt-5 mb-20">
+                        <div className="mt-5">
                           {formState.jabatanPenandaTangan ||
                             activeTemplate.jabatanPenandaTangan ||
                             'Kepala sekolah'}
+                        </div>
+                        <div className="relative h-20 flex items-center justify-start my-1">
+                          {effectiveSchoolConfig.stempelEnabled && effectiveSchoolConfig.customStempelUrl && (
+                            <img
+                              src={effectiveSchoolConfig.customStempelUrl}
+                              alt="Stempel Resmi"
+                              className="absolute -left-7 top-1/2 -translate-y-1/2 w-20 h-20 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+                            />
+                          )}
+                          {effectiveSchoolConfig.kepalaSekolah?.signatureImage && (
+                            <img
+                              src={effectiveSchoolConfig.kepalaSekolah.signatureImage}
+                              alt="TTD Kepala Sekolah"
+                              className="max-h-16 max-w-[165px] object-contain pointer-events-none select-none mix-blend-multiply"
+                            />
+                          )}
                         </div>
 
                         <div>{formState.namaKepalaSekolah || '........................................'}</div>

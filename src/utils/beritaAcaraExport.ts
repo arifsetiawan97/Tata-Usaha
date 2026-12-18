@@ -896,15 +896,20 @@ function renderHtmlInnerContent(
   schoolConfig: SchoolConfig,
   includeSignatureImages: boolean
 ): string {
-  const renderSignatoryBox = (sig: BeritaAcaraSignatory) => {
+  const renderSignatoryBox = (sig: BeritaAcaraSignatory, withStamp = false) => {
     const isPlaceholder = !sig.nama || sig.nama.includes('...');
+    const showStamp =
+      includeSignatureImages &&
+      withStamp &&
+      Boolean(schoolConfig.stempelEnabled && schoolConfig.customStempelUrl);
     return `
-      <div style="text-align:center;">
+      <div style="text-align:center; position:relative;">
         <div style="min-height:18px; font-size:11pt;">${sig.dateLine ? escapeHtml(sig.dateLine) : '&nbsp;'}</div>
         <div style="font-size:11.5pt;">${escapeHtml(sig.roleLabel)}</div>
         <div style="font-size:11.5pt; font-weight:bold; margin-bottom:4px;">${escapeHtml(sig.jabatan)}</div>
-        <div style="height:64px; display:flex; align-items:center; justify-content:center;">
-          ${includeSignatureImages && sig.signatureImage ? `<img src="${sig.signatureImage}" style="max-height:58px; object-fit:contain;" alt="TTD" />` : ''}
+        <div style="height:68px; position:relative; display:flex; align-items:center; justify-content:center;">
+          ${showStamp ? `<img src="${schoolConfig.customStempelUrl}" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); width:78px; height:78px; object-fit:contain; background:transparent; mix-blend-mode:multiply; opacity:0.9; pointer-events:none;" alt="Stempel" />` : ''}
+          ${includeSignatureImages && sig.signatureImage ? `<img src="${sig.signatureImage}" style="max-height:60px; max-width:165px; object-fit:contain; background:transparent; mix-blend-mode:multiply; pointer-events:none;" alt="TTD" />` : ''}
         </div>
         <div style="font-size:11.5pt; font-weight:bold; ${isPlaceholder ? '' : 'text-decoration:underline;'}">${escapeHtml(sig.nama)}</div>
         <div style="font-size:10.5pt; margin-top:2px;">${escapeHtml(sig.nip)}</div>
@@ -1039,7 +1044,7 @@ function renderHtmlInnerContent(
         return rows
           .map((rowItems, rIdx) => {
             if (rowItems.length === 1) {
-              return `<div style="margin-top:${rIdx === 0 ? '12px' : '16px'}; page-break-inside: avoid;">${renderSignatoryBox(rowItems[0])}</div>`;
+              return `<div style="margin-top:${rIdx === 0 ? '12px' : '16px'}; page-break-inside: avoid;">${renderSignatoryBox(rowItems[0], rIdx === 0)}</div>`;
             }
             const colWidthPct = rowItems.length === 3 ? '33.33%' : '50%';
             return `
@@ -1047,8 +1052,8 @@ function renderHtmlInnerContent(
                 <tr>
                   ${rowItems
                     .map(
-                      sig =>
-                        `<td style="width:${colWidthPct}; vertical-align:top; padding:0 8px;">${renderSignatoryBox(sig)}</td>`
+                      (sig, sIdx) =>
+                        `<td style="width:${colWidthPct}; vertical-align:top; padding:0 8px;">${renderSignatoryBox(sig, rIdx === 0 && sIdx === 0)}</td>`
                     )
                     .join('')}
                 </tr>
@@ -1067,13 +1072,13 @@ function renderHtmlInnerContent(
       return `
         <table style="width:100%; border-collapse:collapse; margin-top: 12px; page-break-inside: avoid;">
           <tr>
-            <td style="width:50%; vertical-align:top; padding:0 8px;">${renderSignatoryBox(leftSig)}</td>
-            <td style="width:50%; vertical-align:top; padding:0 8px;">${renderSignatoryBox(rightSig)}</td>
+            <td style="width:50%; vertical-align:top; padding:0 8px;">${renderSignatoryBox(leftSig, content.signatoryLayout !== 'two_col_plus_kepsek')}</td>
+            <td style="width:50%; vertical-align:top; padding:0 8px;">${renderSignatoryBox(rightSig, false)}</td>
           </tr>
         </table>
         ${
           content.signatoryLayout === 'two_col_plus_kepsek' && content.centerBottomSignatory
-            ? `<div style="margin-top: 16px; page-break-inside: avoid;">${renderSignatoryBox(content.centerBottomSignatory)}</div>`
+            ? `<div style="margin-top: 16px; page-break-inside: avoid;">${renderSignatoryBox(content.centerBottomSignatory, true)}</div>`
             : ''
         }
       `;

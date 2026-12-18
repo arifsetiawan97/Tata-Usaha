@@ -155,6 +155,9 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
     setRoleSubTab,
     inventories,
     syncStatus,
+    isOfflineCacheMode,
+    serverStorageMode,
+    storageBackendInfo,
     isAdminAuthenticated,
     setIsPrintSettingsOpen,
     printSettings
@@ -221,23 +224,25 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({ role, onOp
                   <RoleIcon className="w-3 h-3" />
                   <span>{roleMeta.title}</span>
                 </span>
-                {isAdminAuthenticated && (
+                {(isAdminAuthenticated || isOfflineCacheMode || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral') && (
                   <span
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
-                      syncStatus === 'saving'
+                      syncStatus === 'saving' || storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
                         ? 'bg-amber-50 border-amber-200 text-amber-800'
-                        : syncStatus === 'synced'
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                        : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                     }`}
                   >
                     <Database className="w-3 h-3" />
                     <span>
                       {syncStatus === 'saving'
                         ? 'Menyimpan...'
-                        : syncStatus === 'synced'
-                        ? 'Data Tersinkronisasi'
-                        : 'Koneksi Terputus'}
+                        : isOfflineCacheMode || syncStatus === 'offline' || serverStorageMode === 'offline'
+                        ? 'Mode Baca Offline (Cache)'
+                        : storageBackendInfo.fallbackActive || serverStorageMode === 'vercel-ephemeral'
+                        ? 'Sementara (/tmp)'
+                        : 'Data Tersinkronisasi'}
                     </span>
                   </span>
                 )}

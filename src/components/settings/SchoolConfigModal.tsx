@@ -99,6 +99,13 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     }
   );
 
+  const [stempelForm, setStempelForm] = useState({
+    stempelEnabled: Boolean(effectiveSchoolConfig.stempelEnabled),
+    customStempelUrl: effectiveSchoolConfig.customStempelUrl || '',
+    stempelTextLine1: effectiveSchoolConfig.stempelTextLine1 || '',
+    stempelTextLine2: effectiveSchoolConfig.stempelTextLine2 || ''
+  });
+
   const [logoAplikasiUrl, setLogoAplikasiUrl] = useState(
     effectiveSchoolConfig.logoAplikasiUrl || schoolConfig.logoAplikasiUrl || ''
   );
@@ -175,6 +182,12 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
         signatureType: 'script',
         signatureData: ''
       })
+    });
+    setStempelForm({
+      stempelEnabled: Boolean(effectiveSchoolConfig.stempelEnabled),
+      customStempelUrl: effectiveSchoolConfig.customStempelUrl || '',
+      stempelTextLine1: effectiveSchoolConfig.stempelTextLine1 || '',
+      stempelTextLine2: effectiveSchoolConfig.stempelTextLine2 || ''
     });
     setLogoAplikasiUrl(effectiveSchoolConfig.logoAplikasiUrl || schoolConfig.logoAplikasiUrl || '');
     setSaveFeedback(null);
@@ -257,12 +270,27 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     saveUserSignature({
       kepalaSekolah: kepsekForm,
       wakilKepalaSekolah: wakasekForm,
-      operatorProfile: operatorForm
+      operatorProfile: operatorForm,
+      stempelEnabled: stempelForm.stempelEnabled,
+      customStempelUrl: stempelForm.customStempelUrl,
+      stempelTextLine1: stempelForm.stempelTextLine1,
+      stempelTextLine2: stempelForm.stempelTextLine2
     });
+    cleanupTempLogoUrls([
+      kopForm.logoKabupatenUrl,
+      kopForm.logoSekolahUrl,
+      kopForm.logoKopKiri,
+      kopForm.logoKopKanan,
+      logoAplikasiUrl,
+      kepsekForm.signatureImage || '',
+      wakasekForm.signatureImage || '',
+      operatorForm.signatureImage || '',
+      stempelForm.customStempelUrl || ''
+    ]);
     showTempFeedback(
       currentUser
-        ? `Lembar pengesahan tanda tangan akun @${currentUser.username} tersimpan permanen secara terisolasi.`
-        : 'Lembar pengesahan tanda tangan tersimpan permanen.'
+        ? `Lembar pengesahan, tanda tangan, & stempel transparan akun @${currentUser.username} tersimpan permanen.`
+        : 'Lembar pengesahan, tanda tangan, & stempel transparan tersimpan permanen.'
     );
   };
 
@@ -287,6 +315,12 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
         signatureData: ''
       })
     });
+    setStempelForm({
+      stempelEnabled: Boolean(schoolConfig.stempelEnabled),
+      customStempelUrl: schoolConfig.customStempelUrl || '',
+      stempelTextLine1: schoolConfig.stempelTextLine1 || '',
+      stempelTextLine2: schoolConfig.stempelTextLine2 || ''
+    });
     showTempFeedback('Lembar pengesahan akun Anda dikembalikan permanen ke Template Bawaan Sistem.');
   };
 
@@ -297,7 +331,11 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
       kopForm.logoSekolahUrl,
       kopForm.logoKopKiri,
       kopForm.logoKopKanan,
-      logoAplikasiUrl
+      logoAplikasiUrl,
+      kepsekForm.signatureImage || '',
+      wakasekForm.signatureImage || '',
+      operatorForm.signatureImage || '',
+      stempelForm.customStempelUrl || ''
     ]);
     showTempFeedback(
       currentUser
@@ -315,7 +353,11 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
       saveUserSignature({
         kepalaSekolah: kepsekForm,
         wakilKepalaSekolah: wakasekForm,
-        operatorProfile: operatorForm
+        operatorProfile: operatorForm,
+        stempelEnabled: stempelForm.stempelEnabled,
+        customStempelUrl: stempelForm.customStempelUrl,
+        stempelTextLine1: stempelForm.stempelTextLine1,
+        stempelTextLine2: stempelForm.stempelTextLine2
       });
     } else if (activeTab === 'aplikasi') {
       updateSchoolConfig({ logoAplikasiUrl });
@@ -325,7 +367,11 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
       kopForm.logoSekolahUrl,
       kopForm.logoKopKiri,
       kopForm.logoKopKanan,
-      logoAplikasiUrl
+      logoAplikasiUrl,
+      kepsekForm.signatureImage || '',
+      wakasekForm.signatureImage || '',
+      operatorForm.signatureImage || '',
+      stempelForm.customStempelUrl || ''
     ]);
     onClose();
   };
@@ -434,6 +480,106 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
     } catch (err: any) {
       showTempFeedback(
         err?.message || 'Gagal mengunggah logo aplikasi ke Supabase Storage. Pengaturan lain tetap aman.',
+        false
+      );
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
+
+  const handleUploadOfficerSignature = async (
+    target: 'kepsek' | 'wakasek' | 'operator',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingLogo(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        transparentInkMode: 'signature',
+        forcePng: true,
+        preserveTransparency: true,
+        maxWidth: 800,
+        maxHeight: 340
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showTempFeedback(
+          uploaded.error || 'Gagal memproses & mengunggah tanda tangan transparan ke Supabase Storage.',
+          false
+        );
+        return;
+      }
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      const prevUrl =
+        target === 'kepsek'
+          ? kepsekForm.signatureImage
+          : target === 'wakasek'
+            ? wakasekForm.signatureImage
+            : operatorForm.signatureImage;
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      if (target === 'kepsek') {
+        setKepsekForm((prev) => ({ ...prev, signatureImage: uploadedUrl }));
+      } else if (target === 'wakasek') {
+        setWakasekForm((prev) => ({ ...prev, signatureImage: uploadedUrl }));
+      } else {
+        setOperatorForm((prev) => ({ ...prev, signatureImage: uploadedUrl }));
+      }
+      showTempFeedback(
+        'Latar putih/abu-abu pada tanda tangan dihapus otomatis & kontras tinta dipertajam (PNG Transparan). Klik Simpan untuk menerapkan.'
+      );
+    } catch (err: any) {
+      showTempFeedback(
+        err?.message || 'Gagal memproses tanda tangan transparan. Data formulir Anda tetap aman.',
+        false
+      );
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  };
+
+  const handleUploadStempel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingLogo(true);
+    try {
+      const uploaded = await uploadFileToSupabase(file, 'profil-sekolah', {
+        transparentInkMode: 'stamp',
+        forcePng: true,
+        preserveTransparency: true,
+        maxWidth: 520,
+        maxHeight: 520
+      });
+      if (!uploaded.ok || !uploaded.url) {
+        showTempFeedback(
+          uploaded.error || 'Gagal memproses & mengunggah stempel transparan ke Supabase Storage.',
+          false
+        );
+        return;
+      }
+      const uploadedUrl = uploaded.url;
+      tempUploadedUrlsRef.current.add(uploadedUrl);
+      const prevUrl = stempelForm.customStempelUrl;
+      if (prevUrl && prevUrl !== uploadedUrl && tempUploadedUrlsRef.current.has(prevUrl)) {
+        tempUploadedUrlsRef.current.delete(prevUrl);
+        void deleteSupabaseFiles([prevUrl]);
+      }
+      setStempelForm((prev) => ({
+        ...prev,
+        customStempelUrl: uploadedUrl,
+        stempelEnabled: true
+      }));
+      showTempFeedback(
+        'Latar stempel otomatis dijadikan transparan & warna tinta dipertajam (PNG Transparan). Klik Simpan untuk menerapkan.'
+      );
+    } catch (err: any) {
+      showTempFeedback(
+        err?.message || 'Gagal memproses stempel transparan. Data formulir Anda tetap aman.',
         false
       );
     } finally {
@@ -988,6 +1134,36 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
                     />
                   </div>
+                  <div className="pt-1 border-t border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-700">TTD Kepala Sekolah (Auto PNG Transparan)</span>
+                      {kepsekForm.signatureImage && (
+                        <button
+                          type="button"
+                          onClick={() => setKepsekForm((prev) => ({ ...prev, signatureImage: '' }))}
+                          className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Hapus TTD
+                        </button>
+                      )}
+                    </div>
+                    <div className="h-16 flex items-center justify-center rounded border border-dashed border-slate-300 bg-[conic-gradient(#f1f5f9_90deg,#ffffff_90deg_180deg,#f1f5f9_180deg_270deg,#ffffff_270deg)] bg-[length:12px_12px] p-1">
+                      {kepsekForm.signatureImage ? (
+                        <img
+                          src={kepsekForm.signatureImage}
+                          alt="TTD Kepala Sekolah"
+                          className="max-h-14 max-w-full object-contain pointer-events-none"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-400">Belum ada TTD digital (opsional)</span>
+                      )}
+                    </div>
+                    <label className={`cursor-pointer flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{isUploadingLogo ? 'Memproses PNG...' : 'Unggah TTD (Hapus Latar Otomatis)'}</span>
+                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={(e) => handleUploadOfficerSignature('kepsek', e)} className="hidden" />
+                    </label>
+                  </div>
                 </div>
 
                 {/* Peringkat 2 (Tengah / Kanan): Wakil Kepala Sekolah (Opsional) */}
@@ -1022,6 +1198,36 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                       placeholder="Nomor NIP / NIPPK"
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
                     />
+                  </div>
+                  <div className="pt-1 border-t border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-700">TTD Wakil Kepsek (Auto PNG Transparan)</span>
+                      {wakasekForm.signatureImage && (
+                        <button
+                          type="button"
+                          onClick={() => setWakasekForm((prev) => ({ ...prev, signatureImage: '' }))}
+                          className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Hapus TTD
+                        </button>
+                      )}
+                    </div>
+                    <div className="h-16 flex items-center justify-center rounded border border-dashed border-slate-300 bg-[conic-gradient(#f1f5f9_90deg,#ffffff_90deg_180deg,#f1f5f9_180deg_270deg,#ffffff_270deg)] bg-[length:12px_12px] p-1">
+                      {wakasekForm.signatureImage ? (
+                        <img
+                          src={wakasekForm.signatureImage}
+                          alt="TTD Wakil Kepala Sekolah"
+                          className="max-h-14 max-w-full object-contain pointer-events-none"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-400">Belum ada TTD digital (opsional)</span>
+                      )}
+                    </div>
+                    <label className={`cursor-pointer flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{isUploadingLogo ? 'Memproses PNG...' : 'Unggah TTD (Hapus Latar Otomatis)'}</span>
+                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={(e) => handleUploadOfficerSignature('wakasek', e)} className="hidden" />
+                    </label>
                   </div>
                 </div>
 
@@ -1062,6 +1268,86 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
                     />
                   </div>
+                  <div className="pt-1 border-t border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-700">TTD Petugas (Auto PNG Transparan)</span>
+                      {operatorForm.signatureImage && (
+                        <button
+                          type="button"
+                          onClick={() => setOperatorForm((prev) => ({ ...prev, signatureImage: '' }))}
+                          className="text-[10px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        >
+                          Hapus TTD
+                        </button>
+                      )}
+                    </div>
+                    <div className="h-16 flex items-center justify-center rounded border border-dashed border-slate-300 bg-[conic-gradient(#f1f5f9_90deg,#ffffff_90deg_180deg,#f1f5f9_180deg_270deg,#ffffff_270deg)] bg-[length:12px_12px] p-1">
+                      {operatorForm.signatureImage ? (
+                        <img
+                          src={operatorForm.signatureImage}
+                          alt="TTD Petugas"
+                          className="max-h-14 max-w-full object-contain pointer-events-none"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-400">Belum ada TTD digital (opsional)</span>
+                      )}
+                    </div>
+                    <label className={`cursor-pointer flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                      {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                      <span>{isUploadingLogo ? 'Memproses PNG...' : 'Unggah TTD (Hapus Latar Otomatis)'}</span>
+                      <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={(e) => handleUploadOfficerSignature('operator', e)} className="hidden" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {/* STEMPEL RESMI SEKOLAH (PNG TRANSPARAN OTOMATIS) */}
+              <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-20 h-20 shrink-0 flex items-center justify-center rounded-lg border border-dashed border-slate-300 bg-[conic-gradient(#f1f5f9_90deg,#ffffff_90deg_180deg,#f1f5f9_180deg_270deg,#ffffff_270deg)] bg-[length:12px_12px] p-1">
+                    {stempelForm.customStempelUrl ? (
+                      <img
+                        src={stempelForm.customStempelUrl}
+                        alt="Stempel Transparan"
+                        className="max-h-18 max-w-18 object-contain pointer-events-none"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-slate-400 text-center leading-tight">Belum ada stempel</span>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="font-bold text-slate-900">Stempel Resmi Satuan Pendidikan (PNG Transparan)</h4>
+                    <p className="text-[11px] text-slate-600 leading-snug max-w-xl">
+                      Foto/scan stempel berlatar putih atau abu-abu terang akan otomatis dibersihkan menjadi PNG transparan dan dipertajam kontras tintanya agar tidak menutupi teks dokumen PDF atau cetak langsung.
+                    </p>
+                    <label className="inline-flex items-center gap-2 pt-1 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={stempelForm.stempelEnabled}
+                        onChange={(e) => setStempelForm((prev) => ({ ...prev, stempelEnabled: e.target.checked }))}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-[11px] font-semibold text-slate-800">
+                        Tampilkan overlay stempel di bagian pengesahan cetak &amp; PDF
+                      </span>
+                    </label>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-blue-50 border border-slate-300 text-slate-700 rounded-lg text-[11px] font-semibold ${isUploadingLogo ? 'opacity-60 cursor-wait' : ''}`}>
+                    {isUploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" /> : <Upload className="w-3.5 h-3.5 text-blue-600" />}
+                    <span>{isUploadingLogo ? 'Memproses PNG...' : 'Unggah Stempel'}</span>
+                    <input type="file" accept="image/jpeg,image/png,image/jpg,image/webp" disabled={isUploadingLogo} onChange={handleUploadStempel} className="hidden" />
+                  </label>
+                  {stempelForm.customStempelUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setStempelForm((prev) => ({ ...prev, customStempelUrl: '', stempelEnabled: false }))}
+                      className="px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg text-[11px] font-semibold border border-rose-200 cursor-pointer"
+                    >
+                      Hapus Stempel
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1084,12 +1370,27 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
 
                 <div className="p-5 bg-white border border-slate-300 rounded-lg font-serif text-slate-900">
                   <div className={`grid ${wakasekForm.nama.trim() ? 'grid-cols-3' : 'grid-cols-2'} gap-5 text-center text-xs`}>
-                    <div className="flex flex-col items-center">
+                    <div className="flex flex-col items-center relative">
                       <div className="text-slate-600">Mengetahui / Mengesahkan,</div>
                       <div className="font-semibold text-slate-900 mt-0.5">
                         {kepsekForm.jabatan || 'Kepala Sekolah'}
                       </div>
-                      <div className="h-14" />
+                      <div className="relative w-full h-16 flex items-center justify-center my-1">
+                        {stempelForm.stempelEnabled && stempelForm.customStempelUrl && (
+                          <img
+                            src={stempelForm.customStempelUrl}
+                            alt="Stempel Sekolah"
+                            className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 w-20 h-20 object-contain pointer-events-none select-none mix-blend-multiply opacity-90 z-10"
+                          />
+                        )}
+                        {kepsekForm.signatureImage && (
+                          <img
+                            src={kepsekForm.signatureImage}
+                            alt="TTD Kepala Sekolah"
+                            className="max-h-14 max-w-[160px] object-contain pointer-events-none select-none mix-blend-multiply"
+                          />
+                        )}
+                      </div>
                       <div className="font-bold underline">
                         {kepsekForm.nama.trim()
                           ? formatOfficialNameWithDegree(kepsekForm.nama)
@@ -1108,7 +1409,15 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                         <div className="font-semibold text-slate-900 mt-0.5">
                           {wakasekForm.jabatan || 'Wakil Kepala Sekolah'}
                         </div>
-                        <div className="h-14" />
+                        <div className="relative w-full h-16 flex items-center justify-center my-1">
+                          {wakasekForm.signatureImage && (
+                            <img
+                              src={wakasekForm.signatureImage}
+                              alt="TTD Wakil Kepala Sekolah"
+                              className="max-h-14 max-w-[160px] object-contain pointer-events-none select-none mix-blend-multiply"
+                            />
+                          )}
+                        </div>
                         <div className="font-bold underline">
                           {formatOfficialNameWithDegree(wakasekForm.nama)}
                         </div>
@@ -1125,7 +1434,15 @@ export const SchoolConfigModal: React.FC<SchoolConfigModalProps> = ({ isOpen, on
                       <div className="font-semibold text-slate-900 mt-0.5">
                         {operatorForm.jabatan || roleLabel}
                       </div>
-                      <div className="h-14" />
+                      <div className="relative w-full h-16 flex items-center justify-center my-1">
+                        {operatorForm.signatureImage && (
+                          <img
+                            src={operatorForm.signatureImage}
+                            alt="TTD Petugas"
+                            className="max-h-14 max-w-[160px] object-contain pointer-events-none select-none mix-blend-multiply"
+                          />
+                        )}
+                      </div>
                       <div className="font-bold underline">
                         {operatorForm.nama.trim()
                           ? formatOfficialNameWithDegree(operatorForm.nama)

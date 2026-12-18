@@ -167,10 +167,12 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
   if (!safeCheck.valid) {
     return { valid: false, error: safeCheck.error };
   }
-  const record = safeCheck.value;
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+  const rawObj = safeCheck.value;
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
     return { valid: false, error: 'Data record wajib berupa objek JSON yang valid.' };
   }
+  const { expectedUpdatedAt: _ignoredExpectedUpdatedAt, ...record } = rawObj;
+  const nowIso = new Date().toISOString();
 
   // Validate custom database record based on Admin-defined fields
   if (customDbDef) {
@@ -204,7 +206,8 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
     if (!cleanCustom.id || !isValidIdentifier(String(cleanCustom.id))) {
       cleanCustom.id = `${customDbDef.code.slice(0, 6)}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     }
-    cleanCustom.updatedAt = new Date().toISOString();
+    cleanCustom.createdAt = asTrimmedString(cleanCustom.createdAt, 40) || nowIso;
+    cleanCustom.updatedAt = nowIso;
     return { valid: true, record: cleanCustom };
   }
 
@@ -249,7 +252,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           jenisSurat: jenisSuratVal,
           nomorSurat: asTrimmedString(record.nomorSurat, 160),
           tanggalSurat: asTrimmedString(record.tanggalSurat, 30),
-          penerimaSurat: asTrimmedString(record.penerimaSurat, 200)
+          penerimaSurat: asTrimmedString(record.penerimaSurat, 200),
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -301,7 +306,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           ...(typeof record.photoUrl === 'string' && record.photoUrl.trim()
             ? { photoUrl: asTrimmedString(record.photoUrl, 1_900_000) }
             : { photoUrl: '' }),
-          keterangan: asTrimmedString(record.keterangan, 1000)
+          keterangan: asTrimmedString(record.keterangan, 1000),
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -332,7 +339,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           bulanPengadaan: record.bulanPengadaan ?? new Date().getMonth() + 1,
           jumlah: Math.round(jumlah),
           kondisi: asTrimmedString(record.kondisi, 40) || 'Baik',
-          lokasiRak: asTrimmedString(record.lokasiRak, 100) || 'Rak Umum'
+          lokasiRak: asTrimmedString(record.lokasiRak, 100) || 'Rak Umum',
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -353,7 +362,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           tipeAnggota: asTrimmedString(record.tipeAnggota, 30) || 'siswa',
           kelasAtauJabatan: asTrimmedString(record.kelasAtauJabatan, 120) || '-',
           jenisKelamin,
-          status: asTrimmedString(record.status, 30) || 'aktif'
+          status: asTrimmedString(record.status, 30) || 'aktif',
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -390,7 +401,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
                 lampiranName: asTrimmedString(record.lampiranName, 240),
                 lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
               }
-            : {})
+            : {}),
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -423,7 +436,9 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
                 lampiranName: asTrimmedString(record.lampiranName, 240),
                 lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
               }
-            : {})
+            : {}),
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -442,14 +457,16 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
           title,
           regNumber: asTrimmedString(record.regNumber, 120) || `ARS/${new Date().getFullYear()}`,
           nomorSurat: asTrimmedString(record.nomorSurat, 120) || '-',
-          dateArchived: asTrimmedString(record.dateArchived, 40) || new Date().toISOString(),
+          dateArchived: asTrimmedString(record.dateArchived, 40) || nowIso,
           ...(typeof record.lampiranUrl === 'string' && record.lampiranUrl.trim()
             ? {
                 lampiranUrl: asTrimmedString(record.lampiranUrl, 1_900_000),
                 lampiranName: asTrimmedString(record.lampiranName, 240),
                 lampiranMimeType: asTrimmedString(record.lampiranMimeType, 120)
               }
-            : {})
+            : {}),
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso,
+          updatedAt: nowIso
         }
       };
     }
@@ -493,7 +510,8 @@ export function validateRecordForCollection(collection, rawRecord, customDbDef =
             asTrimmedString(record.slug, 100) ||
             name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''),
           classification: record.classification === 'tambahan' ? 'tambahan' : 'pokok',
-          createdAt: asTrimmedString(record.createdAt, 30) || new Date().toISOString().slice(0, 10)
+          createdAt: asTrimmedString(record.createdAt, 40) || nowIso.slice(0, 10),
+          updatedAt: nowIso
         }
       };
     }
