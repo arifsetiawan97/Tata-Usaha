@@ -269,6 +269,11 @@ interface AppContextType {
   connectionError: string | null;
   retryConnection: () => Promise<void>;
   clearDeletedTombstones: (collection?: string, ids?: string[]) => void;
+  adminDeleteRecordManaged: (
+    collection: string,
+    id: string,
+    label?: string
+  ) => Promise<{ ok: boolean; error?: string; message?: string }>;
   siteSettings: SiteSettings;
   databaseCapacitySummary: DatabaseCapacityQuickSummary | null;
   customDatabases: DatabaseModuleMetrics[];
@@ -289,7 +294,7 @@ interface AppContextType {
     newPassword: string;
   }) => Promise<AuthActionResult>;
   logoutAdminSession: () => void;
-  refreshAdminDashboard: () => Promise<boolean>;
+  refreshAdminDashboard: (force?: boolean) => Promise<boolean>;
   actionFeedback: { ok: boolean; text: string } | null;
   clearActionFeedback: () => void;
   sessionExpiredNotice: string | null;
@@ -677,15 +682,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   customCategoriesRef.current = customCategories;
   const accessUsersRef = useRef<RegisteredAccessUser[]>(accessUsers);
   accessUsersRef.current = accessUsers;
+  const siteSettingsRef = useRef<SiteSettings>(siteSettings);
+  siteSettingsRef.current = siteSettings;
+  const accessRulesRef = useRef<AccessSecurityRules>(accessRules);
+  accessRulesRef.current = accessRules;
+  const approvedRoleCountsRef = useRef<Record<RoleType, number>>(approvedRoleCounts);
+  approvedRoleCountsRef.current = approvedRoleCounts;
+  const databaseCapacitySummaryRef = useRef<DatabaseCapacityQuickSummary | null>(databaseCapacitySummary);
+  databaseCapacitySummaryRef.current = databaseCapacitySummary;
+  const tupoksiDefinitionsRef = useRef<TupoksiDefinitionsMap>(tupoksiDefinitions);
+  tupoksiDefinitionsRef.current = tupoksiDefinitions;
+  const userServiceBackgroundsRef = useRef<Record<string, BackgroundConfig>>(userServiceBackgrounds);
+  userServiceBackgroundsRef.current = userServiceBackgrounds;
+  const customDatabasesRef = useRef<DatabaseModuleMetrics[]>(customDatabases);
+  customDatabasesRef.current = customDatabases;
+  const customDatabaseRecordsRef = useRef<Record<string, any[]>>(customDatabaseRecords);
+  customDatabaseRecordsRef.current = customDatabaseRecords;
   const adminAuthStatusRef = useRef<AdminAuthStatusState>(adminAuthStatus);
   adminAuthStatusRef.current = adminAuthStatus;
   const hasBootstrappedRef = useRef(false);
   const hasHydratedFromServerRef = useRef(false);
   const isFetchingRef = useRef(false);
   const fetchSeqRef = useRef(0);
+  const adminFetchSeqRef = useRef(0);
   const activeMutationCountRef = useRef(0);
   const writeQueueRef = useRef<Promise<any>>(Promise.resolve());
-  const recentlyDeletedIdsRef = useRef<Record<string, Map<string, number>>>({});
+  const cacheSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const TOMBSTONE_STORAGE_KEY = 'siops_deleted_tombstones_v1';
+  const TOMBSTONE_TTL_MS = 15 * 60 * 1000;
+
+  const loadPersistedTombstones = (): Record<string, Map<string, number>> => {
+    const result: Record<string, Map<string, number>> = {};
+    if (typeof window === 'undefined') return result;
+    try {
+      const raw = localStorage.getItem(TOMBSTONE_STORAGE_KEY);
+      if (!raw) return result;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return result;
+      const now = Date.now();
+      for (const [col, entries] of Object.entries(parsed)) {
+        if (!entries || typeof entries !== 'object') continue;
+        const map = new Map<string, number>();
+        for (const [id, exp] of Object.entries(entries as Record<string, unknown>)) {
+          const cleanId = String(id || '').trim();
+          const expNum = Number(exp);
+          if (cleanId && Number.isFinite(expNum) && expNum > now) {
+            map.set(cleanId, expNum);
+          }
+        }
+        if (map.size > 0) result[col] = map;
+      }
+    } catch {
+      // Ignore corrupt tombstone storage
+    }
+    return result;
+  };
+
+  const savePersistedTombstones = (store: Record<string, Map<string, number>>) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const now = Date.now();
+      const serializable: Record<string, Record<string, number>> = {};
+      for (const [col, map] of Object.entries(store || {})) {
+        if (!map || map.size === 0) continue;
+        const colObj: Record<string, number> = {};
+        for (const [id, exp] of map.entries()) {
+          if (exp > now) {
+            colObj[id] = exp;
+          } else {
+            map.delete(id);
+          }
+        }
+        if (Object.keys(colObj).length > 0) {
+          serializable[col] = colObj;
+        }
+      }
+      if (Object.keys(serializable).length === 0) {
+        localStorage.removeItem(TOMBSTONE_STORAGE_KEY);
+      } else {
+        localStorage.setItem(TOMBSTONE_STORAGE_KEY, JSON.stringify(serializable));
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
+  const recentlyDeletedIdsRef = useRef<Record<string, Map<string, number>>>(loadPersistedTombstones());
 
   const enqueueWrite = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
     activeMutationCountRef.current += 1;
@@ -707,30 +789,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!recentlyDeletedIdsRef.current[collection]) {
       recentlyDeletedIdsRef.current[collection] = new Map<string, number>();
     }
-    const expiresAt = Date.now() + 60000;
+    const expiresAt = Date.now() + TOMBSTONE_TTL_MS;
     clean.forEach(id => {
       recentlyDeletedIdsRef.current[collection].set(id, expiresAt);
     });
+    savePersistedTombstones(recentlyDeletedIdsRef.current);
   }, []);
 
   const unmarkRecentlyDeleted = useCallback((collection: string, ids: string[]) => {
     const map = recentlyDeletedIdsRef.current[collection];
     if (!map) return;
     (ids || []).forEach(id => map.delete(String(id || '').trim()));
+    savePersistedTombstones(recentlyDeletedIdsRef.current);
   }, []);
 
   const clearDeletedTombstones = useCallback((collection?: string, ids?: string[]) => {
     if (!collection) {
       recentlyDeletedIdsRef.current = {};
+      savePersistedTombstones(recentlyDeletedIdsRef.current);
       return;
     }
     const map = recentlyDeletedIdsRef.current[collection];
     if (!map) return;
     if (!ids || ids.length === 0) {
       map.clear();
+      savePersistedTombstones(recentlyDeletedIdsRef.current);
       return;
     }
     ids.forEach(id => map.delete(String(id || '').trim()));
+    savePersistedTombstones(recentlyDeletedIdsRef.current);
   }, []);
 
   const isRecentlyDeleted = useCallback((collection: string, id?: string | null): boolean => {
@@ -742,6 +829,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (exp === undefined) return false;
     if (exp <= Date.now()) {
       map.delete(cleanId);
+      savePersistedTombstones(recentlyDeletedIdsRef.current);
       return false;
     }
     return true;
@@ -751,14 +839,126 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const map = recentlyDeletedIdsRef.current[collection];
     if (!map || map.size === 0) return items;
     const now = Date.now();
+    let pruned = false;
     for (const [id, exp] of map.entries()) {
       if (exp <= now) {
         map.delete(id);
+        pruned = true;
       }
     }
+    if (pruned) savePersistedTombstones(recentlyDeletedIdsRef.current);
     if (map.size === 0) return items;
     return items.filter(item => !(item && typeof item.id === 'string' && map.has(item.id)));
   }, []);
+
+  const sanitizeServerDataForClientCache = useCallback(
+    (rawData: AppStateData): AppStateData => {
+      if (!rawData || typeof rawData !== 'object') return rawData;
+      const sanitizedCustomDbRecords: Record<string, any[]> | undefined =
+        rawData.customDatabaseRecords && typeof rawData.customDatabaseRecords === 'object'
+          ? Object.fromEntries(
+              Object.entries(rawData.customDatabaseRecords).map(([k, list]) => [
+                k,
+                Array.isArray(list) ? filterRecentlyDeleted(k, list) : list
+              ])
+            )
+          : rawData.customDatabaseRecords;
+
+      return {
+        ...rawData,
+        ...(Array.isArray(rawData.accessUsers)
+          ? { accessUsers: filterRecentlyDeleted('accessUsers', rawData.accessUsers) }
+          : {}),
+        ...(Array.isArray(rawData.tasks) ? { tasks: filterRecentlyDeleted('tasks', rawData.tasks) } : {}),
+        ...(Array.isArray(rawData.inventories)
+          ? { inventories: filterRecentlyDeleted('inventories', rawData.inventories) }
+          : {}),
+        ...(Array.isArray(rawData.monthlyReports)
+          ? { monthlyReports: filterRecentlyDeleted('monthlyReports', rawData.monthlyReports) }
+          : {}),
+        ...(Array.isArray(rawData.annualReports)
+          ? { annualReports: filterRecentlyDeleted('annualReports', rawData.annualReports) }
+          : {}),
+        ...(Array.isArray(rawData.archives)
+          ? { archives: filterRecentlyDeleted('archives', rawData.archives) }
+          : {}),
+        ...(Array.isArray(rawData.beritaAcaraHistory)
+          ? { beritaAcaraHistory: filterRecentlyDeleted('beritaAcaraHistory', rawData.beritaAcaraHistory) }
+          : {}),
+        ...(Array.isArray(rawData.tuAdminRecords)
+          ? { tuAdminRecords: filterRecentlyDeleted('tuAdminRecords', rawData.tuAdminRecords) }
+          : {}),
+        ...(Array.isArray(rawData.customCategories)
+          ? { customCategories: filterRecentlyDeleted('customCategories', rawData.customCategories) }
+          : {}),
+        ...(Array.isArray(rawData.libraryBooks)
+          ? { libraryBooks: filterRecentlyDeleted('libraryBooks', rawData.libraryBooks) }
+          : {}),
+        ...(Array.isArray(rawData.libraryMembers)
+          ? { libraryMembers: filterRecentlyDeleted('libraryMembers', rawData.libraryMembers) }
+          : {}),
+        ...(sanitizedCustomDbRecords ? { customDatabaseRecords: sanitizedCustomDbRecords } : {})
+      };
+    },
+    [filterRecentlyDeleted]
+  );
+
+  const buildAndSaveClientL1Cache = useCallback(() => {
+    const preferStaff = Boolean(currentUserRef.current && storageService.getStaffToken());
+    const isAdminSession = Boolean(storageService.getAdminToken() && !preferStaff);
+    const scopeKey = resolveCacheScopeKey(currentUserRef.current?.id, isAdminSession);
+    const snapshot = sanitizeServerDataForClientCache({
+      siteSettings: siteSettingsRef.current,
+      accessRules: accessRulesRef.current,
+      approvedRoleCounts: approvedRoleCountsRef.current,
+      databaseCapacitySummary: databaseCapacitySummaryRef.current || undefined,
+      schoolConfig: schoolConfigRef.current,
+      tasks: tasksRef.current,
+      inventories: inventoriesRef.current,
+      monthlyReports: monthlyReportsRef.current,
+      annualReports: annualReportsRef.current,
+      archives: archivesRef.current,
+      beritaAcaraHistory: beritaAcaraHistoryRef.current,
+      tuAdminRecords: tuAdminRecordsRef.current,
+      tupoksiDefinitions: tupoksiDefinitionsRef.current,
+      customCategories: customCategoriesRef.current,
+      libraryBooks: libraryBooksRef.current,
+      libraryMembers: libraryMembersRef.current,
+      libraryMemberStats: libraryMemberStatsRef.current,
+      userServiceBackgrounds: userServiceBackgroundsRef.current,
+      customDatabases: customDatabasesRef.current,
+      customDatabaseRecords: customDatabaseRecordsRef.current,
+      publicOnly: !currentUserRef.current && !storageService.getAdminToken(),
+      isAdminView: Boolean(storageService.getAdminToken()),
+      lastUpdated: new Date().toISOString()
+    });
+    void saveModularClientCache(scopeKey, snapshot).then(() => {
+      setClientCacheMeta({
+        engine: typeof indexedDB !== 'undefined' ? 'IndexedDB' : 'localStorage',
+        cachedAt: new Date().toISOString(),
+        moduleCount: 22,
+        approxBytes: JSON.stringify(snapshot || {}).length
+      });
+    });
+  }, [sanitizeServerDataForClientCache]);
+
+  const flushClientL1CacheNow = useCallback(() => {
+    if (cacheSyncTimerRef.current) {
+      clearTimeout(cacheSyncTimerRef.current);
+      cacheSyncTimerRef.current = null;
+    }
+    buildAndSaveClientL1Cache();
+  }, [buildAndSaveClientL1Cache]);
+
+  const scheduleSyncClientL1Cache = useCallback(() => {
+    if (cacheSyncTimerRef.current) {
+      clearTimeout(cacheSyncTimerRef.current);
+    }
+    cacheSyncTimerRef.current = setTimeout(() => {
+      cacheSyncTimerRef.current = null;
+      buildAndSaveClientL1Cache();
+    }, 80);
+  }, [buildAndSaveClientL1Cache]);
 
   const effectiveSchoolConfig = useMemo<SchoolConfig>(
     () => getEffectiveSchoolConfigForUser(schoolConfig, currentUser, currentRole),
@@ -862,16 +1062,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCustomDatabases(serverData.customDatabases);
     }
     if (serverData.customDatabaseRecords && typeof serverData.customDatabaseRecords === 'object') {
-      setCustomDatabaseRecords(serverData.customDatabaseRecords);
+      const filteredCustomRecords = Object.fromEntries(
+        Object.entries(serverData.customDatabaseRecords).map(([colKey, list]) => [
+          colKey,
+          Array.isArray(list) ? filterRecentlyDeleted(colKey, list) : list
+        ])
+      );
+      setCustomDatabaseRecords(filteredCustomRecords);
     }
     if (Array.isArray(serverData.staffSubmissions)) {
       setStaffSubmissions(serverData.staffSubmissions);
     }
     if (Array.isArray(serverData.accessUsers)) {
-      const merged = mergeRegisteredUsers(
-        serverData.accessUsers,
-        [],
-        Array.isArray(serverData.deletedAccessUserIds) ? serverData.deletedAccessUserIds : []
+      const merged = filterRecentlyDeleted(
+        'accessUsers',
+        mergeRegisteredUsers(
+          serverData.accessUsers,
+          [],
+          Array.isArray(serverData.deletedAccessUserIds) ? serverData.deletedAccessUserIds : []
+        )
       );
       setAccessUsers(merged);
 
@@ -939,12 +1148,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return adminAuthStatusRef.current;
   }, []);
 
-  const refreshAdminDashboard = useCallback(async (): Promise<boolean> => {
+  const refreshAdminDashboard = useCallback(async (force: boolean = false): Promise<boolean> => {
     if (!storageService.getAdminToken()) {
       setIsAdminAuthenticated(false);
       return false;
     }
+    if (!force && activeMutationCountRef.current > 0) {
+      return false;
+    }
+    const seq = ++adminFetchSeqRef.current;
     const res = await storageService.adminGetDashboard();
+    if (seq < adminFetchSeqRef.current || (!force && activeMutationCountRef.current > 0)) {
+      return false;
+    }
     if (!res.ok || !res.data?.data) {
       if (res.status === 401 || res.status === 403) {
         storageService.setAdminToken(null);
@@ -974,18 +1190,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
     }
     setIsOfflineCacheMode(false);
-    applyServerStatePayload(res.data.data);
+    const sanitizedData = sanitizeServerDataForClientCache(res.data.data);
+    applyServerStatePayload(sanitizedData);
     const cacheScope = resolveCacheScopeKey(currentUserRef.current?.id, true);
-    void saveModularClientCache(cacheScope, res.data.data).then(() => {
+    void saveModularClientCache(cacheScope, sanitizedData).then(() => {
       setClientCacheMeta({
         engine: typeof indexedDB !== 'undefined' ? 'IndexedDB' : 'localStorage',
         cachedAt: new Date().toISOString(),
         moduleCount: 22,
-        approxBytes: JSON.stringify(res.data!.data || {}).length
+        approxBytes: JSON.stringify(sanitizedData || {}).length
       });
     });
     return true;
-  }, [applyServerStatePayload]);
+  }, [applyServerStatePayload, sanitizeServerDataForClientCache]);
 
   const fetchLatestState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
     if (!force && (isFetchingRef.current || activeMutationCountRef.current > 0)) {
@@ -993,19 +1210,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const seq = ++fetchSeqRef.current;
     isFetchingRef.current = true;
+    const preferStaff = Boolean(currentUserRef.current && storageService.getStaffToken());
     const activeScope = resolveCacheScopeKey(
       currentUserRef.current?.id,
-      Boolean(storageService.getAdminToken())
+      Boolean(storageService.getAdminToken() && !preferStaff)
     );
     try {
-      const json = await storageService.fetchServerState();
+      const json = await storageService.fetchServerState(preferStaff ? 'staff' : 'auto');
       if (seq < fetchSeqRef.current || (!force && activeMutationCountRef.current > 0)) {
         return accessUsersRef.current;
       }
       if (!json) {
         const cached = await loadModularClientCache(activeScope);
         if (cached) {
-          applyServerStatePayload(cached.data);
+          const sanitizedCached = sanitizeServerDataForClientCache(cached.data);
+          applyServerStatePayload(sanitizedCached);
           setClientCacheMeta(cached.meta);
           setIsOfflineCacheMode(true);
           setConnectionError('Mode Baca Offline Aktif — menampilkan salinan cache lokal IndexedDB. Perubahan baru membutuhkan koneksi server.');
@@ -1050,13 +1269,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (json.initialized && json.data) {
-        applyServerStatePayload(json.data);
-        void saveModularClientCache(activeScope, json.data).then(() => {
+        const sanitizedServerData = sanitizeServerDataForClientCache(json.data);
+        applyServerStatePayload(sanitizedServerData);
+        void saveModularClientCache(activeScope, sanitizedServerData).then(() => {
           setClientCacheMeta({
             engine: typeof indexedDB !== 'undefined' ? 'IndexedDB' : 'localStorage',
             cachedAt: new Date().toISOString(),
             moduleCount: 22,
-            approxBytes: JSON.stringify(json.data || {}).length
+            approxBytes: JSON.stringify(sanitizedServerData || {}).length
           });
         });
       }
@@ -1081,7 +1301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (seq >= fetchSeqRef.current) {
         const cached = await loadModularClientCache(activeScope);
         if (cached) {
-          applyServerStatePayload(cached.data);
+          applyServerStatePayload(sanitizeServerDataForClientCache(cached.data));
           setClientCacheMeta(cached.meta);
           setIsOfflineCacheMode(true);
           setConnectionError('Mode Baca Offline Aktif — menampilkan salinan cache lokal IndexedDB. Klik Coba Lagi saat koneksi kembali.');
@@ -1100,7 +1320,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setIsInitialLoading(false);
     }
-  }, [applyServerStatePayload, trackedUsername]);
+  }, [applyServerStatePayload, sanitizeServerDataForClientCache, trackedUsername]);
 
   const refreshAccessState = useCallback(async (force: boolean = false): Promise<RegisteredAccessUser[]> => {
     return fetchLatestState(force);
@@ -1140,7 +1360,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Hydrate instant public cache from L1 IndexedDB while session/server checks run
         const publicCached = await loadModularClientCache('public');
         if (active && publicCached && !hasHydratedFromServerRef.current) {
-          applyServerStatePayload(publicCached.data);
+          applyServerStatePayload(sanitizeServerDataForClientCache(publicCached.data));
           setClientCacheMeta(publicCached.meta);
         }
         const sessionRes = await storageService.authRestoreSession();
@@ -1157,7 +1377,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setSessionExpiredNotice(null);
             const userCached = await loadModularClientCache(resolveCacheScopeKey(restoredUser.id, false));
             if (active && userCached) {
-              applyServerStatePayload(userCached.data);
+              applyServerStatePayload(sanitizeServerDataForClientCache(userCached.data));
               setClientCacheMeta(userCached.meta);
             }
           } else if (sessionRes.data.isAdmin) {
@@ -1168,7 +1388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setSessionExpiredNotice(null);
             const adminCached = await loadModularClientCache('admin');
             if (active && adminCached) {
-              applyServerStatePayload(adminCached.data);
+              applyServerStatePayload(sanitizeServerDataForClientCache(adminCached.data));
               setClientCacheMeta(adminCached.meta);
             }
             refreshAdminDashboard();
@@ -1184,7 +1404,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [applyServerStatePayload, fetchLatestState, refreshAdminAuthStatus, refreshAdminDashboard, setCurrentUser, setTrackedUsername]);
+  }, [applyServerStatePayload, fetchLatestState, refreshAdminAuthStatus, refreshAdminDashboard, sanitizeServerDataForClientCache, setCurrentUser, setTrackedUsername]);
 
   // Sync tracked user notification immediately when trackedUsername changes
   useEffect(() => {
@@ -1239,15 +1459,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return enqueueWrite(async () => {
         if (!storageService.getAdminToken()) return false;
         fetchSeqRef.current += 1;
+        adminFetchSeqRef.current += 1;
         setSyncStatus('saving');
         const res = await storageService.syncServerStateDetailed({
           ...partialState,
           clientHydratedFromServer: true
         });
         fetchSeqRef.current += 1;
+        adminFetchSeqRef.current += 1;
         if (res.ok) {
           setSyncStatus('synced');
-          if (res.data) applyServerStatePayload(res.data);
+          if (res.data) applyServerStatePayload(sanitizeServerDataForClientCache(res.data));
+          flushClientL1CacheNow();
           return true;
         }
         setSyncStatus(storageService.getAdminToken() ? 'synced' : 'offline');
@@ -1258,7 +1481,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       });
     },
-    [applyServerStatePayload, enqueueWrite, showActionFeedback]
+    [applyServerStatePayload, enqueueWrite, flushClientL1CacheNow, sanitizeServerDataForClientCache, showActionFeedback]
   );
 
   const persistRecordPermanent = useCallback(
@@ -1316,6 +1539,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               res.data.message,
               `${fallbackLabel} tersimpan permanen di Supabase.`
             );
+            scheduleSyncClientL1Cache();
             if (!options?.silent && !skipped) showActionFeedback(true, msg);
             return {
               ok: true,
@@ -1357,6 +1581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             const savedRecord = (res.data as any)?.created || (res.data as any)?.updated || record;
             const skipped = isRecentlyDeleted(collection, savedRecord?.id || record?.id);
+            scheduleSyncClientL1Cache();
             if (!options?.silent && !skipped) {
               showActionFeedback(true, `${fallbackLabel} tersimpan permanen di Supabase Database Admin.`);
             }
@@ -1376,7 +1601,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, message: authMsg };
       });
     },
-    [enqueueWrite, isRecentlyDeleted, showActionFeedback]
+    [enqueueWrite, isRecentlyDeleted, scheduleSyncClientL1Cache, showActionFeedback]
   );
 
   const upsertIntoStateList = <T extends { id: string }>(
@@ -1426,6 +1651,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       options?: { silent?: boolean }
     ): Promise<{ ok: boolean; message?: string }> => {
       markRecentlyDeleted(collection, [id]);
+      flushClientL1CacheNow();
       return enqueueWrite(async () => {
         const hasStaffSession = Boolean(storageService.getStaffToken());
         const hasAdminSession = Boolean(storageService.getAdminToken());
@@ -1450,6 +1676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 effectiveAlertLevel: res.data.databaseMetrics.effectiveAlertLevel
               });
             }
+            flushClientL1CacheNow();
             const msg = formatApiErrorMessage(res.data?.message, `${label} berhasil dihapus secara permanen.`);
             if (!options?.silent) showActionFeedback(true, msg);
             return { ok: true, message: msg };
@@ -1462,12 +1689,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (hasAdminSession) {
           fetchSeqRef.current += 1;
+          adminFetchSeqRef.current += 1;
           setSyncStatus('saving');
           const res = await storageService.adminSoftDeleteRecord(collection, id);
           fetchSeqRef.current += 1;
+          adminFetchSeqRef.current += 1;
           setSyncStatus('synced');
           if (res.ok) {
             markRecentlyDeleted(collection, [id]);
+            flushClientL1CacheNow();
             const msg = `${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
             if (!options?.silent) showActionFeedback(true, msg);
             return { ok: true, message: msg };
@@ -1484,7 +1714,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, message: authMsg };
       });
     },
-    [enqueueWrite, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
+    [enqueueWrite, flushClientL1CacheNow, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
   );
 
   const performUserOrAdminBatchSoftDelete = useCallback(
@@ -1500,6 +1730,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       markRecentlyDeleted(collection, cleanIds);
+      flushClientL1CacheNow();
       return enqueueWrite(async () => {
         const hasStaffSession = Boolean(storageService.getStaffToken());
         const hasAdminSession = Boolean(storageService.getAdminToken());
@@ -1525,6 +1756,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             const deletedIds = res.data?.deletedIds || cleanIds;
             markRecentlyDeleted(collection, deletedIds);
+            flushClientL1CacheNow();
             const msg = formatApiErrorMessage(
               res.data?.message,
               `${deletedIds.length} ${label} berhasil dihapus secara permanen.`
@@ -1540,12 +1772,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (hasAdminSession) {
           fetchSeqRef.current += 1;
+          adminFetchSeqRef.current += 1;
           setSyncStatus('saving');
           const results: Awaited<ReturnType<typeof storageService.adminSoftDeleteRecord>>[] = [];
           for (const id of cleanIds) {
             results.push(await storageService.adminSoftDeleteRecord(collection, id));
           }
           fetchSeqRef.current += 1;
+          adminFetchSeqRef.current += 1;
           setSyncStatus('synced');
           const succeededIds = cleanIds.filter((_, idx) => results[idx]?.ok);
           const failedIds = cleanIds.filter((_, idx) => !results[idx]?.ok);
@@ -1554,6 +1788,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           if (succeededIds.length > 0) {
             markRecentlyDeleted(collection, succeededIds);
+            flushClientL1CacheNow();
             const msg = `${succeededIds.length} ${label} dipindahkan ke Arsip Sementara (Soft-Delete) Database Admin.`;
             if (!options?.silent) showActionFeedback(true, msg);
             return { ok: true, deletedIds: succeededIds, message: msg };
@@ -1570,7 +1805,102 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, deletedIds: [], message: authMsg };
       });
     },
-    [enqueueWrite, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
+    [enqueueWrite, flushClientL1CacheNow, markRecentlyDeleted, showActionFeedback, unmarkRecentlyDeleted]
+  );
+
+  const adminDeleteRecordManaged = useCallback(
+    async (
+      collection: string,
+      id: string,
+      label?: string
+    ): Promise<{ ok: boolean; error?: string; message?: string }> => {
+      const cleanCol = String(collection || '').trim();
+      const cleanId = String(id || '').trim();
+      if (!cleanCol || !cleanId) {
+        return { ok: false, error: 'Parameter data tidak lengkap.' };
+      }
+
+      markRecentlyDeleted(cleanCol, [cleanId]);
+      if (cleanCol === 'tasks') {
+        const next = tasksRef.current.filter(x => x.id !== cleanId);
+        tasksRef.current = next;
+        setTasks(next);
+      } else if (cleanCol === 'inventories') {
+        const next = inventoriesRef.current.filter(x => x.id !== cleanId);
+        inventoriesRef.current = next;
+        setInventories(next);
+      } else if (cleanCol === 'libraryBooks') {
+        const next = libraryBooksRef.current.filter(x => x.id !== cleanId);
+        libraryBooksRef.current = next;
+        setLibraryBooks(next);
+      } else if (cleanCol === 'libraryMembers') {
+        const next = libraryMembersRef.current.filter(x => x.id !== cleanId);
+        libraryMembersRef.current = next;
+        setLibraryMembers(next);
+      } else if (cleanCol === 'monthlyReports') {
+        const next = monthlyReportsRef.current.filter(x => x.id !== cleanId);
+        monthlyReportsRef.current = next;
+        setMonthlyReports(next);
+      } else if (cleanCol === 'annualReports') {
+        const next = annualReportsRef.current.filter(x => x.id !== cleanId);
+        annualReportsRef.current = next;
+        setAnnualReports(next);
+      } else if (cleanCol === 'archives') {
+        const next = archivesRef.current.filter(x => x.id !== cleanId);
+        archivesRef.current = next;
+        setArchives(next);
+      } else if (cleanCol === 'beritaAcaraHistory') {
+        const next = beritaAcaraHistoryRef.current.filter(x => x.id !== cleanId);
+        beritaAcaraHistoryRef.current = next;
+        setBeritaAcaraHistory(next);
+      } else if (cleanCol === 'tuAdminRecords') {
+        const next = tuAdminRecordsRef.current.filter(x => x.id !== cleanId);
+        tuAdminRecordsRef.current = next;
+        setTuAdminRecords(next);
+      } else if (cleanCol === 'customCategories') {
+        const next = customCategoriesRef.current.filter(x => x.id !== cleanId);
+        customCategoriesRef.current = next;
+        setCustomCategories(next);
+      } else {
+        const existingList = Array.isArray(customDatabaseRecordsRef.current[cleanCol])
+          ? customDatabaseRecordsRef.current[cleanCol]
+          : [];
+        const next = {
+          ...customDatabaseRecordsRef.current,
+          [cleanCol]: existingList.filter((x: any) => x?.id !== cleanId)
+        };
+        customDatabaseRecordsRef.current = next;
+        setCustomDatabaseRecords(next);
+      }
+      flushClientL1CacheNow();
+
+      return enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        adminFetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.adminSoftDeleteRecord(cleanCol, cleanId);
+        fetchSeqRef.current += 1;
+        adminFetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok) {
+          markRecentlyDeleted(cleanCol, [cleanId]);
+          flushClientL1CacheNow();
+          return {
+            ok: true,
+            message:
+              res.data?.message ||
+              `${label ? `"${label}"` : 'Data'} dipindahkan ke Arsip Sementara (Soft-Delete) dan dapat dipulihkan.`
+          };
+        }
+        unmarkRecentlyDeleted(cleanCol, [cleanId]);
+        await fetchLatestState(true);
+        return {
+          ok: false,
+          error: res.error || 'Gagal mengarsipkan data.'
+        };
+      });
+    },
+    [enqueueWrite, fetchLatestState, flushClientL1CacheNow, markRecentlyDeleted, unmarkRecentlyDeleted]
   );
 
   // =========================================================================
@@ -1766,7 +2096,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const userSuffix = activeUserKey ? `-${activeUserKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(-8)}` : '';
 
     return {
-      id: existing?.id || `m-rep-${role.toLowerCase()}-${month}-${year}${userSuffix}`,
+      id: existing?.id || `m-rep-${role.toLowerCase()}-${month}-${year}${userSuffix}-${Date.now().toString(36).slice(-4)}`,
       role,
       month,
       year,
@@ -1955,13 +2285,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteTask = (id: string) => {
     const linkedTuIds = findOwnedLinkedPerpusTuIds([id]);
     markRecentlyDeleted('tasks', [id]);
-    setTasks(prev => prev.filter(t => t.id !== id));
+    const nextTasks = tasksRef.current.filter(t => t.id !== id);
+    tasksRef.current = nextTasks;
+    setTasks(nextTasks);
     if (linkedTuIds.length > 0) {
       markRecentlyDeleted('tuAdminRecords', linkedTuIds);
       const linkedSet = new Set(linkedTuIds);
-      setTuAdminRecords(prev => prev.filter(r => !linkedSet.has(r.id)));
+      const nextTu = tuAdminRecordsRef.current.filter(r => !linkedSet.has(r.id));
+      tuAdminRecordsRef.current = nextTu;
+      setTuAdminRecords(nextTu);
       performUserOrAdminBatchSoftDelete('tuAdminRecords', linkedTuIds, 'Agenda Surat TU', { silent: true });
     }
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('tasks', id, 'Jurnal Tugas').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -1974,17 +2309,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const linkedTuIds = findOwnedLinkedPerpusTuIds(ids);
     const optimisticSet = new Set(ids);
     markRecentlyDeleted('tasks', ids);
-    setTasks(prev => prev.filter(t => !optimisticSet.has(t.id)));
+    const nextTasks = tasksRef.current.filter(t => !optimisticSet.has(t.id));
+    tasksRef.current = nextTasks;
+    setTasks(nextTasks);
     if (linkedTuIds.length > 0) {
       markRecentlyDeleted('tuAdminRecords', linkedTuIds);
       const linkedSet = new Set(linkedTuIds);
-      setTuAdminRecords(prev => prev.filter(r => !linkedSet.has(r.id)));
+      const nextTu = tuAdminRecordsRef.current.filter(r => !linkedSet.has(r.id));
+      tuAdminRecordsRef.current = nextTu;
+      setTuAdminRecords(nextTu);
       await performUserOrAdminBatchSoftDelete('tuAdminRecords', linkedTuIds, 'Agenda Surat TU', { silent: true });
     }
+    flushClientL1CacheNow();
     const res = await performUserOrAdminBatchSoftDelete('tasks', ids, 'Jurnal Tugas');
     if (res.ok) {
       const idSet = new Set(res.deletedIds);
-      setTasks(prev => prev.filter(t => !idSet.has(t.id)));
+      const confirmedNext = tasksRef.current.filter(t => !idSet.has(t.id));
+      tasksRef.current = confirmedNext;
+      setTasks(confirmedNext);
+      flushClientL1CacheNow();
       return true;
     }
     fetchLatestState(true);
@@ -2004,12 +2347,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('inventories', 'CREATE', created, 'Inventaris').then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('inventories', created.id)) {
         setInventories(prev => prev.filter(i => i.id !== created.id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || created, res.replacedId, true, 'inventories'));
+        scheduleSyncClientL1Cache();
       } else if (hasAuth) {
         setInventories(prev => prev.filter(i => i.id !== created.id));
+        scheduleSyncClientL1Cache();
       }
     });
   };
@@ -2036,6 +2382,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
           const savedBatch = filterRecentlyDeleted('inventories', res.data!.savedRecords! as InventoryItem[]);
           setInventories(prev => upsertBatchIntoStateList('inventories', prev, savedBatch, true));
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, `${savedBatch.length} inventaris diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor inventaris.'));
@@ -2044,7 +2391,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (storageService.getAdminToken()) {
       const next = upsertBatchIntoStateList('inventories', inventoriesRef.current, withIds, true);
       persistDirectAdminState({ inventories: next }, 'Impor Inventaris').then(ok => {
-        if (ok) setInventories(filterRecentlyDeleted('inventories', next));
+        if (ok) {
+          setInventories(filterRecentlyDeleted('inventories', next));
+          scheduleSyncClientL1Cache();
+        }
       });
     }
   };
@@ -2059,10 +2409,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('inventories', 'UPDATE', merged, 'Pembaruan Inventaris', { expectedUpdatedAt }).then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('inventories', id)) {
         setInventories(prev => prev.filter(i => i.id !== id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setInventories(prev => upsertIntoStateList(prev, (res.savedRecord as InventoryItem) || merged, res.replacedId, true, 'inventories'));
+        scheduleSyncClientL1Cache();
       } else {
         const rollbackTarget = (res.conflictLatestRecord as InventoryItem) || target;
         setInventories(prev => upsertIntoStateList(prev, rollbackTarget, undefined, true, 'inventories'));
@@ -2071,7 +2423,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteInventory = (id: string) => {
-    setInventories(prev => prev.filter(i => i.id !== id));
+    markRecentlyDeleted('inventories', [id]);
+    const next = inventoriesRef.current.filter(i => i.id !== id);
+    inventoriesRef.current = next;
+    setInventories(next);
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('inventories', id, 'Data Inventaris').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -2081,12 +2437,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMultipleInventories = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    markRecentlyDeleted('inventories', ids);
     const optimisticSet = new Set(ids);
-    setInventories(prev => prev.filter(i => !optimisticSet.has(i.id)));
+    const next = inventoriesRef.current.filter(i => !optimisticSet.has(i.id));
+    inventoriesRef.current = next;
+    setInventories(next);
+    flushClientL1CacheNow();
     performUserOrAdminBatchSoftDelete('inventories', ids, 'Data Inventaris').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
-        setInventories(prev => prev.filter(i => !idSet.has(i.id)));
+        const confirmedNext = inventoriesRef.current.filter(i => !idSet.has(i.id));
+        inventoriesRef.current = confirmedNext;
+        setInventories(confirmedNext);
+        flushClientL1CacheNow();
       } else {
         fetchLatestState(true);
       }
@@ -2108,12 +2471,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('libraryBooks', 'CREATE', newBook, 'Koleksi Buku').then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('libraryBooks', newBook.id)) {
         setLibraryBooks(prev => prev.filter(b => b.id !== newBook.id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || newBook, res.replacedId, true, 'libraryBooks'));
+        scheduleSyncClientL1Cache();
       } else if (hasAuth) {
         setLibraryBooks(prev => prev.filter(b => b.id !== newBook.id));
+        scheduleSyncClientL1Cache();
       }
     });
   };
@@ -2131,10 +2497,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('libraryBooks', 'UPDATE', combined, 'Pembaruan Buku', { expectedUpdatedAt }).then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('libraryBooks', id)) {
         setLibraryBooks(prev => prev.filter(b => b.id !== id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setLibraryBooks(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryBookItem) || combined, res.replacedId, true, 'libraryBooks'));
+        scheduleSyncClientL1Cache();
       } else {
         const rollbackTarget = (res.conflictLatestRecord as LibraryBookItem) || target;
         setLibraryBooks(prev => upsertIntoStateList(prev, rollbackTarget, undefined, true, 'libraryBooks'));
@@ -2143,7 +2511,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteLibraryBook = (id: string) => {
-    setLibraryBooks(prev => prev.filter(b => b.id !== id));
+    markRecentlyDeleted('libraryBooks', [id]);
+    const next = libraryBooksRef.current.filter(b => b.id !== id);
+    libraryBooksRef.current = next;
+    setLibraryBooks(next);
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('libraryBooks', id, 'Koleksi Buku').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -2153,12 +2525,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMultipleLibraryBooks = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    markRecentlyDeleted('libraryBooks', ids);
     const optimisticSet = new Set(ids);
-    setLibraryBooks(prev => prev.filter(b => !optimisticSet.has(b.id)));
+    const next = libraryBooksRef.current.filter(b => !optimisticSet.has(b.id));
+    libraryBooksRef.current = next;
+    setLibraryBooks(next);
+    flushClientL1CacheNow();
     performUserOrAdminBatchSoftDelete('libraryBooks', ids, 'Koleksi Buku').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
-        setLibraryBooks(prev => prev.filter(b => !idSet.has(b.id)));
+        const confirmedNext = libraryBooksRef.current.filter(b => !idSet.has(b.id));
+        libraryBooksRef.current = confirmedNext;
+        setLibraryBooks(confirmedNext);
+        flushClientL1CacheNow();
       } else {
         fetchLatestState(true);
       }
@@ -2189,6 +2568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
           const savedBatch = filterRecentlyDeleted('libraryBooks', res.data!.savedRecords! as LibraryBookItem[]);
           setLibraryBooks(prev => upsertBatchIntoStateList('libraryBooks', prev, savedBatch, true));
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, `${savedBatch.length} buku perpustakaan diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor koleksi buku.'));
@@ -2197,7 +2577,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (storageService.getAdminToken()) {
       const next = upsertBatchIntoStateList('libraryBooks', libraryBooksRef.current, withIds, true);
       persistDirectAdminState({ libraryBooks: next }, 'Impor Buku').then(ok => {
-        if (ok) setLibraryBooks(filterRecentlyDeleted('libraryBooks', next));
+        if (ok) {
+          setLibraryBooks(filterRecentlyDeleted('libraryBooks', next));
+          scheduleSyncClientL1Cache();
+        }
       });
     }
   };
@@ -2213,12 +2596,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : computeDirectoryLibraryStats(remainingMembers);
 
     setLibraryMemberStats(nextStats);
+    libraryMemberStatsRef.current = nextStats;
+    scheduleSyncClientL1Cache();
     if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
-      enqueueWrite(() => storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats }));
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        await storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+        fetchSeqRef.current += 1;
+        scheduleSyncClientL1Cache();
+      });
     } else if (storageService.getAdminToken()) {
       persistDirectAdminState({ libraryMemberStats: nextStats }, 'Sinkronisasi Statistik Anggota');
     }
-  }, [enqueueWrite, persistDirectAdminState]);
+  }, [enqueueWrite, persistDirectAdminState, scheduleSyncClientL1Cache]);
 
   const addLibraryMember = (member: Omit<LibraryMemberItem, 'id'>) => {
     const today = new Date().toISOString().split('T')[0];
@@ -2234,6 +2624,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const savedMember = (res.savedRecord as LibraryMemberItem) || newMember;
       const updatedMembers = upsertIntoStateList(libraryMembersRef.current, savedMember, res.replacedId, true, 'libraryMembers');
       setLibraryMembers(updatedMembers);
+      libraryMembersRef.current = updatedMembers;
       const prev = libraryMemberStatsRef.current;
       const isManual = prev?.isManualOverride === true;
       let nextStats: LibraryMemberStats;
@@ -2268,8 +2659,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
       setLibraryMemberStats(nextStats);
+      libraryMemberStatsRef.current = nextStats;
+      scheduleSyncClientL1Cache();
       if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
-        enqueueWrite(() => storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats }));
+        enqueueWrite(async () => {
+          fetchSeqRef.current += 1;
+          await storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
+          fetchSeqRef.current += 1;
+          scheduleSyncClientL1Cache();
+        });
       } else if (storageService.getAdminToken()) {
         persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
       }
@@ -2286,10 +2684,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('libraryMembers', 'UPDATE', merged, 'Pembaruan Anggota', { expectedUpdatedAt }).then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('libraryMembers', id)) {
         setLibraryMembers(prev => prev.filter(m => m.id !== id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setLibraryMembers(prev => upsertIntoStateList(prev, (res.savedRecord as LibraryMemberItem) || merged, res.replacedId, true, 'libraryMembers'));
+        scheduleSyncClientL1Cache();
       } else {
         const rollbackTarget = (res.conflictLatestRecord as LibraryMemberItem) || target;
         setLibraryMembers(prev => upsertIntoStateList(prev, rollbackTarget, undefined, true, 'libraryMembers'));
@@ -2298,11 +2698,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteLibraryMember = (id: string) => {
-    const remaining = libraryMembersRef.current.filter(m => m.id !== id);
-    setLibraryMembers(remaining);
+    markRecentlyDeleted('libraryMembers', [id]);
+    const next = libraryMembersRef.current.filter(m => m.id !== id);
+    libraryMembersRef.current = next;
+    setLibraryMembers(next);
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('libraryMembers', id, 'Anggota Perpustakaan').then(res => {
       if (res.ok) {
+        const remaining = filterRecentlyDeleted(
+          'libraryMembers',
+          libraryMembersRef.current.filter(m => m.id !== id)
+        );
+        libraryMembersRef.current = remaining;
+        setLibraryMembers(remaining);
         syncMemberStatsAfterDeletion(remaining);
+        flushClientL1CacheNow();
       } else {
         fetchLatestState(true);
       }
@@ -2311,15 +2721,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMultipleLibraryMembers = (ids: string[]) => {
     if (!ids || ids.length === 0) return;
+    markRecentlyDeleted('libraryMembers', ids);
     const optimisticSet = new Set(ids);
-    const optimisticRemaining = libraryMembersRef.current.filter(m => !optimisticSet.has(m.id));
-    setLibraryMembers(optimisticRemaining);
+    const next = libraryMembersRef.current.filter(m => !optimisticSet.has(m.id));
+    libraryMembersRef.current = next;
+    setLibraryMembers(next);
+    flushClientL1CacheNow();
     performUserOrAdminBatchSoftDelete('libraryMembers', ids, 'Anggota Perpustakaan').then(res => {
       if (res.ok) {
         const idSet = new Set(res.deletedIds);
-        const remaining = libraryMembersRef.current.filter(m => !idSet.has(m.id));
+        const remaining = filterRecentlyDeleted(
+          'libraryMembers',
+          libraryMembersRef.current.filter(m => !idSet.has(m.id))
+        );
+        libraryMembersRef.current = remaining;
         setLibraryMembers(remaining);
         syncMemberStatsAfterDeletion(remaining);
+        flushClientL1CacheNow();
       } else {
         fetchLatestState(true);
       }
@@ -2351,12 +2769,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
           const savedBatch = filterRecentlyDeleted('libraryMembers', res.data!.savedRecords! as LibraryMemberItem[]);
           const nextMembers = upsertBatchIntoStateList('libraryMembers', libraryMembersRef.current, savedBatch, true);
+          libraryMembersRef.current = nextMembers;
           setLibraryMembers(nextMembers);
           if (libraryMemberStatsRef.current?.isManualOverride !== true) {
             const nextStats = computeDirectoryLibraryStats(nextMembers);
+            libraryMemberStatsRef.current = nextStats;
             setLibraryMemberStats(nextStats);
             await storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: nextStats });
           }
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, `${savedBatch.length} anggota diimpor & tersimpan permanen.`);
         } else {
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengimpor data anggota.'));
@@ -2367,56 +2788,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       persistDirectAdminState({ libraryMembers: next }, 'Impor Anggota').then(ok => {
         if (ok) {
           const filteredNext = filterRecentlyDeleted('libraryMembers', next);
+          libraryMembersRef.current = filteredNext;
           setLibraryMembers(filteredNext);
           if (libraryMemberStatsRef.current?.isManualOverride !== true) {
             const nextStats = computeDirectoryLibraryStats(filteredNext);
+            libraryMemberStatsRef.current = nextStats;
             setLibraryMemberStats(nextStats);
             persistDirectAdminState({ libraryMemberStats: nextStats }, 'Statistik Anggota');
           }
+          scheduleSyncClientL1Cache();
         }
       });
     }
   };
 
   const updateLibraryMemberStats = (stats: Partial<LibraryMemberStats>) => {
-    setLibraryMemberStats(prev => {
-      const nextGuruL = stats.guruLaki !== undefined ? Math.max(0, Number(stats.guruLaki) || 0) : Number(prev.guruLaki) || 0;
-      const nextGuruP = stats.guruPerempuan !== undefined ? Math.max(0, Number(stats.guruPerempuan) || 0) : Number(prev.guruPerempuan) || 0;
-      const nextStaffL = stats.staffLaki !== undefined ? Math.max(0, Number(stats.staffLaki) || 0) : Number(prev.staffLaki) || 0;
-      const nextStaffP = stats.staffPerempuan !== undefined ? Math.max(0, Number(stats.staffPerempuan) || 0) : Number(prev.staffPerempuan) || 0;
-      const hasGuruLP = stats.guruLaki !== undefined || stats.guruPerempuan !== undefined;
-      const hasStaffLP = stats.staffLaki !== undefined || stats.staffPerempuan !== undefined;
+    const prev = libraryMemberStatsRef.current;
+    const nextGuruL = stats.guruLaki !== undefined ? Math.max(0, Number(stats.guruLaki) || 0) : Number(prev.guruLaki) || 0;
+    const nextGuruP = stats.guruPerempuan !== undefined ? Math.max(0, Number(stats.guruPerempuan) || 0) : Number(prev.guruPerempuan) || 0;
+    const nextStaffL = stats.staffLaki !== undefined ? Math.max(0, Number(stats.staffLaki) || 0) : Number(prev.staffLaki) || 0;
+    const nextStaffP = stats.staffPerempuan !== undefined ? Math.max(0, Number(stats.staffPerempuan) || 0) : Number(prev.staffPerempuan) || 0;
+    const hasGuruLP = stats.guruLaki !== undefined || stats.guruPerempuan !== undefined;
+    const hasStaffLP = stats.staffLaki !== undefined || stats.staffPerempuan !== undefined;
 
-      const next: LibraryMemberStats = {
-        ...prev,
-        ...stats,
-        guruLaki: nextGuruL,
-        guruPerempuan: nextGuruP,
-        guruPendidik: hasGuruLP ? nextGuruL + nextGuruP : stats.guruPendidik !== undefined ? Math.max(0, Number(stats.guruPendidik) || 0) : prev.guruPendidik || 0,
-        staffLaki: nextStaffL,
-        staffPerempuan: nextStaffP,
-        staffTendik: hasStaffLP ? nextStaffL + nextStaffP : stats.staffTendik !== undefined ? Math.max(0, Number(stats.staffTendik) || 0) : prev.staffTendik || 0,
-        siswaLaki: stats.siswaLaki !== undefined ? Math.max(0, Number(stats.siswaLaki) || 0) : Number(prev.siswaLaki) || 0,
-        siswaPerempuan: stats.siswaPerempuan !== undefined ? Math.max(0, Number(stats.siswaPerempuan) || 0) : Number(prev.siswaPerempuan) || 0,
-        isManualOverride: stats.isManualOverride !== undefined ? stats.isManualOverride : true,
-        lastUpdated: new Date().toISOString().split('T')[0]
-      };
-      if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
+    const next: LibraryMemberStats = {
+      ...prev,
+      ...stats,
+      guruLaki: nextGuruL,
+      guruPerempuan: nextGuruP,
+      guruPendidik: hasGuruLP ? nextGuruL + nextGuruP : stats.guruPendidik !== undefined ? Math.max(0, Number(stats.guruPendidik) || 0) : prev.guruPendidik || 0,
+      staffLaki: nextStaffL,
+      staffPerempuan: nextStaffP,
+      staffTendik: hasStaffLP ? nextStaffL + nextStaffP : stats.staffTendik !== undefined ? Math.max(0, Number(stats.staffTendik) || 0) : prev.staffTendik || 0,
+      siswaLaki: stats.siswaLaki !== undefined ? Math.max(0, Number(stats.siswaLaki) || 0) : Number(prev.siswaLaki) || 0,
+      siswaPerempuan: stats.siswaPerempuan !== undefined ? Math.max(0, Number(stats.siswaPerempuan) || 0) : Number(prev.siswaPerempuan) || 0,
+      isManualOverride: stats.isManualOverride !== undefined ? stats.isManualOverride : true,
+      lastUpdated: new Date().toISOString().split('T')[0]
+    };
+    libraryMemberStatsRef.current = next;
+    setLibraryMemberStats(next);
+    scheduleSyncClientL1Cache();
+
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
         setSyncStatus('saving');
-        storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: next }).then(res => {
-          setSyncStatus('synced');
-          if (res.ok && res.data?.stats) {
-            setLibraryMemberStats(res.data.stats);
-            showActionFeedback(true, formatApiErrorMessage(res.data.message, 'Rekap jumlah anggota tersimpan permanen.'));
-          } else if (!res.ok) {
-            showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menyimpan rekap jumlah anggota.'));
-          }
-        });
-      } else if (storageService.getAdminToken()) {
-        persistDirectAdminState({ libraryMemberStats: next }, 'Rekap Jumlah Anggota');
-      }
-      return next;
-    });
+        const res = await storageService.staffSelfSave({ actionType: 'SAVE_LIBRARY_MEMBER_STATS', payload: next });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok && res.data?.stats) {
+          libraryMemberStatsRef.current = res.data.stats;
+          setLibraryMemberStats(res.data.stats);
+          scheduleSyncClientL1Cache();
+          showActionFeedback(true, formatApiErrorMessage(res.data.message, 'Rekap jumlah anggota tersimpan permanen.'));
+        } else if (!res.ok) {
+          libraryMemberStatsRef.current = prev;
+          setLibraryMemberStats(prev);
+          scheduleSyncClientL1Cache();
+          showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menyimpan rekap jumlah anggota.'));
+        }
+      });
+    } else if (storageService.getAdminToken()) {
+      persistDirectAdminState({ libraryMemberStats: next }, 'Rekap Jumlah Anggota');
+    }
   };
 
   const saveMonthlyReport = (report: MonthlyReport) => {
@@ -2429,6 +2863,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || res.skippedDeleted) return;
       const saved = (res.savedRecord as MonthlyReport) || payload;
       setMonthlyReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false, 'monthlyReports'));
+      scheduleSyncClientL1Cache();
     });
   };
 
@@ -2442,6 +2877,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!res.ok || res.skippedDeleted) return;
       const saved = (res.savedRecord as AnnualReport) || payload;
       setAnnualReports(prev => upsertIntoStateList(prev, saved, res.replacedId, false, 'annualReports'));
+      scheduleSyncClientL1Cache();
     });
   };
 
@@ -2458,12 +2894,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('archives', 'CREATE', newDoc, 'Arsip Dokumen').then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('archives', newDoc.id)) {
         setArchives(prev => prev.filter(a => a.id !== newDoc.id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || newDoc, res.replacedId, true, 'archives'));
+        scheduleSyncClientL1Cache();
       } else if (hasAuth) {
         setArchives(prev => prev.filter(a => a.id !== newDoc.id));
+        scheduleSyncClientL1Cache();
       }
     });
   };
@@ -2478,10 +2917,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('archives', 'UPDATE', merged, 'Pembaruan Arsip', { expectedUpdatedAt }).then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('archives', id)) {
         setArchives(prev => prev.filter(a => a.id !== id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setArchives(prev => upsertIntoStateList(prev, (res.savedRecord as ArchiveDocument) || merged, res.replacedId, true, 'archives'));
+        scheduleSyncClientL1Cache();
       } else {
         const rollbackTarget = (res.conflictLatestRecord as ArchiveDocument) || target;
         setArchives(prev => upsertIntoStateList(prev, rollbackTarget, undefined, true, 'archives'));
@@ -2490,7 +2931,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteArchive = (id: string) => {
-    setArchives(prev => prev.filter(a => a.id !== id));
+    markRecentlyDeleted('archives', [id]);
+    const next = archivesRef.current.filter(a => a.id !== id);
+    archivesRef.current = next;
+    setArchives(next);
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('archives', id, 'Arsip Dokumen').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -2640,7 +3085,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteBeritaAcaraRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
-    setBeritaAcaraHistory(prev => prev.filter(r => r.id !== id));
+    markRecentlyDeleted('beritaAcaraHistory', [id]);
+    const next = beritaAcaraHistoryRef.current.filter(r => r.id !== id);
+    beritaAcaraHistoryRef.current = next;
+    setBeritaAcaraHistory(next);
+    flushClientL1CacheNow();
     const res = await performUserOrAdminSoftDelete('beritaAcaraHistory', id, 'Riwayat Berita Acara');
     if (res.ok) {
       return { ok: true, message: res.message };
@@ -2680,6 +3129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (res.ok && !res.skippedDeleted && !isRecentlyDeleted('tuAdminRecords', payload.id)) {
       const saved = (res.savedRecord as TuAdminRecord) || payload;
       setTuAdminRecords(prev => upsertIntoStateList(prev, saved, res.replacedId, true, 'tuAdminRecords'));
+      scheduleSyncClientL1Cache();
       return {
         ok: true,
         savedRecord: saved,
@@ -2739,6 +3189,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok && Array.isArray(res.data?.savedRecords)) {
           const savedBatch = filterRecentlyDeleted('tuAdminRecords', res.data!.savedRecords! as TuAdminRecord[]);
           setTuAdminRecords(prev => upsertBatchIntoStateList('tuAdminRecords', prev, savedBatch, true));
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, `${savedBatch.length} surat/agenda TU berhasil disimpan permanen ke Pembukuan Surat.`);
           return {
             ok: true,
@@ -2758,6 +3209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (ok) {
         const filteredNext = filterRecentlyDeleted('tuAdminRecords', next);
         setTuAdminRecords(filteredNext);
+        scheduleSyncClientL1Cache();
         return { ok: true, savedRecords: filterRecentlyDeleted('tuAdminRecords', withIds), message: `${withIds.length} surat/agenda TU tersimpan permanen.` };
       }
       return { ok: false, savedRecords: [], message: 'Gagal menyimpan daftar surat TU sebagai Admin.' };
@@ -2767,7 +3219,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteTuAdminRecord = async (id: string): Promise<{ ok: boolean; message?: string }> => {
-    setTuAdminRecords(prev => prev.filter(r => r.id !== id));
+    markRecentlyDeleted('tuAdminRecords', [id]);
+    const next = tuAdminRecordsRef.current.filter(r => r.id !== id);
+    tuAdminRecordsRef.current = next;
+    setTuAdminRecords(next);
+    flushClientL1CacheNow();
     const res = await performUserOrAdminSoftDelete('tuAdminRecords', id, 'Administrasi TU');
     if (res.ok) {
       return { ok: true, message: res.message };
@@ -2778,12 +3234,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteMultipleTuAdminRecords = async (ids: string[]): Promise<boolean> => {
     if (!ids || ids.length === 0) return false;
+    markRecentlyDeleted('tuAdminRecords', ids);
     const optimisticSet = new Set(ids);
-    setTuAdminRecords(prev => prev.filter(r => !optimisticSet.has(r.id)));
+    const next = tuAdminRecordsRef.current.filter(r => !optimisticSet.has(r.id));
+    tuAdminRecordsRef.current = next;
+    setTuAdminRecords(next);
+    flushClientL1CacheNow();
     const res = await performUserOrAdminBatchSoftDelete('tuAdminRecords', ids, 'Administrasi TU');
     if (res.ok) {
       const idSet = new Set(res.deletedIds);
-      setTuAdminRecords(prev => prev.filter(r => !idSet.has(r.id)));
+      const confirmedNext = tuAdminRecordsRef.current.filter(r => !idSet.has(r.id));
+      tuAdminRecordsRef.current = confirmedNext;
+      setTuAdminRecords(confirmedNext);
+      flushClientL1CacheNow();
       return true;
     }
     fetchLatestState(true);
@@ -2792,10 +3255,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Multi-Tenant Letterhead & Signature (Permanent Auto-Save & Isolated Per User)
   const saveUserLetterhead = (kop: Partial<UserLetterheadConfig> & { logoAplikasiUrl?: string }) => {
-    const userKey = getUserIsolationKey(currentUser);
+    const userKey = getUserIsolationKey(currentUserRef.current);
     if (!userKey) {
       if (storageService.getAdminToken()) {
-        const next = { ...schoolConfig, ...kop };
+        const next = { ...schoolConfigRef.current, ...kop };
+        schoolConfigRef.current = next;
         setSchoolConfig(next);
         persistDirectAdminState({ schoolConfig: next }, 'Template Kop Surat');
       } else {
@@ -2812,8 +3276,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextEntry: UserLetterheadConfig = {
       ...(existingEntry && !existingEntry.deleted ? existingEntry : {}),
       ...kop,
-      userId: currentUser?.id || existingEntry?.userId,
-      username: currentUser?.username || existingEntry?.username,
+      userId: currentUserRef.current?.id || existingEntry?.userId,
+      username: currentUserRef.current?.username || existingEntry?.username,
       deleted: false,
       updatedAt: now
     };
@@ -2822,88 +3286,123 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prevConfigSnapshot,
       userLetterheads: { ...prevMap, [userKey]: nextEntry }
     };
+    schoolConfigRef.current = nextConfig;
     setSchoolConfig(nextConfig);
+    scheduleSyncClientL1Cache();
 
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService
-        .staffSelfSave({
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
           actionType: 'SAVE_LETTERHEAD',
           payload: nextEntry,
           ...(expectedUpdatedAt ? { expectedUpdatedAt } : {})
-        })
-        .then(res => {
-          setSyncStatus(res.status === 0 ? 'offline' : 'synced');
-          if (res.ok && res.data?.entry) {
-            const keyFromServer = res.data.isolationKey || userKey;
-            setSchoolConfig(prev => ({
+        });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok && res.data?.entry) {
+          const keyFromServer = res.data.isolationKey || userKey;
+          setSchoolConfig(prev => {
+            const merged = {
               ...prev,
               userLetterheads: { ...(prev.userLetterheads || {}), [keyFromServer]: res.data!.entry }
-            }));
-            showActionFeedback(
-              true,
-              formatApiErrorMessage(res.data.message, `Kop surat akun @${currentUser?.username} tersimpan permanen.`)
-            );
-          } else {
-            if (res.conflictLatestRecord) {
-              setSchoolConfig(prev => ({
+            };
+            schoolConfigRef.current = merged;
+            return merged;
+          });
+          scheduleSyncClientL1Cache();
+          showActionFeedback(
+            true,
+            formatApiErrorMessage(res.data.message, `Kop surat akun @${currentUserRef.current?.username} tersimpan permanen.`)
+          );
+        } else {
+          if (res.conflictLatestRecord) {
+            setSchoolConfig(prev => {
+              const merged = {
                 ...prev,
                 userLetterheads: { ...(prev.userLetterheads || {}), [userKey]: res.conflictLatestRecord }
-              }));
-            } else {
-              setSchoolConfig(prevConfigSnapshot);
-            }
-            showActionFeedback(
-              false,
-              formatApiErrorMessage(res.error, 'Gagal menyimpan kop surat ke server. Tampilan dikembalikan (rollback).')
-            );
+              };
+              schoolConfigRef.current = merged;
+              return merged;
+            });
+          } else {
+            schoolConfigRef.current = prevConfigSnapshot;
+            setSchoolConfig(prevConfigSnapshot);
           }
-        });
+          scheduleSyncClientL1Cache();
+          showActionFeedback(
+            false,
+            formatApiErrorMessage(res.error, 'Gagal menyimpan kop surat ke server. Tampilan dikembalikan (rollback).')
+          );
+        }
+      });
     } else if (storageService.getAdminToken()) {
       persistDirectAdminState({ schoolConfig: nextConfig }, 'Kop Surat Pengguna').then(ok => {
-        if (!ok) setSchoolConfig(prevConfigSnapshot);
+        if (!ok) {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
+        }
       });
     } else {
+      schoolConfigRef.current = prevConfigSnapshot;
       setSchoolConfig(prevConfigSnapshot);
       showActionFeedback(false, 'Sesi masuk tidak ditemukan. Silakan masuk ulang agar perubahan tersimpan permanen.');
     }
   };
 
   const resetUserLetterhead = () => {
-    const userKey = getUserIsolationKey(currentUser);
+    const userKey = getUserIsolationKey(currentUserRef.current);
     if (!userKey) return;
     if (!storageService.getStaffToken() && !storageService.getAdminToken()) {
       showActionFeedback(false, 'Masuk terlebih dahulu untuk mengatur ulang kop surat pribadi Anda.');
       return;
     }
+    const prevConfigSnapshot = schoolConfigRef.current;
     const now = new Date().toISOString();
     const fallbackEntry: UserLetterheadConfig = {
-      userId: currentUser?.id,
-      username: currentUser?.username,
+      userId: currentUserRef.current?.id,
+      username: currentUserRef.current?.username,
       deleted: true,
       updatedAt: now
     };
     const nextConfig: SchoolConfig = {
-      ...schoolConfig,
+      ...prevConfigSnapshot,
       userLetterheads: {
-        ...(schoolConfig.userLetterheads || {}),
+        ...(prevConfigSnapshot.userLetterheads || {}),
         [userKey]: fallbackEntry
       }
     };
+    schoolConfigRef.current = nextConfig;
     setSchoolConfig(nextConfig);
+    scheduleSyncClientL1Cache();
 
-    if (storageService.getStaffToken() || currentUser) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'RESET_LETTERHEAD' }).then(res => {
-        setSyncStatus('synced');
+    if (storageService.getStaffToken() || currentUserRef.current) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({ actionType: 'RESET_LETTERHEAD' });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
         if (res.ok) {
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, formatApiErrorMessage(res.data?.message, 'Kop surat dikembalikan ke Template Bawaan Sistem.'));
         } else {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengatur ulang kop surat pribadi.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      persistDirectAdminState({ schoolConfig: nextConfig }, 'Reset Kop Surat Pengguna');
+      persistDirectAdminState({ schoolConfig: nextConfig }, 'Reset Kop Surat Pengguna').then(ok => {
+        if (!ok) {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
+        }
+      });
     }
   };
 
@@ -2917,22 +3416,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     stempelTextLine2?: string;
     customStempelUrl?: string;
   }) => {
-    const userKey = getUserIsolationKey(currentUser);
-    const activeRole = payload.role || currentUser?.role || currentRole || 'TU';
+    const userKey = getUserIsolationKey(currentUserRef.current);
+    const activeRole = payload.role || currentUserRef.current?.role || currentRole || 'TU';
     if (!userKey) {
       if (storageService.getAdminToken()) {
         const next: SchoolConfig = {
-          ...schoolConfig,
+          ...schoolConfigRef.current,
           ...(payload.kepalaSekolah ? { kepalaSekolah: payload.kepalaSekolah } : {}),
           ...(payload.wakilKepalaSekolah ? { wakilKepalaSekolah: payload.wakilKepalaSekolah } : {}),
           ...(payload.operatorProfile
-            ? { operatorProfiles: { ...schoolConfig.operatorProfiles, [activeRole]: payload.operatorProfile } }
+            ? { operatorProfiles: { ...schoolConfigRef.current.operatorProfiles, [activeRole]: payload.operatorProfile } }
             : {}),
           ...(payload.stempelEnabled !== undefined ? { stempelEnabled: payload.stempelEnabled } : {}),
           ...(payload.stempelTextLine1 !== undefined ? { stempelTextLine1: payload.stempelTextLine1 } : {}),
           ...(payload.stempelTextLine2 !== undefined ? { stempelTextLine2: payload.stempelTextLine2 } : {}),
           ...(payload.customStempelUrl !== undefined ? { customStempelUrl: payload.customStempelUrl } : {})
         };
+        schoolConfigRef.current = next;
         setSchoolConfig(next);
         persistDirectAdminState({ schoolConfig: next }, 'Pengesahan Dasar');
       }
@@ -2948,8 +3448,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...(existingEntry && !existingEntry.deleted ? existingEntry : {}),
       ...payload,
       role: activeRole,
-      userId: currentUser?.id || existingEntry?.userId,
-      username: currentUser?.username || existingEntry?.username,
+      userId: currentUserRef.current?.id || existingEntry?.userId,
+      username: currentUserRef.current?.username || existingEntry?.username,
       deleted: false,
       updatedAt: now
     };
@@ -2958,89 +3458,124 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prevConfigSnapshot,
       userSignatures: { ...prevMap, [userKey]: nextEntry }
     };
+    schoolConfigRef.current = nextConfig;
     setSchoolConfig(nextConfig);
+    scheduleSyncClientL1Cache();
 
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService
-        .staffSelfSave({
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
           actionType: 'SAVE_SIGNATURE',
           payload: nextEntry,
           ...(expectedUpdatedAt ? { expectedUpdatedAt } : {})
-        })
-        .then(res => {
-          setSyncStatus(res.status === 0 ? 'offline' : 'synced');
-          if (res.ok && res.data?.entry) {
-            const keyFromServer = res.data.isolationKey || userKey;
-            setSchoolConfig(prev => ({
+        });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok && res.data?.entry) {
+          const keyFromServer = res.data.isolationKey || userKey;
+          setSchoolConfig(prev => {
+            const merged = {
               ...prev,
               userSignatures: { ...(prev.userSignatures || {}), [keyFromServer]: res.data!.entry }
-            }));
-            showActionFeedback(
-              true,
-              formatApiErrorMessage(res.data.message, `Lembar pengesahan akun @${currentUser?.username} tersimpan permanen.`)
-            );
-          } else {
-            if (res.conflictLatestRecord) {
-              setSchoolConfig(prev => ({
+            };
+            schoolConfigRef.current = merged;
+            return merged;
+          });
+          scheduleSyncClientL1Cache();
+          showActionFeedback(
+            true,
+            formatApiErrorMessage(res.data.message, `Lembar pengesahan akun @${currentUserRef.current?.username} tersimpan permanen.`)
+          );
+        } else {
+          if (res.conflictLatestRecord) {
+            setSchoolConfig(prev => {
+              const merged = {
                 ...prev,
                 userSignatures: { ...(prev.userSignatures || {}), [userKey]: res.conflictLatestRecord }
-              }));
-            } else {
-              setSchoolConfig(prevConfigSnapshot);
-            }
-            showActionFeedback(
-              false,
-              formatApiErrorMessage(res.error, 'Gagal menyimpan lembar pengesahan ke server. Tampilan dikembalikan (rollback).')
-            );
+              };
+              schoolConfigRef.current = merged;
+              return merged;
+            });
+          } else {
+            schoolConfigRef.current = prevConfigSnapshot;
+            setSchoolConfig(prevConfigSnapshot);
           }
-        });
+          scheduleSyncClientL1Cache();
+          showActionFeedback(
+            false,
+            formatApiErrorMessage(res.error, 'Gagal menyimpan lembar pengesahan ke server. Tampilan dikembalikan (rollback).')
+          );
+        }
+      });
     } else if (storageService.getAdminToken()) {
       persistDirectAdminState({ schoolConfig: nextConfig }, 'Lembar Pengesahan Pengguna').then(ok => {
-        if (!ok) setSchoolConfig(prevConfigSnapshot);
+        if (!ok) {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
+        }
       });
     } else {
+      schoolConfigRef.current = prevConfigSnapshot;
       setSchoolConfig(prevConfigSnapshot);
       showActionFeedback(false, 'Sesi masuk tidak ditemukan. Silakan masuk ulang agar perubahan tersimpan permanen.');
     }
   };
 
   const resetUserSignature = () => {
-    const userKey = getUserIsolationKey(currentUser);
+    const userKey = getUserIsolationKey(currentUserRef.current);
     if (!userKey) return;
     if (!storageService.getStaffToken() && !storageService.getAdminToken()) {
       showActionFeedback(false, 'Masuk terlebih dahulu untuk mengatur ulang lembar pengesahan Anda.');
       return;
     }
+    const prevConfigSnapshot = schoolConfigRef.current;
     const now = new Date().toISOString();
     const fallbackEntry: UserSignatureConfig = {
-      role: currentUser?.role || currentRole || 'TU',
-      userId: currentUser?.id,
-      username: currentUser?.username,
+      role: currentUserRef.current?.role || currentRole || 'TU',
+      userId: currentUserRef.current?.id,
+      username: currentUserRef.current?.username,
       deleted: true,
       updatedAt: now
     };
     const nextConfig: SchoolConfig = {
-      ...schoolConfig,
+      ...prevConfigSnapshot,
       userSignatures: {
-        ...(schoolConfig.userSignatures || {}),
+        ...(prevConfigSnapshot.userSignatures || {}),
         [userKey]: fallbackEntry
       }
     };
+    schoolConfigRef.current = nextConfig;
     setSchoolConfig(nextConfig);
+    scheduleSyncClientL1Cache();
 
-    if (storageService.getStaffToken() || currentUser) {
-      setSyncStatus('saving');
-      storageService.staffSelfSave({ actionType: 'RESET_SIGNATURE' }).then(res => {
-        setSyncStatus('synced');
+    if (storageService.getStaffToken() || currentUserRef.current) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({ actionType: 'RESET_SIGNATURE' });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
         if (res.ok) {
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, formatApiErrorMessage(res.data?.message, 'Lembar pengesahan dikembalikan ke Template Bawaan Sistem.'));
         } else {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
           showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal mengatur ulang lembar pengesahan.'));
         }
       });
     } else if (storageService.getAdminToken()) {
-      persistDirectAdminState({ schoolConfig: nextConfig }, 'Reset Pengesahan Pengguna');
+      persistDirectAdminState({ schoolConfig: nextConfig }, 'Reset Pengesahan Pengguna').then(ok => {
+        if (!ok) {
+          schoolConfigRef.current = prevConfigSnapshot;
+          setSchoolConfig(prevConfigSnapshot);
+          scheduleSyncClientL1Cache();
+        }
+      });
     }
   };
 
@@ -3072,6 +3607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setSchoolConfig(prev => {
       const next = { ...prev, ...config };
+      schoolConfigRef.current = next;
       if (storageService.getAdminToken()) {
         persistDirectAdminState({ schoolConfig: next }, 'Konfigurasi Sekolah');
       }
@@ -3108,12 +3644,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('customCategories', 'CREATE', newCategory, 'Kategori Tugas').then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('customCategories', newCategory.id)) {
         setCustomCategories(prev => prev.filter(c => c.id !== newCategory.id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || newCategory, res.replacedId, false, 'customCategories'));
+        scheduleSyncClientL1Cache();
       } else if (hasAuth) {
         setCustomCategories(prev => prev.filter(c => c.id !== newCategory.id));
+        scheduleSyncClientL1Cache();
       }
     });
     return newCategory;
@@ -3129,10 +3668,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     persistRecordPermanent('customCategories', 'UPDATE', merged, 'Pembaruan Kategori', { expectedUpdatedAt }).then(res => {
       if (res.skippedDeleted || isRecentlyDeleted('customCategories', id)) {
         setCustomCategories(prev => prev.filter(c => c.id !== id));
+        scheduleSyncClientL1Cache();
         return;
       }
       if (res.ok) {
         setCustomCategories(prev => upsertIntoStateList(prev, (res.savedRecord as CustomCategory) || merged, res.replacedId, false, 'customCategories'));
+        scheduleSyncClientL1Cache();
       } else {
         const rollbackTarget = (res.conflictLatestRecord as CustomCategory) || target;
         setCustomCategories(prev => upsertIntoStateList(prev, rollbackTarget, undefined, false, 'customCategories'));
@@ -3141,7 +3682,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteCustomCategory = (id: string) => {
-    setCustomCategories(prev => prev.filter(c => c.id !== id));
+    markRecentlyDeleted('customCategories', [id]);
+    const next = customCategoriesRef.current.filter(c => c.id !== id);
+    customCategoriesRef.current = next;
+    setCustomCategories(next);
+    flushClientL1CacheNow();
     performUserOrAdminSoftDelete('customCategories', id, 'Kategori Tugas').then(res => {
       if (!res.ok) {
         fetchLatestState(true);
@@ -3151,7 +3696,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addTupoksiItem = (role: RoleType, type: 'pokok' | 'tambahan', text: string) => {
     if (!text.trim()) return;
-    const currentRoleObj = tupoksiDefinitions[role] || { tupoksiList: [], tugasTambahanList: [] };
+    const prevSnapshot = tupoksiDefinitionsRef.current;
+    const currentRoleObj = prevSnapshot[role] || { tupoksiList: [], tugasTambahanList: [] };
     const updatedRoleObj = {
       ...currentRoleObj,
       tupoksiList: type === 'pokok' ? [...currentRoleObj.tupoksiList, text.trim()] : currentRoleObj.tupoksiList,
@@ -3159,30 +3705,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type === 'tambahan' ? [...currentRoleObj.tugasTambahanList, text.trim()] : currentRoleObj.tugasTambahanList
     };
     const next: TupoksiDefinitionsMap = {
-      ...tupoksiDefinitions,
+      ...prevSnapshot,
       [role]: updatedRoleObj
     };
+    tupoksiDefinitionsRef.current = next;
     setTupoksiDefinitions(next);
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService
-        .staffSelfSave({
+    scheduleSyncClientL1Cache();
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
           actionType: 'SAVE_TUPOKSI',
           payload: { role, ...updatedRoleObj }
-        })
-        .then(res => {
-          setSyncStatus('synced');
-          if (res.ok) showActionFeedback(true, 'Butir Tupoksi baru tersimpan permanen untuk akun Anda.');
-          else showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menyimpan Tupoksi.'));
         });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok) {
+          scheduleSyncClientL1Cache();
+          showActionFeedback(true, 'Butir Tupoksi baru tersimpan permanen untuk akun Anda.');
+        } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+          showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menyimpan Tupoksi.'));
+        }
+      });
     } else if (storageService.getAdminToken()) {
-      persistDirectAdminState({ tupoksiDefinitions: next }, 'Daftar Tupoksi');
+      persistDirectAdminState({ tupoksiDefinitions: next }, 'Daftar Tupoksi').then(ok => {
+        if (!ok) {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+        }
+      });
     }
   };
 
   const updateTupoksiItem = (role: RoleType, type: 'pokok' | 'tambahan', index: number, newText: string) => {
     if (!newText.trim()) return;
-    const currentRoleObj = tupoksiDefinitions[role] || { tupoksiList: [], tugasTambahanList: [] };
+    const prevSnapshot = tupoksiDefinitionsRef.current;
+    const currentRoleObj = prevSnapshot[role] || { tupoksiList: [], tugasTambahanList: [] };
     const updatedRoleObj = {
       ...currentRoleObj,
       tupoksiList:
@@ -3195,24 +3758,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : currentRoleObj.tugasTambahanList
     };
     const next: TupoksiDefinitionsMap = {
-      ...tupoksiDefinitions,
+      ...prevSnapshot,
       [role]: updatedRoleObj
     };
+    tupoksiDefinitionsRef.current = next;
     setTupoksiDefinitions(next);
-    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUser)) {
-      setSyncStatus('saving');
-      storageService
-        .staffSelfSave({
+    scheduleSyncClientL1Cache();
+    if (storageService.getStaffToken() || (storageService.getAdminToken() && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
           actionType: 'SAVE_TUPOKSI',
           payload: { role, ...updatedRoleObj }
-        })
-        .then(res => {
-          setSyncStatus('synced');
-          if (res.ok) showActionFeedback(true, 'Pembaruan butir Tupoksi tersimpan permanen untuk akun Anda.');
-          else showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal memperbarui Tupoksi.'));
         });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok) {
+          scheduleSyncClientL1Cache();
+          showActionFeedback(true, 'Pembaruan butir Tupoksi tersimpan permanen untuk akun Anda.');
+        } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+          showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal memperbarui Tupoksi.'));
+        }
+      });
     } else if (storageService.getAdminToken()) {
-      persistDirectAdminState({ tupoksiDefinitions: next }, 'Pembaruan Tupoksi');
+      persistDirectAdminState({ tupoksiDefinitions: next }, 'Pembaruan Tupoksi').then(ok => {
+        if (!ok) {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+        }
+      });
     }
   };
 
@@ -3223,7 +3802,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showActionFeedback(false, 'Silakan masuk terlebih dahulu agar penghapusan butir Tupoksi tersimpan permanen.');
       return;
     }
-    const currentRoleObj = tupoksiDefinitions[role] || OFFICIAL_TUPOKSI_DEFINITIONS[role];
+    const prevSnapshot = tupoksiDefinitionsRef.current;
+    const currentRoleObj = prevSnapshot[role] || OFFICIAL_TUPOKSI_DEFINITIONS[role];
     let updatedPokok = [...(currentRoleObj.tupoksiList || [])];
     let updatedTambahan = [...(currentRoleObj.tugasTambahanList || [])];
     if (type === 'pokok') {
@@ -3239,26 +3819,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const updatedRoleObj = { tupoksiList: updatedPokok, tugasTambahanList: updatedTambahan };
     const next: TupoksiDefinitionsMap = {
-      ...tupoksiDefinitions,
+      ...prevSnapshot,
       [role]: updatedRoleObj
     };
+    tupoksiDefinitionsRef.current = next;
     setTupoksiDefinitions(next);
+    scheduleSyncClientL1Cache();
 
-    if (hasStaffSession || (hasAdminSession && currentUser)) {
-      setSyncStatus('saving');
-      storageService
-        .staffSelfSave({
+    if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
+        const res = await storageService.staffSelfSave({
           actionType: 'SAVE_TUPOKSI',
           payload: { role, ...updatedRoleObj }
-        })
-        .then(res => {
-          setSyncStatus('synced');
-          if (res.ok) showActionFeedback(true, 'Butir Tupoksi berhasil dihapus dan tersimpan permanen untuk akun Anda.');
-          else showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menghapus butir Tupoksi.'));
         });
+        fetchSeqRef.current += 1;
+        setSyncStatus(res.status === 0 ? 'offline' : 'synced');
+        if (res.ok) {
+          scheduleSyncClientL1Cache();
+          showActionFeedback(true, 'Butir Tupoksi berhasil dihapus dan tersimpan permanen untuk akun Anda.');
+        } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+          showActionFeedback(false, formatApiErrorMessage(res.error, 'Gagal menghapus butir Tupoksi.'));
+        }
+      });
     } else if (hasAdminSession) {
       persistDirectAdminState({ tupoksiDefinitions: next }, 'Hapus Butir Tupoksi').then(ok => {
-        if (ok) showActionFeedback(true, 'Butir Tupoksi berhasil dihapus dari Database Admin.');
+        if (ok) {
+          showActionFeedback(true, 'Butir Tupoksi berhasil dihapus dari Database Admin.');
+        } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+        }
       });
     }
   };
@@ -3270,21 +3866,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showActionFeedback(false, 'Silakan masuk terlebih dahulu untuk mengatur ulang Tupoksi.');
       return;
     }
+    const prevSnapshot = tupoksiDefinitionsRef.current;
     const next: TupoksiDefinitionsMap = role
       ? {
-          ...tupoksiDefinitions,
+          ...prevSnapshot,
           [role]: {
             tupoksiList: [...OFFICIAL_TUPOKSI_DEFINITIONS[role].tupoksiList],
             tugasTambahanList: [...OFFICIAL_TUPOKSI_DEFINITIONS[role].tugasTambahanList]
           }
         }
       : JSON.parse(JSON.stringify(OFFICIAL_TUPOKSI_DEFINITIONS));
+    tupoksiDefinitionsRef.current = next;
     setTupoksiDefinitions(next);
+    scheduleSyncClientL1Cache();
 
-    if (hasStaffSession || (hasAdminSession && currentUser)) {
-      setSyncStatus('saving');
+    if (hasStaffSession || (hasAdminSession && currentUserRef.current)) {
       const rolesToReset: RoleType[] = role ? [role] : ['TU', 'PENJAGA', 'SERVICE', 'PERPUS', 'LAB_IPA'];
-      (async () => {
+      enqueueWrite(async () => {
+        fetchSeqRef.current += 1;
+        setSyncStatus('saving');
         let allOk = true;
         for (const r of rolesToReset) {
           const res = await storageService.staffSelfSave({
@@ -3293,16 +3893,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           if (!res.ok) allOk = false;
         }
+        fetchSeqRef.current += 1;
         setSyncStatus('synced');
         if (allOk) {
+          scheduleSyncClientL1Cache();
           showActionFeedback(true, 'Daftar Tupoksi dikembalikan ke standar awal untuk akun Anda.');
         } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
           showActionFeedback(false, 'Sebagian data Tupoksi gagal disimpan ulang ke server.');
         }
-      })();
+      });
     } else if (hasAdminSession) {
       persistDirectAdminState({ tupoksiDefinitions: next }, 'Reset Tupoksi').then(ok => {
-        if (ok) showActionFeedback(true, 'Daftar Tupoksi dikembalikan ke standar awal.');
+        if (ok) {
+          showActionFeedback(true, 'Daftar Tupoksi dikembalikan ke standar awal.');
+        } else {
+          tupoksiDefinitionsRef.current = prevSnapshot;
+          setTupoksiDefinitions(prevSnapshot);
+          scheduleSyncClientL1Cache();
+        }
       });
     }
   };
@@ -3342,7 +3953,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const userSuffix = activeUserKey ? `-${activeUserKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(-8)}` : '';
 
     return {
-      id: existing?.id || `ann-rep-${role.toLowerCase()}-${year}${userSuffix}`,
+      id: existing?.id || `ann-rep-${role.toLowerCase()}-${year}${userSuffix}-${Date.now().toString(36).slice(-4)}`,
       role,
       year,
       manualDocDate: existing?.manualDocDate || formattedManualDate,
@@ -3519,6 +4130,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logoutAccessUser = () => {
     const prevUserId = currentUserRef.current?.id;
+    clearDeletedTombstones();
     void clearScopedClientCache(resolveCacheScopeKey(prevUserId, false));
     storageService.setStaffToken(null);
     if (storageService.getAdminToken()) {
@@ -3569,60 +4181,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     role: RoleType,
     config: BackgroundConfig
   ): Promise<{ ok: boolean; message: string }> => {
-    const userKey = getUserIsolationKey(currentUser) || (isAdminAuthenticated ? 'admin-root' : null);
+    const userKey = getUserIsolationKey(currentUserRef.current) || (isAdminAuthenticated ? 'admin-root' : null);
     if (!userKey || (!storageService.getStaffToken() && !storageService.getAdminToken())) {
       const msg = 'Sesi akun tidak aktif. Silakan masuk ulang untuk menyimpan background layanan.';
       showActionFeedback(false, msg);
       return { ok: false, message: msg };
     }
-    setSyncStatus('saving');
-    const res = await storageService.staffSelfSave({
-      actionType: 'SAVE_SERVICE_BACKGROUND',
-      role,
-      payload: { ...config, role }
+    return enqueueWrite(async () => {
+      fetchSeqRef.current += 1;
+      setSyncStatus('saving');
+      const res = await storageService.staffSelfSave({
+        actionType: 'SAVE_SERVICE_BACKGROUND',
+        role,
+        payload: { ...config, role }
+      });
+      fetchSeqRef.current += 1;
+      setSyncStatus(res.ok ? 'synced' : 'offline');
+      if (res.ok && res.data?.entry) {
+        const sKey = res.data.storageKey || `${userKey}:${role}`;
+        setUserServiceBackgrounds(prev => {
+          const next = { ...prev, [sKey]: res.data!.entry };
+          userServiceBackgroundsRef.current = next;
+          return next;
+        });
+        scheduleSyncClientL1Cache();
+        const msg = formatApiErrorMessage(res.data.message, 'Background layanan berhasil disimpan permanen.');
+        showActionFeedback(true, msg);
+        return { ok: true, message: msg };
+      }
+      const errMsg = formatApiErrorMessage(res.error, 'Gagal menyimpan background layanan ke server.');
+      showActionFeedback(false, errMsg);
+      return { ok: false, message: errMsg };
     });
-    setSyncStatus(res.ok ? 'synced' : 'offline');
-    if (res.ok && res.data?.entry) {
-      const sKey = res.data.storageKey || `${userKey}:${role}`;
-      setUserServiceBackgrounds(prev => ({ ...prev, [sKey]: res.data!.entry }));
-      const msg = formatApiErrorMessage(res.data.message, 'Background layanan berhasil disimpan permanen.');
-      showActionFeedback(true, msg);
-      return { ok: true, message: msg };
-    }
-    const errMsg = formatApiErrorMessage(res.error, 'Gagal menyimpan background layanan ke server.');
-    showActionFeedback(false, errMsg);
-    return { ok: false, message: errMsg };
   };
 
   const resetServiceBackground = async (
     role: RoleType
   ): Promise<{ ok: boolean; message: string }> => {
-    const userKey = getUserIsolationKey(currentUser) || (isAdminAuthenticated ? 'admin-root' : null);
+    const userKey = getUserIsolationKey(currentUserRef.current) || (isAdminAuthenticated ? 'admin-root' : null);
     if (!userKey || (!storageService.getStaffToken() && !storageService.getAdminToken())) {
       const msg = 'Sesi akun tidak aktif. Silakan masuk ulang untuk mengatur ulang background layanan.';
       showActionFeedback(false, msg);
       return { ok: false, message: msg };
     }
-    setSyncStatus('saving');
-    const res = await storageService.staffSelfSave({
-      actionType: 'RESET_SERVICE_BACKGROUND',
-      role,
-      payload: { role }
+    return enqueueWrite(async () => {
+      fetchSeqRef.current += 1;
+      setSyncStatus('saving');
+      const res = await storageService.staffSelfSave({
+        actionType: 'RESET_SERVICE_BACKGROUND',
+        role,
+        payload: { role }
+      });
+      fetchSeqRef.current += 1;
+      setSyncStatus(res.ok ? 'synced' : 'offline');
+      if (res.ok) {
+        const sKey = res.data?.storageKey || `${userKey}:${role}`;
+        setUserServiceBackgrounds(prev => {
+          const next = {
+            ...prev,
+            [sKey]: res.data?.entry || { mode: 'default', presetId: 'default', deleted: true, role }
+          };
+          userServiceBackgroundsRef.current = next;
+          return next;
+        });
+        scheduleSyncClientL1Cache();
+        const msg = formatApiErrorMessage(res.data?.message, 'Background layanan dikembalikan ke tampilan standar.');
+        showActionFeedback(true, msg);
+        return { ok: true, message: msg };
+      }
+      const errMsg = formatApiErrorMessage(res.error, 'Gagal mengatur ulang background layanan.');
+      showActionFeedback(false, errMsg);
+      return { ok: false, message: errMsg };
     });
-    setSyncStatus(res.ok ? 'synced' : 'offline');
-    if (res.ok) {
-      const sKey = res.data?.storageKey || `${userKey}:${role}`;
-      setUserServiceBackgrounds(prev => ({
-        ...prev,
-        [sKey]: res.data?.entry || { mode: 'default', presetId: 'default', deleted: true, role }
-      }));
-      const msg = formatApiErrorMessage(res.data?.message, 'Background layanan dikembalikan ke tampilan standar.');
-      showActionFeedback(true, msg);
-      return { ok: true, message: msg };
-    }
-    const errMsg = formatApiErrorMessage(res.error, 'Gagal mengatur ulang background layanan.');
-    showActionFeedback(false, errMsg);
-    return { ok: false, message: errMsg };
   };
 
   // =========================================================================
@@ -3913,6 +4543,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logoutAdminSession = () => {
+    clearDeletedTombstones();
     void clearScopedClientCache('admin');
     storageService.setAdminToken(null);
     if (storageService.getStaffToken()) {
@@ -3929,7 +4560,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const approveAccessUser = async (userId: string, assignedPassword?: string): Promise<AuthActionResult> => {
     const res = await storageService.adminUserAction(userId, 'approve', assignedPassword);
     if (res.ok) {
-      await refreshAdminDashboard();
+      await refreshAdminDashboard(true);
       return {
         ok: true,
         user: res.data?.user,
@@ -3942,7 +4573,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const rejectAccessUser = async (userId: string): Promise<AuthActionResult> => {
     const res = await storageService.adminUserAction(userId, 'reject');
     if (res.ok) {
-      await refreshAdminDashboard();
+      await refreshAdminDashboard(true);
       return {
         ok: true,
         user: res.data?.user,
@@ -3953,11 +4584,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteAccessUser = async (userId: string): Promise<AuthActionResult> => {
+    markRecentlyDeleted('accessUsers', [userId]);
+    const next = accessUsersRef.current.filter(u => u.id !== userId);
+    accessUsersRef.current = next;
+    setAccessUsers(next);
+    flushClientL1CacheNow();
     const ok = await storageService.deleteAccessUser(userId);
     if (ok) {
-      await refreshAdminDashboard();
+      await refreshAdminDashboard(true);
+      flushClientL1CacheNow();
       return { ok: true, message: 'Akun dipindahkan ke Arsip Sementara (Soft-Delete).' };
     }
+    unmarkRecentlyDeleted('accessUsers', [userId]);
+    await fetchLatestState(true);
     return { ok: false, message: 'Gagal menghapus akun.' };
   };
 
@@ -4221,6 +4860,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connectionError,
         retryConnection,
         clearDeletedTombstones,
+        adminDeleteRecordManaged,
         siteSettings,
         databaseCapacitySummary,
         customDatabases,

@@ -301,5 +301,6 @@
   ],
   "databaseQuotaBytes": 52428800,
   "schemaVersion": 2,
+  "dbInitialized": true,
   "lastUpdated": "2026-12-08T06:50:47.467Z"
 }

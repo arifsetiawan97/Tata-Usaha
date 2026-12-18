@@ -30,6 +30,7 @@ import {
   createBackupSnapshot,
   deleteAccessUserFromDb,
   getStorageInfo,
+  isRecordGlobalTombstoned,
   maskEmailAddress,
   maybeRunScheduledBackup,
   normalizeUserSchoolIdentity,
@@ -1446,23 +1447,8 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
         }
       }
     }
-    if (Array.isArray(db.softDeletedItems)) {
-      const nowMs = Date.now();
-      const recentTrashMatch = db.softDeletedItems.some(t => {
-        if (!t || t.sourceCollection !== collection || t.originalId !== cleanTarget) return false;
-        const deletedMs = Date.parse(t.deletedAt || '');
-        const withinWindow = Number.isFinite(deletedMs) && nowMs - deletedMs < 10 * 60 * 1000;
-        if (!withinWindow) return false;
-        if (isAdminRoot) return true;
-        const snapOwner = t.itemSnapshot?.ownerUserId;
-        const snapUsername = t.itemSnapshot?.ownerUsername;
-        return (
-          (snapOwner && (snapOwner === isolationKey || (altIsolationKey && snapOwner === altIsolationKey))) ||
-          (snapUsername && String(snapUsername).trim().toLowerCase() === String(actorName).toLowerCase()) ||
-          String(t.deletedBy || '').trim().toLowerCase() === String(actorName).toLowerCase()
-        );
-      });
-      if (recentTrashMatch) return true;
+    if (isRecordGlobalTombstoned(db, collection, cleanTarget)) {
+      return true;
     }
     return false;
   };
@@ -1471,6 +1457,11 @@ function upsertUserIsolatedRecord(db, collection, rawRecord, { isolationKey, act
 
   // If this exact record ID was already deleted/hidden while SAVE_RECORD was racing, never resurrect it
   if (targetIdx === -1 && isTombstonedForCaller(candidate.id)) {
+    return { ok: true, savedRecord: candidate, replacedId: null, skippedDeleted: true };
+  }
+
+  // If caller is updating an existing record (expectedUpdatedAt was sent) that was deleted meanwhile, never resurrect it
+  if (targetIdx === -1 && expectedUpdatedAt) {
     return { ok: true, savedRecord: candidate, replacedId: null, skippedDeleted: true };
   }
 
@@ -1827,7 +1818,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Mengembalikan Kop Surat pribadi @${actorName} ke Template Bawaan Sistem.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan pengaturan ulang Kop Surat ke database server.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -1949,7 +1943,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Mengembalikan Lembar Pengesahan pribadi @${actorName} ke Template Bawaan Sistem.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan pengaturan ulang Lembar Pengesahan ke database server.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -1991,7 +1988,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan daftar Tupoksi (${role}) terisolasi untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan pembaruan Tupoksi ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -2041,7 +2041,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan rekapitulasi jumlah anggota perpustakaan untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan statistik anggota perpustakaan ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       isolationKey,
@@ -2251,7 +2254,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Menyimpan background menu layanan ${targetRole} secara permanen untuk @${actorName}.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan background layanan ke database server.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -2300,7 +2306,10 @@ export async function handleStaffSelfSave(req, res) {
       status: 'SUCCESS',
       detail: `Mengembalikan background menu layanan ${targetRole} milik @${actorName} ke tampilan standar.`
     });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan pengaturan ulang background layanan ke database server.' });
+    }
     if (prevEntry) {
       void cleanupOrphanStorageFromRemovedValues([prevEntry], db);
     }
@@ -3421,7 +3430,10 @@ export async function handleAdminRoute(segments, req, res) {
         status: 'SUCCESS',
         detail: `Database kustom "${existing.name}" dipindahkan ke Arsip Sementara.`
       });
-      await writeDb(db);
+      const writeOk = await writeDb(db);
+      if (!writeOk) {
+        return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan database ke server.' });
+      }
       return res.status(200).json({
         ok: true,
         trashEntry,
@@ -3466,6 +3478,14 @@ export async function handleAdminRoute(segments, req, res) {
         return res.status(400).json({ ok: false, error: validation.error });
       }
 
+      if (isRecordGlobalTombstoned(db, collection, validation.record.id)) {
+        return res.status(409).json({
+          ok: false,
+          code: 'RECORD_DELETED',
+          error: 'Data dengan ID tersebut sudah pernah dihapus. Pulihkan dari Arsip Sementara atau gunakan ID baru.'
+        });
+      }
+
       const capCheck = checkWriteCapacity(db, collection, getByteSize(validation.record));
       if (!capCheck.allowed) {
         appendAuditLog(db, {
@@ -3497,7 +3517,10 @@ export async function handleAdminRoute(segments, req, res) {
         status: 'SUCCESS',
         detail: `Menambahkan data baru ke ${collection}.`
       });
-      await writeDb(db);
+      const writeOk = await writeDb(db);
+      if (!writeOk) {
+        return res.status(500).json({ ok: false, error: 'Gagal menyimpan data baru ke database server.' });
+      }
       return res.status(201).json({
         ok: true,
         created: validation.record,
@@ -3529,6 +3552,15 @@ export async function handleAdminRoute(segments, req, res) {
           code: 'CONFLICT_STALE_VERSION',
           latestRecord: existingRec,
           error: 'Data ini baru saja diperbarui di sesi lain. Versi terbaru telah dimuat.'
+        });
+      }
+
+      const isDeletedInTrash = isRecordGlobalTombstoned(db, collection, recordId);
+      if (idx === -1 && (expectedUpdatedAt || isDeletedInTrash)) {
+        return res.status(404).json({
+          ok: false,
+          code: 'RECORD_DELETED',
+          error: 'Data ini sudah dihapus sehingga pembaruan tidak diterapkan.'
         });
       }
 
@@ -3566,7 +3598,10 @@ export async function handleAdminRoute(segments, req, res) {
         status: 'SUCCESS',
         detail: `Memperbarui data ID ${recordId} di ${collection}.`
       });
-      await writeDb(db);
+      const writeOk = await writeDb(db);
+      if (!writeOk) {
+        return res.status(500).json({ ok: false, error: 'Gagal menyimpan pembaruan data ke database server.' });
+      }
       if (prevAdminRecord) {
         void cleanupOrphanStorageFromRemovedValues([prevAdminRecord], db);
       }
@@ -3587,7 +3622,10 @@ export async function handleAdminRoute(segments, req, res) {
       if (!result.ok) {
         return res.status(result.status || 404).json({ ok: false, error: result.error });
       }
-      await writeDb(db);
+      const writeOk = await writeDb(db);
+      if (!writeOk) {
+        return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan data ke database server.' });
+      }
       if (result.trashEntry?.itemSnapshot) {
         void cleanupOrphanStorageFromRemovedValues([result.trashEntry.itemSnapshot], db);
       }
@@ -3604,7 +3642,10 @@ export async function handleAdminRoute(segments, req, res) {
   if (segments[0] === 'trash' && segments[1] && segments[2] === 'restore' && req.method === 'POST') {
     const result = restoreSoftDeletedRecord(db, { trashId: segments[1], actor: 'ADMIN_UTAMA' });
     if (!result.ok) return res.status(result.status || 400).json({ ok: false, error: result.error });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan pemulihan arsip ke database server.' });
+    }
     return res.status(200).json({
       ok: true,
       restored: result.restored,
@@ -3623,7 +3664,10 @@ export async function handleAdminRoute(segments, req, res) {
     const targetTrashEntry = (db.softDeletedItems || []).find(t => t.trashId === segments[1]);
     const result = purgeSoftDeletedRecord(db, { trashId: segments[1], actor: 'ADMIN_UTAMA' });
     if (!result.ok) return res.status(result.status || 404).json({ ok: false, error: result.error });
-    await writeDb(db);
+    const writeOk = await writeDb(db);
+    if (!writeOk) {
+      return res.status(500).json({ ok: false, error: 'Gagal menyimpan penghapusan permanen ke database server.' });
+    }
     if (targetTrashEntry?.itemSnapshot) {
       void cleanupOrphanStorageFromRemovedValues([targetTrashEntry.itemSnapshot], db);
     }
@@ -4144,6 +4188,14 @@ export async function handleProtectedCrud(collection, id, req, res) {
       return res.status(400).json({ error: validation.error });
     }
 
+    if (isRecordGlobalTombstoned(db, collection, validation.record.id)) {
+      return res.status(409).json({
+        ok: false,
+        code: 'RECORD_DELETED',
+        error: 'Data dengan ID tersebut sudah dihapus. Pulihkan dari Arsip Sementara atau gunakan ID baru.'
+      });
+    }
+
     const capCheck = checkWriteCapacity(db, collection, getByteSize(validation.record));
     if (!capCheck.allowed) {
       return res.status(capCheck.status).json({ error: capCheck.error });
@@ -4197,6 +4249,15 @@ export async function handleProtectedCrud(collection, id, req, res) {
         code: 'CONFLICT_STALE_VERSION',
         latestRecord: existingItem,
         error: 'Data ini baru saja diperbarui dari sesi lain. Versi terbaru telah dimuat.'
+      });
+    }
+
+    const isDeletedInTrash = isRecordGlobalTombstoned(db, collection, id);
+    if (index === -1 && (expectedUpdatedAt || isDeletedInTrash)) {
+      return res.status(404).json({
+        ok: false,
+        code: 'RECORD_DELETED',
+        error: 'Data ini sudah dihapus sehingga pembaruan tidak diterapkan.'
       });
     }
 

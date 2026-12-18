@@ -5,16 +5,21 @@
       "namaLengkap": "KHODIJAH, A.Ma.",
       "username": "khodijah",
       "role": "TU",
-      "passwordHash": "scrypt$4b98534022842f7149d33fdf32133763$c2c26057a791053bd4a85c759ff77fdf9ba68a6d28714783855b1387434830ba2b82dafb997276730e6e5883080e61c2aaa6934d036e5ea451abbd946741d609",
-      "passwordFingerprint": "4f43cf38ac5d3f8efb61cd7ec1022ddbb4ddbd3c027bfda51a1f38f7081db240",
+      "passwordHash": "scrypt$b1af051b1ae5dc3075e206fca05afac0$ada79bc49b88ce5d2b708c1b017961c42f5cad92e4d4291868aec8010cd8dce27c2440828ef4eff6c627391019ba661e2582336d4f91b8c7f079002efff18d5b",
+      "passwordFingerprint": "ed7c2fe34a61ef36380b13cf6958f452c9a3d7fbb3503d30283b1c9afc6469b3",
       "status": "APPROVED",
       "createdAt": "2026-11-20T00:23:20.714Z",
       "approvedAt": "2026-11-20T00:23:20.714Z",
-      "lastLoginAt": "2026-11-20T00:23:20.714Z",
+      "lastLoginAt": "2026-12-18T01:21:26.740Z",
       "mustChangePassword": false,
-      "tokenVersion": 0,
-      "passwordUpdatedAt": "2026-11-20T00:23:20.714Z",
+      "tokenVersion": 1,
+      "passwordUpdatedAt": "2026-12-18T01:15:11.638Z",
       "passwordChangeHistory": [
+        {
+          "changedAt": "2026-12-18T01:15:11.638Z",
+          "source": "USER_CHANGE",
+          "maskedPreview": "••••••"
+        },
         {
           "changedAt": "2026-11-20T00:23:20.714Z",
           "source": "LEGACY_MIGRATION",
@@ -27,16 +32,21 @@
       "namaLengkap": "ARIF SETIAWAN, SE",
       "username": "arif setiawan",
       "role": "PERPUS",
-      "passwordHash": "scrypt$85900efd8693e4ec2c503609fc278646$5b792cb7130437d075444ba6833dc5b94edb5beafec783de88862da2c2d1ed086cf96ab131399d8be180ab2e3180549464d5167799f05a41d28b5e29f9d01e14",
-      "passwordFingerprint": "8738aeefe738af103e36641a39a6e7a456926e201a803e8206e9def280723e2e",
+      "passwordHash": "scrypt$3f0a532e3e1298cdb0f0a7fa2f3e2b99$cac5e0a79d22a5da251d7db2dd87e726b4cb103cfaca37c2cf0973c039d474b899b917892181357cc2c1f1ce379a9c60565fb295ada73a60e1e774fe7038ab5a",
+      "passwordFingerprint": "d8718afd5b113233d318b76af84f736328ce96de272b13a766a6f1570b7206c1",
       "status": "APPROVED",
       "createdAt": "2026-11-18T01:20:26.877Z",
       "approvedAt": "2026-11-18T01:20:26.877Z",
       "lastLoginAt": "2026-11-18T01:20:26.877Z",
       "mustChangePassword": false,
-      "tokenVersion": 0,
-      "passwordUpdatedAt": "2026-11-18T01:20:26.877Z",
+      "tokenVersion": 1,
+      "passwordUpdatedAt": "2026-12-18T01:15:33.976Z",
       "passwordChangeHistory": [
+        {
+          "changedAt": "2026-12-18T01:15:33.976Z",
+          "source": "USER_CHANGE",
+          "maskedPreview": "••••••"
+        },
         {
           "changedAt": "2026-11-18T01:20:26.877Z",
           "source": "LEGACY_MIGRATION",
@@ -56,14 +66,16 @@
     "role": "ADMIN",
     "email": "as2616390@gmail.com",
     "status": "ACTIVE",
-    "username": "admin",
+    "username": "arif@setiawan",
     "createdAt": "2026-11-22T11:40:12.633Z",
-    "updatedAt": "2026-11-22T11:40:12.633Z",
-    "namaLengkap": "Administrator Utama",
-    "passwordHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
+    "updatedAt": "2026-12-18T01:20:10.265Z",
+    "namaLengkap": "arif setiawan",
+    "passwordHash": "scrypt$832a8549373ffe0be73e037677ab9188$4d94513028cf95b205bad8167689fe0c1aad1dd92bad5d655510e18db41b1a05a7db796c06b8e58d6ae1fd32d8d67e5e0343a0bfe1f16ecb2d923d42deade51c",
+    "tokenVersion": 1,
     "recoveryEmail": "as2616390@gmail.com",
-    "isDefaultCredentials": true
+    "isDefaultCredentials": false
   },
-  "adminCredentialHash": "scrypt$bc72707d4ed62fd94cc9162ed3f9a9f5$63791f3c401571e9a1f0b3cc4bf50f16efddb2cc4220dacf94fd2475883a95de464be2c89d9057393d67380e1dc3643bdcf7662868b6931bd6a73583ddf9af00",
-  "serverSecurityPepper": "ccf853d4bdae8bb062dc419bb09426faf84fd06d4e461171892b3e9135d7a627"
+  "adminCredentialHash": "scrypt$832a8549373ffe0be73e037677ab9188$4d94513028cf95b205bad8167689fe0c1aad1dd92bad5d655510e18db41b1a05a7db796c06b8e58d6ae1fd32d8d67e5e0343a0bfe1f16ecb2d923d42deade51c",
+  "serverSecurityPepper": "ccf853d4bdae8bb062dc419bb09426faf84fd06d4e461171892b3e9135d7a627",
+  "dbInitialized": true
 }

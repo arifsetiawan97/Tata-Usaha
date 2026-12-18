@@ -74,7 +74,8 @@ export const MODULE_FIELDS_MAP = {
     'adminAccount',
     'adminCredentialHash',
     'adminAccountReset',
-    'serverSecurityPepper'
+    'serverSecurityPepper',
+    'dbInitialized'
   ],
   [STORAGE_MODULES.LAYANAN]: [
     'tasks',
@@ -94,7 +95,7 @@ export const MODULE_FIELDS_MAP = {
     'userHiddenRecords',
     'customDatabaseRecords'
   ],
-  [STORAGE_MODULES.NOTIFIKASI]: ['staffSubmissions', 'softDeletedItems'],
+  [STORAGE_MODULES.NOTIFIKASI]: ['staffSubmissions', 'softDeletedItems', 'deletedRecordTombstones'],
   [STORAGE_MODULES.AUDIT_LOGS]: ['auditLogs', 'backups', 'backupSchedule', 'migrationLogs'],
   [STORAGE_MODULES.SETTINGS]: [
     'schoolConfig',
@@ -103,6 +104,7 @@ export const MODULE_FIELDS_MAP = {
     'databaseRegistry',
     'databaseQuotaBytes',
     'schemaVersion',
+    'dbInitialized',
     'lastUpdated'
   ]
 };
@@ -319,8 +321,20 @@ export function mergeRegisteredUsers(
 }
 
 const CLOUD_FAILURE_COOLDOWN_MS = 60 * 1000;
+const DELETED_TOMBSTONE_MAX_ITEMS = 2000;
+const DELETED_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 hari
 const cloudRuntimeHealth = {
-  upstash: { signature: '', ok: true, status: 0, reason: '', cooldownUntil: 0, warnedSignature: '' },
+  upstash: {
+    signature: '',
+    ok: true,
+    status: 0,
+    reason: '',
+    cooldownUntil: 0,
+    warnedSignature: '',
+    writeDisabledSignature: '',
+    writeVerifiedSignature: '',
+    writeProbePromise: null
+  },
   supabase: { signature: '', ok: true, status: 0, reason: '', cooldownUntil: 0, warnedSignature: '' }
 };
 
@@ -366,6 +380,9 @@ function isCloudBackendHealthy(name, cfg) {
   const health = cloudRuntimeHealth[name];
   if (!health) return false;
   const sig = getConfigSignature(cfg);
+  if (name === 'upstash' && health.writeDisabledSignature === sig) {
+    return false;
+  }
   if (health.signature !== sig) {
     return true;
   }
@@ -378,7 +395,11 @@ function isCloudBackendHealthy(name, cfg) {
 function markCloudBackendSuccess(name, cfg) {
   const health = cloudRuntimeHealth[name];
   if (!health || !cfg) return;
-  health.signature = getConfigSignature(cfg);
+  const sig = getConfigSignature(cfg);
+  if (name === 'upstash' && health.writeDisabledSignature === sig) {
+    return;
+  }
+  health.signature = sig;
   health.ok = true;
   health.status = 200;
   health.reason = '';
@@ -398,8 +419,119 @@ function markCloudBackendFailure(name, cfg, status, reason) {
   const warnKey = `${sig}:${health.status}`;
   if (health.warnedSignature !== warnKey) {
     health.warnedSignature = warnKey;
-    console.warn(`[${name === 'upstash' ? 'Upstash DB' : 'Supabase DB'}] Fallback ke penyimpanan lokal/sementara (${health.reason}).`);
+    console.warn(`[${name === 'upstash' ? 'Upstash DB' : 'Supabase DB'}] Nonaktif/Fallback (${health.reason}).`);
   }
+}
+
+function markUpstashWriteDisabled(cfg, status, reason) {
+  if (!cfg) return;
+  const sig = getConfigSignature(cfg);
+  const health = cloudRuntimeHealth.upstash;
+  health.writeDisabledSignature = sig;
+  health.writeVerifiedSignature = '';
+  markCloudBackendFailure(
+    'upstash',
+    cfg,
+    status || 403,
+    reason || `HTTP ${status || 403}: Token Upstash ditolak, read-only, atau tidak valid`
+  );
+}
+
+function isUpstashAuthOrReadOnlyError(status, errText = '') {
+  if (status === 401 || status === 403) return true;
+  const upper = String(errText || '').toUpperCase();
+  return (
+    upper.includes('NOPERM') ||
+    upper.includes('READONLY') ||
+    upper.includes('UNAUTHORIZED') ||
+    upper.includes('WRONGPASS') ||
+    upper.includes('ERR AUTH')
+  );
+}
+
+function extractUpstashJsonError(json) {
+  if (!json) return '';
+  if (typeof json.error === 'string' && json.error.trim()) {
+    return json.error.trim();
+  }
+  if (Array.isArray(json)) {
+    for (const item of json) {
+      if (item && typeof item.error === 'string' && item.error.trim()) {
+        return item.error.trim();
+      }
+    }
+  }
+  return '';
+}
+
+async function ensureUpstashWritable(cfg) {
+  if (!cfg) return false;
+  const sig = getConfigSignature(cfg);
+  const health = cloudRuntimeHealth.upstash;
+  if (health.writeDisabledSignature === sig) {
+    return false;
+  }
+  if (health.writeVerifiedSignature === sig && isCloudBackendHealthy('upstash', cfg)) {
+    return true;
+  }
+  if (!isCloudBackendHealthy('upstash', cfg)) {
+    return false;
+  }
+  if (health.writeProbePromise) {
+    return health.writeProbePromise;
+  }
+
+  const probeKey = `${REDIS_CACHE_PREFIX}__rw_probe`;
+  health.writeProbePromise = (async () => {
+    try {
+      const probeRes = await fetch(cfg.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(['SET', probeKey, String(Date.now()), 'EX', '60'])
+      });
+      let probeJson = null;
+      try {
+        probeJson = await probeRes.json();
+      } catch {
+        probeJson = null;
+      }
+      const jsonErr = extractUpstashJsonError(probeJson);
+      if (!probeRes.ok || jsonErr) {
+        if (isUpstashAuthOrReadOnlyError(probeRes.status, jsonErr)) {
+          markUpstashWriteDisabled(
+            cfg,
+            probeRes.status || 403,
+            `HTTP ${probeRes.status || 403}: Token Upstash ditolak, read-only, atau tidak valid`
+          );
+          return false;
+        }
+        markCloudBackendFailure('upstash', cfg, probeRes.status, jsonErr || `HTTP ${probeRes.status}`);
+        return false;
+      }
+      // Cleanup probe key best-effort
+      fetch(cfg.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(['DEL', probeKey])
+      }).catch(() => {});
+      health.writeVerifiedSignature = sig;
+      markCloudBackendSuccess('upstash', cfg);
+      return true;
+    } catch (err) {
+      markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi probe Upstash gagal');
+      return false;
+    } finally {
+      health.writeProbePromise = null;
+    }
+  })();
+
+  return health.writeProbePromise;
 }
 
 function normalizeUpstashUrl(rawUrl) {
@@ -835,6 +967,11 @@ function normalizeUsersSlice(rawSlice) {
     }
   }
 
+  if (slice.dbInitialized !== true) {
+    slice.dbInitialized = true;
+    patched = true;
+  }
+
   return { slice: extractModuleSlice(slice, STORAGE_MODULES.USERS), patched };
 }
 
@@ -905,6 +1042,10 @@ function normalizeNotifikasiSlice(rawSlice) {
   }
   if (!Array.isArray(slice.staffSubmissions)) {
     slice.staffSubmissions = [];
+    patched = true;
+  }
+  if (!Array.isArray(slice.deletedRecordTombstones)) {
+    slice.deletedRecordTombstones = [];
     patched = true;
   }
 
@@ -1063,6 +1204,11 @@ function normalizeSettingsSlice(rawSlice) {
     patched = true;
   }
 
+  if (slice.dbInitialized !== true) {
+    slice.dbInitialized = true;
+    patched = true;
+  }
+
   return { slice: extractModuleSlice(slice, STORAGE_MODULES.SETTINGS), patched };
 }
 
@@ -1167,6 +1313,10 @@ function parseUpstashValue(val) {
 }
 
 async function readSingleKeyFromUpstash(cfg, redisKey) {
+  if (!(await ensureUpstashWritable(cfg))) {
+    return { ok: false, data: null };
+  }
+
   let res = await fetch(cfg.url, {
     method: 'POST',
     headers: {
@@ -1190,21 +1340,37 @@ async function readSingleKeyFromUpstash(cfg, redisKey) {
   }
 
   if (!res.ok) {
-    const reason =
-      res.status === 401 || res.status === 403
-        ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
-        : `HTTP ${res.status}`;
-    markCloudBackendFailure('upstash', cfg, res.status, reason);
+    if (res.status === 401 || res.status === 403) {
+      markUpstashWriteDisabled(
+        cfg,
+        res.status,
+        `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+      );
+    } else {
+      markCloudBackendFailure('upstash', cfg, res.status, `HTTP ${res.status}`);
+    }
     return { ok: false, data: null };
   }
 
   const json = await res.json();
-  markCloudBackendSuccess('upstash', cfg);
+  const jsonErr = extractUpstashJsonError(json);
+  if (jsonErr) {
+    if (isUpstashAuthOrReadOnlyError(200, jsonErr)) {
+      markUpstashWriteDisabled(cfg, 403, jsonErr);
+    } else {
+      markCloudBackendFailure('upstash', cfg, 500, jsonErr);
+    }
+    return { ok: false, data: null };
+  }
   return { ok: true, data: parseUpstashValue(json?.result) };
 }
 
 async function readModulesFromUpstash(cfg, moduleKeys) {
   try {
+    if (!(await ensureUpstashWritable(cfg))) {
+      return { ok: false, modules: null };
+    }
+
     if (moduleKeys.length === 1) {
       const modKey = moduleKeys[0];
       const single = await readSingleKeyFromUpstash(cfg, toRedisCacheKey(modKey));
@@ -1224,8 +1390,16 @@ async function readModulesFromUpstash(cfg, moduleKeys) {
 
     if (res.ok) {
       const json = await res.json();
+      const jsonErr = extractUpstashJsonError(json);
+      if (jsonErr) {
+        if (isUpstashAuthOrReadOnlyError(200, jsonErr)) {
+          markUpstashWriteDisabled(cfg, 403, jsonErr);
+        } else {
+          markCloudBackendFailure('upstash', cfg, 500, jsonErr);
+        }
+        return { ok: false, modules: null };
+      }
       if (Array.isArray(json?.result)) {
-        markCloudBackendSuccess('upstash', cfg);
         const modules = {};
         for (let i = 0; i < moduleKeys.length; i++) {
           modules[moduleKeys[i]] = parseUpstashValue(json.result[i]);
@@ -1244,11 +1418,15 @@ async function readModulesFromUpstash(cfg, moduleKeys) {
       return { ok: true, modules };
     }
 
-    const reason =
-      res.status === 401 || res.status === 403
-        ? `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
-        : `HTTP ${res.status}`;
-    markCloudBackendFailure('upstash', cfg, res.status, reason);
+    if (res.status === 401 || res.status === 403) {
+      markUpstashWriteDisabled(
+        cfg,
+        res.status,
+        `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+      );
+    } else {
+      markCloudBackendFailure('upstash', cfg, res.status, `HTTP ${res.status}`);
+    }
     return { ok: false, modules: null };
   } catch (err) {
     markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Koneksi Upstash gagal');
@@ -1279,10 +1457,26 @@ async function writeModulesToUpstashCache(cfg, entriesMap) {
         },
         body: JSON.stringify(pipelineCommands[0])
       });
-      if (!res.ok) {
-        markCloudBackendFailure('upstash', cfg, res.status, `HTTP ${res.status}`);
+      let json = null;
+      try {
+        json = await res.json();
+      } catch {
+        json = null;
+      }
+      const jsonErr = extractUpstashJsonError(json);
+      if (!res.ok || jsonErr) {
+        if (isUpstashAuthOrReadOnlyError(res.status, jsonErr)) {
+          markUpstashWriteDisabled(
+            cfg,
+            res.status || 403,
+            `HTTP ${res.status || 403}: Token Upstash ditolak, read-only, atau tidak valid`
+          );
+        } else {
+          markCloudBackendFailure('upstash', cfg, res.status, jsonErr || `HTTP ${res.status}`);
+        }
         return false;
       }
+      cloudRuntimeHealth.upstash.writeVerifiedSignature = getConfigSignature(cfg);
       markCloudBackendSuccess('upstash', cfg);
       return true;
     }
@@ -1297,6 +1491,22 @@ async function writeModulesToUpstashCache(cfg, entriesMap) {
     });
 
     if (pipeRes.ok) {
+      let pipeJson = null;
+      try {
+        pipeJson = await pipeRes.json();
+      } catch {
+        pipeJson = null;
+      }
+      const pipeErr = extractUpstashJsonError(pipeJson);
+      if (pipeErr) {
+        if (isUpstashAuthOrReadOnlyError(200, pipeErr)) {
+          markUpstashWriteDisabled(cfg, 403, `Token Upstash read-only/ditolak: ${pipeErr}`);
+        } else {
+          markCloudBackendFailure('upstash', cfg, 500, pipeErr);
+        }
+        return false;
+      }
+      cloudRuntimeHealth.upstash.writeVerifiedSignature = getConfigSignature(cfg);
       markCloudBackendSuccess('upstash', cfg);
       return true;
     }
@@ -1311,16 +1521,40 @@ async function writeModulesToUpstashCache(cfg, entriesMap) {
           },
           body: JSON.stringify(cmd)
         });
-        if (!setRes.ok) {
-          markCloudBackendFailure('upstash', cfg, setRes.status, `HTTP ${setRes.status}`);
+        let setJson = null;
+        try {
+          setJson = await setRes.json();
+        } catch {
+          setJson = null;
+        }
+        const setErr = extractUpstashJsonError(setJson);
+        if (!setRes.ok || setErr) {
+          if (isUpstashAuthOrReadOnlyError(setRes.status, setErr)) {
+            markUpstashWriteDisabled(
+              cfg,
+              setRes.status || 403,
+              `HTTP ${setRes.status || 403}: Token Upstash ditolak, read-only, atau tidak valid`
+            );
+          } else {
+            markCloudBackendFailure('upstash', cfg, setRes.status, setErr || `HTTP ${setRes.status}`);
+          }
           return false;
         }
       }
+      cloudRuntimeHealth.upstash.writeVerifiedSignature = getConfigSignature(cfg);
       markCloudBackendSuccess('upstash', cfg);
       return true;
     }
 
-    markCloudBackendFailure('upstash', cfg, pipeRes.status, `HTTP ${pipeRes.status}`);
+    if (pipeRes.status === 401 || pipeRes.status === 403) {
+      markUpstashWriteDisabled(
+        cfg,
+        pipeRes.status,
+        `HTTP ${pipeRes.status}: Token Upstash ditolak, read-only, atau tidak valid`
+      );
+    } else {
+      markCloudBackendFailure('upstash', cfg, pipeRes.status, `HTTP ${pipeRes.status}`);
+    }
     return false;
   } catch (err) {
     markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal menulis cache ke Upstash');
@@ -1328,32 +1562,120 @@ async function writeModulesToUpstashCache(cfg, entriesMap) {
   }
 }
 
+function getModuleWriteEpochs() {
+  if (!globalThis.__siopsModuleWriteEpoch || typeof globalThis.__siopsModuleWriteEpoch !== 'object') {
+    globalThis.__siopsModuleWriteEpoch = {};
+  }
+  return globalThis.__siopsModuleWriteEpoch;
+}
+
+function getModuleWriteEpochSnapshot(keys = []) {
+  const epochs = getModuleWriteEpochs();
+  const snap = {};
+  for (const k of keys) {
+    snap[k] = Number(epochs[k] || 0);
+  }
+  return snap;
+}
+
+function bumpModuleWriteEpochs(keys = []) {
+  const epochs = getModuleWriteEpochs();
+  for (const k of keys) {
+    epochs[k] = Number(epochs[k] || 0) + 1;
+  }
+}
+
 async function invalidateUpstashCacheKeys(cfg, moduleKeys = []) {
   if (!cfg || !Array.isArray(moduleKeys) || moduleKeys.length === 0) return true;
+  if (cloudRuntimeHealth.upstash.writeDisabledSignature === getConfigSignature(cfg)) {
+    return false;
+  }
   const targets = Array.from(
     new Set(
       moduleKeys.flatMap(modKey => [toRedisCacheKey(modKey), modKey])
     )
   );
-  try {
-    const res = await fetch(cfg.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(['DEL', ...targets])
-    });
-    if (res.ok) {
-      markCloudBackendSuccess('upstash', cfg);
-      return true;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(cfg.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(['DEL', ...targets])
+      });
+      if (res.ok) {
+        let json = null;
+        try {
+          json = await res.json();
+        } catch {
+          json = null;
+        }
+        const jsonErr = extractUpstashJsonError(json);
+        if (jsonErr) {
+          if (isUpstashAuthOrReadOnlyError(200, jsonErr)) {
+            markUpstashWriteDisabled(cfg, 403, `DEL ditolak/read-only: ${jsonErr}`);
+          } else {
+            markCloudBackendFailure('upstash', cfg, 500, jsonErr);
+          }
+          return false;
+        }
+        cloudRuntimeHealth.upstash.writeVerifiedSignature = getConfigSignature(cfg);
+        markCloudBackendSuccess('upstash', cfg);
+        return true;
+      }
+      if ([400, 403, 404, 405].includes(res.status)) {
+        let allRestDeleted = true;
+        for (const key of targets) {
+          const delRes = await fetch(`${cfg.url}/del/${encodeURIComponent(key)}`, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${cfg.token}`,
+              Accept: 'application/json'
+            }
+          });
+          if (!delRes.ok) {
+            allRestDeleted = false;
+            if (delRes.status === 401 || delRes.status === 403) {
+              markUpstashWriteDisabled(
+                cfg,
+                delRes.status,
+                `HTTP ${delRes.status}: Token Upstash ditolak, read-only, atau tidak valid`
+              );
+            } else {
+              markCloudBackendFailure('upstash', cfg, delRes.status, `DEL REST HTTP ${delRes.status}`);
+            }
+            break;
+          }
+        }
+        if (allRestDeleted) {
+          cloudRuntimeHealth.upstash.writeVerifiedSignature = getConfigSignature(cfg);
+          markCloudBackendSuccess('upstash', cfg);
+          return true;
+        }
+        return false;
+      }
+      if (res.status === 401 || res.status === 403) {
+        markUpstashWriteDisabled(
+          cfg,
+          res.status,
+          `HTTP ${res.status}: Token Upstash ditolak, read-only, atau tidak valid`
+        );
+      } else {
+        markCloudBackendFailure('upstash', cfg, res.status, `DEL HTTP ${res.status}`);
+      }
+      return false;
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise(r => setTimeout(r, 80));
+        continue;
+      }
+      markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal invalidasi cache Upstash');
+      return false;
     }
-    markCloudBackendFailure('upstash', cfg, res.status, `DEL HTTP ${res.status}`);
-    return false;
-  } catch (err) {
-    markCloudBackendFailure('upstash', cfg, 0, err?.message || 'Gagal invalidasi cache Upstash');
-    return false;
   }
+  return false;
 }
 
 async function readLegacyFromUpstash(cfg) {
@@ -1657,8 +1979,12 @@ function isAccidentalEmptyBootstrap(existingAll) {
   const layananMod = existingAll[STORAGE_MODULES.LAYANAN];
   const notifMod = existingAll[STORAGE_MODULES.NOTIFIKASI];
   const auditMod = existingAll[STORAGE_MODULES.AUDIT_LOGS];
+  const settingsMod = existingAll[STORAGE_MODULES.SETTINGS];
 
   if (!usersMod || typeof usersMod !== 'object') return false;
+  // Once initialized in siops_kv (dbInitialized sentinel or v2 schema timestamp), NEVER overwrite emptied collections with seed data!
+  if (usersMod.dbInitialized === true || settingsMod?.dbInitialized === true) return false;
+  if (Number(settingsMod?.schemaVersion) >= 2 && Boolean(settingsMod?.lastUpdated)) return false;
 
   const hasRegisteredUsers = Array.isArray(usersMod.accessUsers) && usersMod.accessUsers.length > 0;
   const hasDeletedUsers =
@@ -1675,7 +2001,10 @@ function isAccidentalEmptyBootstrap(existingAll) {
       (Array.isArray(layananMod.annualReports) && layananMod.annualReports.length > 0) ||
       (Array.isArray(layananMod.archives) && layananMod.archives.length > 0) ||
       (Array.isArray(layananMod.libraryBooks) && layananMod.libraryBooks.length > 0) ||
-      (Array.isArray(layananMod.libraryMembers) && layananMod.libraryMembers.length > 0));
+      (Array.isArray(layananMod.libraryMembers) && layananMod.libraryMembers.length > 0) ||
+      (Array.isArray(layananMod.beritaAcaraHistory) && layananMod.beritaAcaraHistory.length > 0) ||
+      (Array.isArray(layananMod.tuAdminRecords) && layananMod.tuAdminRecords.length > 0) ||
+      (layananMod.userHiddenRecords && Object.keys(layananMod.userHiddenRecords).length > 0));
   if (hasOperationalData) return false;
 
   const hasAuditActivity =
@@ -1689,7 +2018,8 @@ function isAccidentalEmptyBootstrap(existingAll) {
     notifMod &&
     typeof notifMod === 'object' &&
     ((Array.isArray(notifMod.staffSubmissions) && notifMod.staffSubmissions.length > 0) ||
-      (Array.isArray(notifMod.softDeletedItems) && notifMod.softDeletedItems.length > 0));
+      (Array.isArray(notifMod.softDeletedItems) && notifMod.softDeletedItems.length > 0) ||
+      (Array.isArray(notifMod.deletedRecordTombstones) && notifMod.deletedRecordTombstones.length > 0));
   if (hasNotifActivity) return false;
 
   return true;
@@ -1721,6 +2051,7 @@ async function resolveAndNormalizeLoadedModules({
   const usersSliceLooksEmpty =
     rawModules[STORAGE_MODULES.USERS] &&
     typeof rawModules[STORAGE_MODULES.USERS] === 'object' &&
+    rawModules[STORAGE_MODULES.USERS].dbInitialized !== true &&
     (!Array.isArray(rawModules[STORAGE_MODULES.USERS].accessUsers) ||
       rawModules[STORAGE_MODULES.USERS].accessUsers.length === 0) &&
     (!Array.isArray(rawModules[STORAGE_MODULES.USERS].deletedAccessUserIds) ||
@@ -1827,6 +2158,7 @@ export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES, options = 
     }
 
     if (isCloudBackendHealthy('supabase', supabase) || bypassCache) {
+      const readStartEpochs = getModuleWriteEpochSnapshot(missKeys);
       const supRes = await readModulesFromSupabase(supabase, missKeys);
       if (supRes.ok && supRes.modules) {
         let didPersistBootstrapOrPatch = false;
@@ -1854,12 +2186,21 @@ export async function readDbModules(moduleKeys = ALL_STORAGE_MODULES, options = 
 
         const combined = { ...cachedSlices, ...resolvedMisses };
 
-        // Cache back to Upstash Redis with module TTLs
-        if (upstash && isCloudBackendHealthy('upstash', upstash)) {
+        // Cache back to Upstash Redis ONLY when NOT inside a write-lock AND no concurrent write occurred during read!
+        if (!bypassCache && upstash && isCloudBackendHealthy('upstash', upstash)) {
           if (didPersistBootstrapOrPatch) {
             await invalidateUpstashCacheKeys(upstash, Object.keys(resolvedMisses));
           }
-          await writeModulesToUpstashCache(upstash, resolvedMisses);
+          const latestEpochs = getModuleWriteEpochs();
+          const safeToCacheEntries = {};
+          for (const [modKey, sliceVal] of Object.entries(resolvedMisses)) {
+            if (Number(latestEpochs[modKey] || 0) === Number(readStartEpochs[modKey] || 0)) {
+              safeToCacheEntries[modKey] = sliceVal;
+            }
+          }
+          if (Object.keys(safeToCacheEntries).length > 0) {
+            await writeModulesToUpstashCache(upstash, safeToCacheEntries);
+          }
         }
 
         return assembleDbFromSlices(combined, requestedKeys);
@@ -2016,6 +2357,7 @@ export async function writeDb(data, options = {}) {
   const upstash = getUpstashConfig();
 
   if (supabase) {
+    bumpModuleWriteEpochs(dirtyKeys);
     const supOk = await writeModulesToSupabase(supabase, dirtySlices);
     if (!supOk) {
       return false;
@@ -2023,6 +2365,7 @@ export async function writeDb(data, options = {}) {
     if (upstash) {
       await invalidateUpstashCacheKeys(upstash, dirtyKeys);
     }
+    bumpModuleWriteEpochs(dirtyKeys);
     updateSnapshots();
     return true;
   }
@@ -2032,11 +2375,13 @@ export async function writeDb(data, options = {}) {
     return false;
   }
 
+  bumpModuleWriteEpochs(dirtyKeys);
   const localOk = writeModulesToLocalDisk(dirtySlices);
   if (localOk) {
     if (upstash) {
       await invalidateUpstashCacheKeys(upstash, dirtyKeys);
     }
+    bumpModuleWriteEpochs(dirtyKeys);
     updateSnapshots();
   }
   return localOk;
@@ -2122,6 +2467,77 @@ export function maybeRunScheduledBackup(db) {
   return false;
 }
 
+export function recordDeletedTombstone(
+  db,
+  { collection, id, purged = false, deletedBy = 'ADMIN', ownerUserId = '', ownerUsername = '' }
+) {
+  const cleanCol = String(collection || '').trim();
+  const cleanId = String(id || '').trim();
+  if (!cleanCol || !cleanId || cleanCol === '__CUSTOM_DATABASE__') return;
+
+  const nowMs = Date.now();
+  const existing = Array.isArray(db.deletedRecordTombstones) ? db.deletedRecordTombstones : [];
+  const pruned = existing.filter(entry => {
+    if (!entry || !entry.collection || !entry.id) return false;
+    if (entry.collection === cleanCol && entry.id === cleanId) return false;
+    const ms = Date.parse(entry.deletedAt || '');
+    return Number.isFinite(ms) ? nowMs - ms < DELETED_TOMBSTONE_RETENTION_MS : true;
+  });
+
+  pruned.unshift({
+    collection: cleanCol,
+    id: cleanId,
+    deletedAt: new Date().toISOString(),
+    purged: Boolean(purged),
+    deletedBy: String(deletedBy || 'ADMIN').slice(0, 80),
+    ...(ownerUserId ? { ownerUserId: String(ownerUserId).slice(0, 120) } : {}),
+    ...(ownerUsername ? { ownerUsername: String(ownerUsername).slice(0, 80) } : {})
+  });
+  db.deletedRecordTombstones = pruned.slice(0, DELETED_TOMBSTONE_MAX_ITEMS);
+}
+
+export function removeDeletedTombstone(db, collection, id) {
+  const cleanCol = String(collection || '').trim();
+  const cleanId = String(id || '').trim();
+  if (!cleanCol || !cleanId) return;
+  if (Array.isArray(db.deletedRecordTombstones)) {
+    db.deletedRecordTombstones = db.deletedRecordTombstones.filter(
+      entry => !(entry && entry.collection === cleanCol && entry.id === cleanId)
+    );
+  }
+}
+
+export function getGlobalDeletedIdsSet(db, collection) {
+  const cleanCol = String(collection || '').trim();
+  const set = new Set();
+  if (!cleanCol || !db || typeof db !== 'object') return set;
+  const nowMs = Date.now();
+
+  if (Array.isArray(db.softDeletedItems)) {
+    for (const item of db.softDeletedItems) {
+      if (item && item.sourceCollection === cleanCol && item.originalId) {
+        set.add(item.originalId);
+      }
+    }
+  }
+  if (Array.isArray(db.deletedRecordTombstones)) {
+    for (const entry of db.deletedRecordTombstones) {
+      if (!entry || entry.collection !== cleanCol || !entry.id) continue;
+      const ms = Date.parse(entry.deletedAt || '');
+      if (!Number.isFinite(ms) || nowMs - ms < DELETED_TOMBSTONE_RETENTION_MS) {
+        set.add(entry.id);
+      }
+    }
+  }
+  return set;
+}
+
+export function isRecordGlobalTombstoned(db, collection, id) {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return false;
+  return getGlobalDeletedIdsSet(db, collection).has(cleanId);
+}
+
 export function softDeleteRecord(db, { collection, id, actor = 'ADMIN', actorRole = 'ADMIN', reason = 'Dihapus Admin' }) {
   const customDb = (db.databaseRegistry || []).find(d => d.code === collection && !d.isBuiltin);
   const list = customDb
@@ -2137,7 +2553,8 @@ export function softDeleteRecord(db, { collection, id, actor = 'ADMIN', actorRol
   }
 
   const removedItem = list[idx];
-  const filtered = list.filter((_, i) => i !== idx);
+  // Filter out EVERY matching ID defensively in case duplicates ever existed
+  const filtered = list.filter(item => item && item.id !== id);
   if (customDb) {
     db.customDatabaseRecords[collection] = filtered;
   } else {
@@ -2149,6 +2566,15 @@ export function softDeleteRecord(db, { collection, id, actor = 'ADMIN', actorRol
     delSet.add(id);
     db.deletedAccessUserIds = Array.from(delSet).slice(-1000);
   }
+
+  recordDeletedTombstone(db, {
+    collection,
+    id,
+    purged: false,
+    deletedBy: actor,
+    ownerUserId: removedItem?.ownerUserId || '',
+    ownerUsername: removedItem?.ownerUsername || ''
+  });
 
   if (!Array.isArray(db.softDeletedItems)) db.softDeletedItems = [];
   const trashEntry = {
@@ -2207,6 +2633,9 @@ export function restoreSoftDeletedRecord(db, { trashId, actor = 'ADMIN' }) {
     }
     db.databaseRegistry.push({ ...dbDef, status: 'ACTIVE', updatedAt: new Date().toISOString() });
     db.customDatabaseRecords[dbDef.code] = dbRows;
+    dbRows.forEach(row => {
+      if (row && row.id) removeDeletedTombstone(db, dbDef.code, row.id);
+    });
     db.softDeletedItems = trashList.filter(t => t.trashId !== trashId);
     appendAuditLog(db, {
       actor,
@@ -2239,6 +2668,7 @@ export function restoreSoftDeletedRecord(db, { trashId, actor = 'ADMIN' }) {
   if (targetCol === 'accessUsers') {
     db.deletedAccessUserIds = (db.deletedAccessUserIds || []).filter(d => d !== entry.originalId);
   }
+  removeDeletedTombstone(db, targetCol, entry.originalId);
   if (
     entry.itemSnapshot?.ownerUserId &&
     db.userHiddenRecords?.[entry.itemSnapshot.ownerUserId]?.[targetCol]
@@ -2269,6 +2699,14 @@ export function purgeSoftDeletedRecord(db, { trashId, actor = 'ADMIN' }) {
   if (!entry) {
     return { ok: false, status: 404, error: 'Item tidak ditemukan di Arsip Sementara.' };
   }
+  recordDeletedTombstone(db, {
+    collection: entry.sourceCollection,
+    id: entry.originalId,
+    purged: true,
+    deletedBy: actor,
+    ownerUserId: entry.itemSnapshot?.ownerUserId || '',
+    ownerUsername: entry.itemSnapshot?.ownerUsername || ''
+  });
   db.softDeletedItems = trashList.filter(t => t.trashId !== trashId);
   appendAuditLog(db, {
     actor,
@@ -2683,8 +3121,10 @@ export function buildStaffStateResponse(db, staffSession) {
       }
     }
     const hiddenIds = getHiddenIdsForCollection(collectionName);
+    const globalDeletedIds = getGlobalDeletedIdsSet(db, collectionName);
     return list.filter(item => {
       if (!item || typeof item !== 'object' || item.deleted === true) return false;
+      if (globalDeletedIds.has(item.id)) return false;
       if (item.ownerUserId || item.ownerUsername) {
         return isOwnedByCaller(item) && !hiddenIds.has(item.id);
       }
@@ -2696,8 +3136,10 @@ export function buildStaffStateResponse(db, staffSession) {
   const scopeCollaborativeTuAdmin = (list) => {
     if (!Array.isArray(list)) return [];
     const hiddenIds = getHiddenIdsForCollection('tuAdminRecords');
+    const globalDeletedIds = getGlobalDeletedIdsSet(db, 'tuAdminRecords');
     return list.filter(item => {
       if (!item || typeof item !== 'object' || item.deleted === true) return false;
+      if (globalDeletedIds.has(item.id)) return false;
       return !hiddenIds.has(item.id);
     });
   };
@@ -2776,7 +3218,12 @@ export function buildStaffStateResponse(db, staffSession) {
       ? scopeCollaborativeTuAdmin(db.tuAdminRecords)
       : scopeCollectionForUser(db.tuAdminRecords, 'tuAdminRecords'),
     customDatabases: (db.databaseRegistry || []).filter(d => !d.isBuiltin),
-    customDatabaseRecords: db.customDatabaseRecords || {},
+    customDatabaseRecords: Object.fromEntries(
+      Object.entries(db.customDatabaseRecords || {}).map(([colCode, rows]) => [
+        colCode,
+        scopeCollectionForUser(rows, colCode)
+      ])
+    ),
     staffSubmissions: (db.staffSubmissions || []).filter(
       s => s.submittedBy === staffSession.username || s.role === staffSession.role
     ),
@@ -2802,28 +3249,39 @@ export function buildStaffStateResponse(db, staffSession) {
 export function buildAdminStateResponse(db) {
   const metrics = computeDatabaseMetrics(db);
   const backupsMeta = (db.backups || []).map(({ snapshot: _s, ...meta }) => meta);
+  const filterTombstonedAdmin = (list, collectionName) => {
+    if (!Array.isArray(list)) return [];
+    const deletedIds = getGlobalDeletedIdsSet(db, collectionName);
+    if (deletedIds.size === 0) return list.filter(item => item && item.deleted !== true);
+    return list.filter(item => item && item.deleted !== true && !deletedIds.has(item.id));
+  };
 
   return {
     publicOnly: false,
     isAdminView: true,
-    tasks: db.tasks || [],
-    inventories: db.inventories || [],
-    monthlyReports: db.monthlyReports || [],
-    annualReports: db.annualReports || [],
+    tasks: filterTombstonedAdmin(db.tasks, 'tasks'),
+    inventories: filterTombstonedAdmin(db.inventories, 'inventories'),
+    monthlyReports: filterTombstonedAdmin(db.monthlyReports, 'monthlyReports'),
+    annualReports: filterTombstonedAdmin(db.annualReports, 'annualReports'),
     schoolConfig: db.schoolConfig || null,
-    archives: db.archives || [],
+    archives: filterTombstonedAdmin(db.archives, 'archives'),
     tupoksiDefinitions: db.tupoksiDefinitions || null,
     userTupoksiDefinitions: db.userTupoksiDefinitions || {},
-    customCategories: db.customCategories || [],
-    libraryBooks: db.libraryBooks || [],
-    libraryMembers: db.libraryMembers || [],
+    customCategories: filterTombstonedAdmin(db.customCategories, 'customCategories'),
+    libraryBooks: filterTombstonedAdmin(db.libraryBooks, 'libraryBooks'),
+    libraryMembers: filterTombstonedAdmin(db.libraryMembers, 'libraryMembers'),
     libraryMemberStats: db.libraryMemberStats || null,
     userLibraryMemberStats: db.userLibraryMemberStats || {},
     userServiceBackgrounds: db.userServiceBackgrounds || {},
-    beritaAcaraHistory: db.beritaAcaraHistory || [],
-    tuAdminRecords: db.tuAdminRecords || [],
+    beritaAcaraHistory: filterTombstonedAdmin(db.beritaAcaraHistory, 'beritaAcaraHistory'),
+    tuAdminRecords: filterTombstonedAdmin(db.tuAdminRecords, 'tuAdminRecords'),
     customDatabases: (db.databaseRegistry || []).filter(d => !d.isBuiltin),
-    customDatabaseRecords: db.customDatabaseRecords || {},
+    customDatabaseRecords: Object.fromEntries(
+      Object.entries(db.customDatabaseRecords || {}).map(([colCode, rows]) => [
+        colCode,
+        filterTombstonedAdmin(rows, colCode)
+      ])
+    ),
     databaseRegistry: db.databaseRegistry || [],
     databaseQuotaBytes: db.databaseQuotaBytes || DEFAULT_DATABASE_QUOTA_BYTES,
     databaseMetrics: metrics,
@@ -2870,11 +3328,17 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
     const current = (await readDb({ bypassCache: true })) || {};
   const canReplaceOperational = clientHydratedFromServer === true || !current.lastUpdated;
 
-  const pickCollection = (incoming, existing) => {
+  const pickCollection = (collectionName, incoming, existing) => {
     if (incoming === undefined) return existing;
-    if (canReplaceOperational) return incoming;
-    if (Array.isArray(existing) && existing.length > 0) return existing;
-    return incoming;
+    const rawList = canReplaceOperational
+      ? incoming
+      : Array.isArray(existing) && existing.length > 0
+      ? existing
+      : incoming;
+    if (!Array.isArray(rawList)) return rawList;
+    const deletedIds = getGlobalDeletedIdsSet(current, collectionName);
+    if (deletedIds.size === 0) return rawList;
+    return rawList.filter(item => !(item && typeof item === 'object' && deletedIds.has(item.id)));
   };
 
   const mergedAccessRules =
@@ -2956,20 +3420,20 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
 
   const updated = current;
   Object.assign(updated, {
-    tasks: pickCollection(tasks, current.tasks),
-    inventories: pickCollection(inventories, current.inventories),
-    monthlyReports: pickCollection(monthlyReports, current.monthlyReports),
-    annualReports: pickCollection(annualReports, current.annualReports),
+    tasks: pickCollection('tasks', tasks, current.tasks),
+    inventories: pickCollection('inventories', inventories, current.inventories),
+    monthlyReports: pickCollection('monthlyReports', monthlyReports, current.monthlyReports),
+    annualReports: pickCollection('annualReports', annualReports, current.annualReports),
     schoolConfig: mergeSchoolConfig(current.schoolConfig, schoolConfig),
-    archives: pickCollection(archives, current.archives),
+    archives: pickCollection('archives', archives, current.archives),
     tupoksiDefinitions:
       tupoksiDefinitions !== undefined && (canReplaceOperational || !current.tupoksiDefinitions)
         ? tupoksiDefinitions
         : current.tupoksiDefinitions,
     userTupoksiDefinitions: mergePerUserIsolationMap(current.userTupoksiDefinitions, userTupoksiDefinitions),
-    customCategories: pickCollection(customCategories, current.customCategories),
-    libraryBooks: pickCollection(libraryBooks, current.libraryBooks),
-    libraryMembers: pickCollection(libraryMembers, current.libraryMembers),
+    customCategories: pickCollection('customCategories', customCategories, current.customCategories),
+    libraryBooks: pickCollection('libraryBooks', libraryBooks, current.libraryBooks),
+    libraryMembers: pickCollection('libraryMembers', libraryMembers, current.libraryMembers),
     libraryMemberStats:
       libraryMemberStats !== undefined && (canReplaceOperational || !current.libraryMemberStats)
         ? libraryMemberStats
@@ -2979,8 +3443,8 @@ export async function applyStateUpdate(body, actor = 'ADMIN') {
       current.userServiceBackgrounds,
       body?.userServiceBackgrounds
     ),
-    beritaAcaraHistory: pickCollection(beritaAcaraHistory, current.beritaAcaraHistory),
-    tuAdminRecords: pickCollection(tuAdminRecords, current.tuAdminRecords),
+    beritaAcaraHistory: pickCollection('beritaAcaraHistory', beritaAcaraHistory, current.beritaAcaraHistory),
+    tuAdminRecords: pickCollection('tuAdminRecords', tuAdminRecords, current.tuAdminRecords),
     siteSettings:
       siteSettings && typeof siteSettings === 'object'
         ? { ...current.siteSettings, ...siteSettings, updatedAt: new Date().toISOString() }

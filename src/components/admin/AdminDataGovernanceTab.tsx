@@ -78,7 +78,8 @@ export const AdminDataGovernanceTab: React.FC<AdminDataGovernanceTabProps> = ({
     tuAdminRecords,
     customCategories,
     adminDashboardData,
-    refreshAccessState
+    refreshAccessState,
+    adminDeleteRecordManaged
   } = useApp();
 
   const [selectedCollection, setSelectedCollection] = useState<string>('tasks');
@@ -267,10 +268,10 @@ export const AdminDataGovernanceTab: React.FC<AdminDataGovernanceTabProps> = ({
   const handleConfirmSoftDelete = async () => {
     if (!confirmSoftDelete || softDeleting) return;
     setSoftDeleting(true);
-    const res = await storageService.adminSoftDeleteRecord(selectedCollection, confirmSoftDelete.id);
+    const res = await adminDeleteRecordManaged(selectedCollection, confirmSoftDelete.id, confirmSoftDelete.label);
     setSoftDeleting(false);
     if (res.ok) {
-      onNotice(true, res.data?.message || 'Data dipindahkan ke Arsip Sementara (Soft-Delete) dan dapat dipulihkan.');
+      onNotice(true, res.message || 'Data dipindahkan ke Arsip Sementara (Soft-Delete) dan dapat dipulihkan.');
       setConfirmSoftDelete(null);
       await Promise.all([onRefreshDashboard(), refreshAccessState(true)]);
     } else {

@@ -107,12 +107,12 @@ export const AdminAccessPanelModal: React.FC<AdminAccessPanelModalProps> = ({ is
 
   useEffect(() => {
     if (!isOpen || !isAdminAuthenticated) return;
-    refreshRefs.current.refreshAdminDashboard();
-    refreshRefs.current.refreshAccessState(true);
+    refreshRefs.current.refreshAdminDashboard(false);
+    refreshRefs.current.refreshAccessState(false);
 
     const timer = setInterval(() => {
-      refreshRefs.current.refreshAdminDashboard();
-      refreshRefs.current.refreshAccessState(true);
+      refreshRefs.current.refreshAdminDashboard(false);
+      refreshRefs.current.refreshAccessState(false);
     }, 5000);
     return () => clearInterval(timer);
   }, [isOpen, isAdminAuthenticated]);

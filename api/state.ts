@@ -25,7 +25,7 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === 'POST') {
     try {
-      const db = await readDb();
+      const db = await readDb({ bypassCache: true });
       const adminCtx = await requireAdminOrReject(req, res, db, 'state');
       if (!adminCtx) return;
 

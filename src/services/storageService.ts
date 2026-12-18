@@ -481,7 +481,7 @@ class StorageService {
   // STATE READ & ADMIN STATE WRITE
   // =========================================================================
 
-  async fetchServerState(): Promise<{
+  async fetchServerState(tokenPreference: 'auto' | 'staff' | 'admin' = 'auto'): Promise<{
     initialized: boolean;
     accessLevel?: 'PUBLIC' | 'STAFF' | 'ADMIN';
     adminSetupRequired?: boolean;
@@ -500,7 +500,7 @@ class StorageService {
     objectStorageBucket?: string;
     objectStorageFolders?: string[];
   } | null> {
-    const res = await this.requestJson<any>('/api/state', { tokenType: 'auto', retries: 1 });
+    const res = await this.requestJson<any>('/api/state', { tokenType: tokenPreference, retries: 1 });
     if (!res.ok || !res.data) return null;
     return res.data;
   }
